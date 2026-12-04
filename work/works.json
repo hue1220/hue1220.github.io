@@ -5,5 +5,7 @@
   { "group": "2.5회 AI 토킹모임", "title": "스킬 유인물 (한글)", "file": "files/aitalk25/aitalk25-handout.hwpx", "date": "2026-11-22" },
   { "group": "2.5회 AI 토킹모임", "title": "스킬 유인물 (PDF)", "file": "files/aitalk25/aitalk25-handout.pdf", "date": "2026-11-22" },
   { "group": "2.5회 AI 토킹모임", "title": "스킬, AI에게 주는 업무 매뉴얼 (PDF)", "file": "files/aitalk25/aitalk25-skill.pdf", "date": "2026-11-22" },
-  { "group": "2.5회 AI 토킹모임", "title": "스킬, AI에게 주는 업무 매뉴얼 (PPT)", "file": "files/aitalk25/aitalk25-skill.pptx", "date": "2026-11-22" }
+  { "group": "2.5회 AI 토킹모임", "title": "스킬, AI에게 주는 업무 매뉴얼 (PPT)", "file": "files/aitalk25/aitalk25-skill.pptx", "date": "2026-11-22" },
+  { "group": "3회 AI 토킹모임", "title": "MCP 유인물 (PDF)", "file": "files/aitalk3/aitalk3-handout.pdf", "date": "2026-12-04" },
+  { "group": "3회 AI 토킹모임", "title": "MCP로 Claude와 프로그램 직접 연결하기 (PPT)", "file": "files/aitalk3/aitalk3-mcp.pptx", "date": "2026-12-04" }
 ]
