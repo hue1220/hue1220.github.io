@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>앱 공유방 · AI 토킹모임</title>
+<meta name="robots" content="noindex, nofollow">
+<link rel="icon" type="image/png" sizes="192x192" href="../../icon-192.png">
+<link rel="apple-touch-icon" href="../../apple-touch-icon.png">
+<link rel="manifest" href="../../manifest.json">
+<meta name="theme-color" content="#2EC4B6">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="../../style.css?v=2">
+<script src="../../applinks.js?v=1" defer></script>
+<style>
+  .hero-box { display: flex; align-items: center; gap: 18px; background: #f3fbfa; border-radius: 20px; padding: 18px 20px; margin-bottom: 20px; }
+  .hero-box svg { flex: none; width: 72px; height: 72px; }
+  .hero-box p { font-size: 15px; color: #33515a; line-height: 1.65; }
+  .hero-box b { color: var(--point); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 18px; }
+  .bar .tabs { margin-bottom: 0; }
+  .btn { border: 0; background: var(--point); color: #fff; font: inherit; font-weight: 700; padding: 10px 20px; border-radius: 12px; cursor: pointer; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .btn.ghost { background: #fff; color: var(--sub); border: 1.5px solid var(--line); }
+  .btn.danger { background: #fff; color: #e03131; border: 1.5px solid #ffd8d8; }
+
+  .grid { display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); }
+  .app { border: 1.5px solid var(--line); border-radius: 20px; padding: 18px; background: #fff; cursor: pointer;
+         display: flex; flex-direction: column; transition: transform .15s, box-shadow .15s, border-color .15s; }
+  .app:hover { transform: translateY(-3px); border-color: var(--point); box-shadow: 0 8px 22px rgba(46,196,182,.14); }
+  .app-top { display: flex; align-items: center; gap: 8px; }
+  .kind { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; }
+  .k-수업 { background: #e6efff; color: #3b6fd8; }
+  .k-업무 { background: #e2f7f5; color: #1a9e92; }
+  .k-개인 { background: #ffe9ee; color: #d6456b; }
+  .idea { font-size: 12px; font-weight: 700; padding: 3px 10px; border-radius: 999px; background: #fff5d9; color: #8a6400; }
+  .app h3 { font-size: 18px; font-weight: 800; margin-top: 12px; letter-spacing: -.3px; }
+  .app .by { font-size: 13px; color: var(--sub); margin-top: 2px; }
+  .app .sum { font-size: 14.5px; margin-top: 10px; line-height: 1.6; flex: 1; }
+  .techs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .techs span { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 8px; background: #f1f4f5; color: #4d5d66; }
+  .app-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }
+  .app-foot .when { font-size: 12px; color: var(--sub); }
+  .app-foot a { font-size: 14px; font-weight: 700; color: #fff; background: var(--point); padding: 7px 14px; border-radius: 10px; }
+  .app-foot .noapp { font-size: 13px; color: #8a6400; }
+  .empty { color: var(--sub); text-align: center; padding: 40px 0; }
+
+  /* 창 */
+  .modal { z-index: 50; }
+  .sheet { background: #fff; border-radius: 22px; width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; padding: 24px; }
+  .sheet h2 { font-size: 21px; font-weight: 800; letter-spacing: -.3px; }
+  .sheet .sub { color: var(--sub); font-size: 14px; margin-top: 4px; }
+  .field { margin-top: 16px; }
+  .field label { display: block; font-size: 14px; font-weight: 700; margin-bottom: 6px; }
+  .field label small { font-weight: 500; color: var(--sub); }
+  .field input[type=text], .field input[type=url], .field input[type=password], .field textarea {
+    width: 100%; font: inherit; font-size: 15px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; outline: none; background: #fff; }
+  .field input:focus, .field textarea:focus { border-color: var(--point); }
+  .field textarea { min-height: 110px; resize: vertical; line-height: 1.6; }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .pick { display: flex; flex-wrap: wrap; gap: 8px; }
+  .pick label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; font-size: 14px;
+                border: 1.5px solid var(--line); border-radius: 999px; padding: 7px 14px; cursor: pointer; }
+  .pick input { accent-color: var(--point); }
+  .pick label:has(input:checked) { border-color: var(--point); background: #f3fbfa; color: #1a9e92; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; margin-top: 10px; cursor: pointer; }
+  .check input { accent-color: var(--point); width: 18px; height: 18px; }
+  .acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; flex-wrap: wrap; }
+  .msg { font-size: 14px; margin-top: 10px; min-height: 20px; color: #e03131; }
+
+  .detail-head { display: flex; gap: 8px; align-items: center; }
+  .detail .by { color: var(--sub); font-size: 14px; margin-top: 4px; }
+  .detail .sum { font-size: 16px; font-weight: 600; margin-top: 14px; line-height: 1.6; }
+  .detail .body { white-space: pre-wrap; word-break: break-word; line-height: 1.75; margin-top: 12px; font-size: 15px;
+                  background: #f8fafb; border-radius: 14px; padding: 14px 16px; }
+  .detail .link-box { display: flex; align-items: center; gap: 16px; margin-top: 16px; border: 1.5px solid var(--line); border-radius: 16px; padding: 14px; }
+  .detail .link-box .qr svg { width: 110px; height: 110px; display: block; }
+  .detail .link-box .u { font-size: 13px; color: var(--sub); word-break: break-all; margin-bottom: 10px; }
+  .detail .link-box a.btn { display: inline-block; }
+  .detail .small { font-size: 12.5px; color: var(--sub); margin-top: 14px; }
+  @media (max-width: 520px) { .row2 { grid-template-columns: 1fr; } .detail .link-box { flex-direction: column; align-items: flex-start; } }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <a class="brand" href="../../"><img src="../../fox.svg" alt=""> Hue's Lab</a>
+  <button class="qr-btn" id="qrBtn" aria-label="QR코드 보기">QR</button>
+</header>
+
+<main>
+  <section class="page-title">
+    <a class="back" href="../">← 업무자료실</a>
+    <h1>우리가 만든 앱</h1>
+    <p>AI 토킹모임 선생님들이 직접 만들어 쓰는 앱과 아이디어를 모았어요.</p>
+  </section>
+
+  <div class="hero-box">
+    <svg viewBox="0 0 72 72" aria-hidden="true">
+      <rect x="20" y="8" width="32" height="56" rx="7" fill="#e2f7f5" stroke="#2EC4B6" stroke-width="2.5"/>
+      <rect x="25" y="16" width="9" height="9" rx="2.5" fill="#2EC4B6"/>
+      <rect x="38" y="16" width="9" height="9" rx="2.5" fill="#ffc9d6"/>
+      <rect x="25" y="29" width="9" height="9" rx="2.5" fill="#bcd3ff"/>
+      <rect x="38" y="29" width="9" height="9" rx="2.5" fill="#ffe08a"/>
+      <circle cx="36" cy="56" r="2.5" fill="#2EC4B6"/>
+      <path d="M57 14l2 4 4 2-4 2-2 4-2-4-4-2 4-2z" fill="#ffd43b"/>
+      <path d="M12 40l1.5 3 3 1.5-3 1.5-1.5 3-1.5-3-3-1.5 3-1.5z" fill="#2EC4B6" opacity=".6"/>
+    </svg>
+    <p>만든 앱을 <b>앱 올리기</b>로 소개해 주세요. 학교·수업에 쓰는 앱은 주소까지, <b>개인용 앱은 아이디어만</b> 올려도 좋아요.<br>
+    서로의 아이디어가 다음 앱의 씨앗이 됩니다.</p>
+  </div>
+
+  <div class="bar">
+    <div class="tabs" id="tabs"></div>
+    <button class="btn" id="addBtn">+ 앱 올리기</button>
+  </div>
+
+  <div class="grid" id="list"></div>
+  <p class="empty" id="empty">앱 목록을 불러오는 중이에요…</p>
+</main>
+
+<footer>
+  <a href="../">업무자료실</a><span>·</span>
+  <button class="teacher-link" id="loginBtn" style="border:0;background:none;font:inherit;color:inherit;cursor:pointer">관리</button>
+</footer>
+
+<!-- 올리기·고치기 창 -->
+<div class="modal" id="formModal" hidden>
+  <div class="sheet">
+    <h2 id="formTitle">앱 올리기</h2>
+    <p class="sub">별표(*)만 채우면 올릴 수 있어요.</p>
+
+    <div class="row2">
+      <div class="field"><label>이름 *</label><input type="text" id="fName" maxlength="15" placeholder="예: 홍길동"></div>
+      <div class="field"><label>앱 이름 *</label><input type="text" id="fApp" maxlength="30" placeholder="예: 다락 청소 확인"></div>
+    </div>
+
+    <div class="field">
+      <label>어디에 쓰나요? *</label>
+      <div class="pick" id="fKind">
+        <label><input type="radio" name="kind" value="수업"> 수업</label>
+        <label><input type="radio" name="kind" value="업무"> 업무</label>
+        <label><input type="radio" name="kind" value="개인"> 개인</label>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>한 줄 소개 *</label>
+      <input type="text" id="fSum" maxlength="60" placeholder="예: 종이 청소 확인표를 사진 인증으로 바꾼 앱">
+    </div>
+
+    <div class="field">
+      <label>자세한 설명·만들 때 팁 <small>(어떻게 쓰는지, 무엇이 좋아졌는지, 막혔던 점 등)</small></label>
+      <textarea id="fBody" maxlength="2000" placeholder="예: 학생이 청소 후 사진을 찍어 올리면 선생님 폰으로 알림이 와요. Claude에게 '종이 확인표를 앱으로 바꾸고 싶다'고 말하는 것에서 시작했어요."></textarea>
+    </div>
+
+    <div class="field">
+      <label>사용한 도구 <small>(여러 개 고를 수 있어요)</small></label>
+      <div class="pick" id="fTech">
+        <label><input type="checkbox" value="Claude"> Claude</label>
+        <label><input type="checkbox" value="GitHub"> GitHub</label>
+        <label><input type="checkbox" value="Firebase"> Firebase</label>
+        <label><input type="checkbox" value="Google 시트"> Google 시트</label>
+        <label><input type="checkbox" value="Apps Script"> Apps Script</label>
+      </div>
+      <input type="text" id="fTechEtc" maxlength="40" placeholder="그 밖의 도구 (예: ntfy, Claude Code)" style="margin-top:8px">
+    </div>
+
+    <div class="field">
+      <label>앱 주소 <small>(없으면 비워 두세요)</small></label>
+      <input type="url" id="fUrl" maxlength="300" placeholder="https://">
+      <label class="check"><input type="checkbox" id="fIdea"> 개인용이라 아이디어만 공유할게요 (주소 없이 올리기)</label>
+    </div>
+
+    <div class="field" id="pinField">
+      <label>비밀번호 4자리 * <small>(나중에 고치거나 지울 때 써요)</small></label>
+      <input type="password" id="fPin" inputmode="numeric" maxlength="4" placeholder="숫자 4자리" style="max-width:160px">
+    </div>
+
+    <div class="msg" id="fMsg"></div>
+    <div class="acts">
+      <button class="btn ghost" id="fCancel">닫기</button>
+      <button class="btn" id="fSave">올리기</button>
+    </div>
+  </div>
+</div>
+
+<!-- 자세히 보기 창 -->
+<div class="modal" id="viewModal" hidden>
+  <div class="sheet detail" id="viewBox"></div>
+</div>
+
+<!-- 페이지 QR 창 -->
+<div class="modal" id="qrModal" hidden>
+  <div class="modal-box">
+    <h3>휴대폰으로 스캔하세요</h3>
+    <div id="qr"></div>
+    <p class="url" id="qrUrl"></p>
+    <button id="qrClose">닫기</button>
+  </div>
+</div>
+
+<script src="../../qr.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+const firebaseConfig = {
+  apiKey: "AIzaSyCvi-oMFJ7HVTZt1jEIRRC-hISB1QxCKEk",
+  authDomain: "mole-game-f6eec.firebaseapp.com",
+  databaseURL: "https://mole-game-f6eec-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId: "mole-game-f6eec",
+  appId: "1:23804963522:web:ecc7d09c6b52d2dbeea95b"
+};
+const ADMIN_EMAIL = "hue1220@gmail.com";
+firebase.initializeApp(firebaseConfig);
+const db = firebase.database();
+const auth = firebase.auth();
+const appsRef = db.ref('aitalkApps/items');
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+async function hashPin(id, pin) {
+  const data = new TextEncoder().encode('aitalk-apps|' + id + '|' + pin);
+  const buf = await crypto.subtle.digest('SHA-256', data);
+  return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+function day(ts) { if (!ts) return ''; const d = new Date(ts); return d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate(); }
+function safeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : ''; }
+function makeQr(text, size) {
+  if (!window.qrcode) return '';
+  const q = qrcode(0, 'M'); q.addData(text); q.make();
+  return q.createSvgTag({ cellSize: size || 4, margin: 2 });
+}
+
+/* ---------- 목록 ---------- */
+let apps = {}, current = '전체', isAdmin = false;
+const KINDS = ['전체', '수업', '업무', '개인'];
+
+function renderTabs() {
+  const arr = Object.values(apps);
+  $('tabs').innerHTML = KINDS.map(k => {
+    const n = k === '전체' ? arr.length : arr.filter(a => a.kind === k).length;
+    return `<button class="${k === current ? 'on' : ''}" data-k="${k}">${k} ${n}</button>`;
+  }).join('');
+  $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { current = b.dataset.k; renderTabs(); render(); });
+}
+
+function render() {
+  const arr = Object.entries(apps).map(([id, a]) => ({ id, ...a }))
+    .filter(a => current === '전체' || a.kind === current)
+    .sort((a, b) => (b.ts || 0) - (a.ts || 0));
+  $('empty').hidden = arr.length > 0;
+  if (!arr.length) $('empty').textContent = current === '전체' ? '아직 올라온 앱이 없어요. 첫 앱을 소개해 주세요!' : '이 종류의 앱은 아직 없어요.';
+  $('list').innerHTML = arr.map(a => {
+    const url = safeUrl(a.url);
+    return `<article class="app" data-id="${a.id}">
+      <div class="app-top"><span class="kind k-${esc(a.kind)}">${esc(a.kind)}</span>${a.idea ? '<span class="idea">아이디어 공유</span>' : ''}</div>
+      <h3>${esc(a.app)}</h3>
+      <div class="by">${esc(a.name)} 선생님</div>
+      <div class="sum">${esc(a.sum)}</div>
+      ${(a.tech && a.tech.length) ? `<div class="techs">${a.tech.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+      <div class="app-foot"><span class="when">${day(a.ts)}</span>
+        ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener" data-stop>앱 열기</a>` : (a.idea ? '<span class="noapp">아이디어만 공유</span>' : '')}
+      </div></article>`;
+  }).join('');
+}
+
+appsRef.on('value', s => { apps = s.val() || {}; renderTabs(); render(); },
+  () => { $('empty').hidden = false; $('empty').textContent = '앱 목록을 불러오지 못했어요. 새로고침해 주세요.'; });
+
+$('list').addEventListener('click', e => {
+  if (e.target.closest('[data-stop]')) return;
+  const card = e.target.closest('.app'); if (card) openView(card.dataset.id);
+});
+
+/* ---------- 자세히 보기 ---------- */
+function openView(id) {
+  const a = apps[id]; if (!a) return;
+  const url = safeUrl(a.url);
+  $('viewBox').innerHTML = `
+    <div class="detail-head"><span class="kind k-${esc(a.kind)}">${esc(a.kind)}</span>${a.idea ? '<span class="idea">아이디어 공유</span>' : ''}</div>
+    <h2 style="margin-top:12px">${esc(a.app)}</h2>
+    <div class="by">${esc(a.name)} 선생님 · ${day(a.ts)}${a.edited ? ' (고침)' : ''}</div>
+    <div class="sum">${esc(a.sum)}</div>
+    ${a.body ? `<div class="body">${esc(a.body)}</div>` : ''}
+    ${(a.tech && a.tech.length) ? `<div class="techs">${a.tech.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+    ${url ? `<div class="link-box"><div class="qr">${makeQr(url, 4)}</div>
+       <div><div class="u">${esc(url)}</div><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">앱 열기</a>
+       <p class="small" style="margin-top:8px">휴대폰 카메라로 QR을 찍으면 바로 열려요.</p></div></div>` : ''}
+    <div class="acts">
+      <button class="btn danger" id="vDel">지우기</button>
+      <button class="btn ghost" id="vEdit">고치기</button>
+      <button class="btn" id="vClose">닫기</button>
+    </div>`;
+  $('viewModal').hidden = false;
+  $('vClose').onclick = () => $('viewModal').hidden = true;
+  $('vEdit').onclick = () => checkPin(id).then(ok => { if (ok) { $('viewModal').hidden = true; openForm(id); } });
+  $('vDel').onclick = () => checkPin(id).then(async ok => {
+    if (!ok) return;
+    if (!confirm('「' + a.app + '」을(를) 지울까요? 지운 글은 되살릴 수 없어요.')) return;
+    try { await appsRef.child(id).remove(); $('viewModal').hidden = true; }
+    catch (err) { alert('지우지 못했어요. 다시 해 주세요.'); }
+  });
+}
+$('viewModal').onclick = e => { if (e.target === $('viewModal')) $('viewModal').hidden = true; };
+
+async function checkPin(id) {
+  if (isAdmin) return true;
+  const pin = prompt('글을 올릴 때 정한 비밀번호 4자리를 넣어 주세요.');
+  if (pin === null) return false;
+  if ((await hashPin(id, pin.trim())) === apps[id].pin) return true;
+  alert('비밀번호가 맞지 않아요.');
+  return false;
+}
+
+/* ---------- 올리기·고치기 ---------- */
+let editId = null;
+function openForm(id) {
+  editId = id || null;
+  const a = id ? apps[id] : {};
+  $('formTitle').textContent = id ? '앱 소개 고치기' : '앱 올리기';
+  $('fSave').textContent = id ? '고치기' : '올리기';
+  $('fName').value = a.name || store.get('apps_name', '');
+  $('fApp').value = a.app || '';
+  document.querySelectorAll('#fKind input').forEach(r => r.checked = r.value === a.kind);
+  $('fSum').value = a.sum || '';
+  $('fBody').value = a.body || '';
+  const tech = a.tech || [];
+  const fixed = [...document.querySelectorAll('#fTech input')].map(c => c.value);
+  document.querySelectorAll('#fTech input').forEach(c => c.checked = tech.includes(c.value));
+  $('fTechEtc').value = tech.filter(t => !fixed.includes(t)).join(', ');
+  $('fUrl').value = a.url || '';
+  $('fIdea').checked = !!a.idea;
+  syncIdea();
+  $('pinField').hidden = !!id;
+  $('fPin').value = '';
+  $('fMsg').textContent = '';
+  $('formModal').hidden = false;
+}
+function syncIdea() { $('fUrl').disabled = $('fIdea').checked; if ($('fIdea').checked) $('fUrl').value = ''; }
+$('fIdea').onchange = syncIdea;
+$('addBtn').onclick = () => openForm(null);
+$('fCancel').onclick = () => $('formModal').hidden = true;
+
+$('fSave').onclick = async () => {
+  const say = t => $('fMsg').textContent = t;
+  const name = $('fName').value.trim(), app = $('fApp').value.trim(), sum = $('fSum').value.trim();
+  const kindEl = document.querySelector('#fKind input:checked');
+  let url = $('fUrl').value.trim();
+  const idea = $('fIdea').checked;
+  const pin = $('fPin').value.trim();
+  if (!name) return say('이름을 써 주세요.');
+  if (!app) return say('앱 이름을 써 주세요.');
+  if (!kindEl) return say('어디에 쓰는 앱인지 골라 주세요.');
+  if (!sum) return say('한 줄 소개를 써 주세요.');
+  if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
+  if (!editId && !/^\d{4}$/.test(pin)) return say('비밀번호는 숫자 4자리로 정해 주세요.');
+  const tech = [...document.querySelectorAll('#fTech input:checked')].map(c => c.value)
+    .concat($('fTechEtc').value.split(',').map(s => s.trim()).filter(Boolean)).slice(0, 10);
+
+  const u = auth.currentUser;
+  if (!u) { auth.signInAnonymously().catch(() => {}); return say('잠시 뒤에 다시 눌러 주세요.'); }
+  const data = { name, app, kind: kindEl.value, sum, body: $('fBody').value.trim() || null,
+                 tech: tech.length ? tech : null, url: idea ? null : (url || null), idea: idea || null };
+  $('fSave').disabled = true;
+  try {
+    if (editId) {
+      await appsRef.child(editId).update({ ...data, edited: firebase.database.ServerValue.TIMESTAMP });
+    } else {
+      const ref = appsRef.push();
+      await ref.set({ ...data, uid: u.uid, pin: await hashPin(ref.key, pin), ts: firebase.database.ServerValue.TIMESTAMP });
+    }
+    store.set('apps_name', name);
+    $('formModal').hidden = true;
+  } catch (e) { say('올리지 못했어요. 잠시 뒤에 다시 해 주세요.'); }
+  $('fSave').disabled = false;
+};
+
+/* ---------- 관리(Master Hue 계정) ---------- */
+$('loginBtn').onclick = () => {
+  if (isAdmin) { auth.signOut(); return; }
+  auth.signInWithPopup(new firebase.auth.GoogleAuthProvider()).catch(() => alert('로그인하지 못했어요.'));
+};
+auth.onAuthStateChanged(u => {
+  if (!u) { auth.signInAnonymously().catch(() => {}); }
+  isAdmin = !!(u && !u.isAnonymous && u.email === ADMIN_EMAIL);
+  if (u && !u.isAnonymous && !isAdmin) { alert('관리자 계정이 아니에요.'); auth.signOut(); }
+  $('loginBtn').textContent = isAdmin ? '관리 중 (로그아웃)' : '관리';
+});
+
+/* ---------- 페이지 QR ---------- */
+const pageUrl = location.href.split('#')[0].split('?')[0].replace(/index\.html$/, '');
+$('qrBtn').onclick = () => { $('qr').innerHTML = makeQr(pageUrl, 6); $('qrUrl').textContent = pageUrl; $('qrModal').hidden = false; };
+$('qrClose').onclick = () => $('qrModal').hidden = true;
+$('qrModal').onclick = e => { if (e.target === $('qrModal')) $('qrModal').hidden = true; };
+</script>
+</body>
+</html>
