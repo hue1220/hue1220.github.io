@@ -43,6 +43,12 @@
   .app-foot .when { font-size: 12px; color: var(--sub); }
   .app-foot a { font-size: 14px; font-weight: 700; color: #fff; background: var(--point); padding: 7px 14px; border-radius: 10px; }
   .app-foot .noapp { font-size: 13px; color: #8a6400; }
+  .tgt { font-size: 12px; font-weight: 600; color: var(--sub); }
+  .sec { margin-top: 14px; }
+  .sec h4 { font-size: 13.5px; font-weight: 800; color: var(--point); margin-bottom: 6px; }
+  .sec p { white-space: pre-wrap; word-break: break-word; line-height: 1.7; font-size: 15px; background: #f8fafb; border-radius: 12px; padding: 10px 14px; }
+  .sec ol { background: #f8fafb; border-radius: 12px; padding: 10px 14px 10px 32px; line-height: 1.75; font-size: 15px; }
+  .tabs.sm button { font-size: 13px; padding: 5px 12px; }
   .empty { color: var(--sub); text-align: center; padding: 40px 0; }
 
   /* 창 */
@@ -56,7 +62,7 @@
   .field input[type=text], .field input[type=url], .field input[type=password], .field textarea {
     width: 100%; font: inherit; font-size: 15px; border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; outline: none; background: #fff; }
   .field input:focus, .field textarea:focus { border-color: var(--point); }
-  .field textarea { min-height: 110px; resize: vertical; line-height: 1.6; }
+  .field textarea { min-height: 76px; resize: vertical; line-height: 1.6; }
   .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .pick { display: flex; flex-wrap: wrap; gap: 8px; }
   .pick label { display: inline-flex; align-items: center; gap: 6px; margin: 0; font-weight: 600; font-size: 14px;
@@ -111,7 +117,10 @@
   </div>
 
   <div class="bar">
-    <div class="tabs" id="tabs"></div>
+    <div>
+      <div class="tabs" id="tabs"></div>
+      <div class="tabs sm" id="tabs2" style="margin-top:8px"></div>
+    </div>
     <button class="btn" id="addBtn">+ 앱 올리기</button>
   </div>
 
@@ -145,13 +154,31 @@
     </div>
 
     <div class="field">
+      <label>누가 쓰나요? * <small>(여러 개 고를 수 있어요)</small></label>
+      <div class="pick" id="fTarget">
+        <label><input type="checkbox" value="학생"> 학생</label>
+        <label><input type="checkbox" value="교사"> 교사</label>
+        <label><input type="checkbox" value="학부모"> 학부모</label>
+        <label><input type="checkbox" value="가족"> 가족</label>
+      </div>
+    </div>
+
+    <div class="field">
       <label>한 줄 소개 *</label>
       <input type="text" id="fSum" maxlength="60" placeholder="예: 종이 청소 확인표를 사진 인증으로 바꾼 앱">
     </div>
 
     <div class="field">
-      <label>자세한 설명·만들 때 팁 <small>(어떻게 쓰는지, 무엇이 좋아졌는지, 막혔던 점 등)</small></label>
-      <textarea id="fBody" maxlength="2000" placeholder="예: 학생이 청소 후 사진을 찍어 올리면 선생님 폰으로 알림이 와요. Claude에게 '종이 확인표를 앱으로 바꾸고 싶다'고 말하는 것에서 시작했어요."></textarea>
+      <label>이런 불편을 해결해요 <small>(앱을 만들기 전에는 어땠나요?)</small></label>
+      <textarea id="fProblem" maxlength="500" placeholder="예: 청소한 학생이 교무실에 와서 종이에 서명해야 했어요."></textarea>
+    </div>
+    <div class="field">
+      <label>주요 기능 <small>(2~3가지, 한 줄에 하나씩)</small></label>
+      <textarea id="fFeatures" maxlength="500" placeholder="예:&#10;사진으로 청소 인증&#10;선생님 폰으로 알림"></textarea>
+    </div>
+    <div class="field">
+      <label>사용 방법 <small>(짧게, 한 줄에 한 단계씩)</small></label>
+      <textarea id="fHowto" maxlength="500" placeholder="예:&#10;학생이 청소 후 사진을 찍어 올림&#10;선생님이 알림을 받고 확인"></textarea>
     </div>
 
     <div class="field">
@@ -164,6 +191,11 @@
         <label><input type="checkbox" value="Apps Script"> Apps Script</label>
       </div>
       <input type="text" id="fTechEtc" maxlength="40" placeholder="그 밖의 도구 (예: ntfy, Claude Code)" style="margin-top:8px">
+    </div>
+
+    <div class="field">
+      <label>만들 때 팁·막혔던 점 <small>(다른 선생님께 도움이 될 말)</small></label>
+      <textarea id="fTips" maxlength="1000" placeholder="예: Claude에게 '종이 확인표를 앱으로 바꾸고 싶다'고 말하는 것에서 시작했어요."></textarea>
     </div>
 
     <div class="field">
@@ -230,6 +262,10 @@ async function hashPin(id, pin) {
   return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 function day(ts) { if (!ts) return ''; const d = new Date(ts); return d.getFullYear() + '.' + (d.getMonth() + 1) + '.' + d.getDate(); }
+function lines(t) {
+  const arr = String(t).split('\n').map(s => s.replace(/^\s*([-•·]|\d+[.)])\s*/, '').trim()).filter(Boolean);
+  return '<ol>' + arr.map(s => '<li>' + esc(s) + '</li>').join('') + '</ol>';
+}
 function safeUrl(u) { return /^https?:\/\//i.test(u || '') ? u : ''; }
 function makeQr(text, size) {
   if (!window.qrcode) return '';
@@ -238,8 +274,9 @@ function makeQr(text, size) {
 }
 
 /* ---------- 목록 ---------- */
-let apps = {}, current = '전체', isAdmin = false;
+let apps = {}, current = '전체', currentT = '모든 대상', isAdmin = false;
 const KINDS = ['전체', '수업', '업무', '개인'];
+const TARGETS = ['모든 대상', '학생', '교사', '학부모', '가족'];
 
 function renderTabs() {
   const arr = Object.values(apps);
@@ -248,18 +285,21 @@ function renderTabs() {
     return `<button class="${k === current ? 'on' : ''}" data-k="${k}">${k} ${n}</button>`;
   }).join('');
   $('tabs').querySelectorAll('button').forEach(b => b.onclick = () => { current = b.dataset.k; renderTabs(); render(); });
+  $('tabs2').innerHTML = TARGETS.map(t => `<button class="${t === currentT ? 'on' : ''}" data-t="${t}">${t === '모든 대상' ? t : t + '용'}</button>`).join('');
+  $('tabs2').querySelectorAll('button').forEach(b => b.onclick = () => { currentT = b.dataset.t; renderTabs(); render(); });
 }
 
 function render() {
   const arr = Object.entries(apps).map(([id, a]) => ({ id, ...a }))
     .filter(a => current === '전체' || a.kind === current)
+    .filter(a => currentT === '모든 대상' || (a.target || []).includes(currentT))
     .sort((a, b) => (b.ts || 0) - (a.ts || 0));
   $('empty').hidden = arr.length > 0;
-  if (!arr.length) $('empty').textContent = current === '전체' ? '아직 올라온 앱이 없어요. 첫 앱을 소개해 주세요!' : '이 종류의 앱은 아직 없어요.';
+  if (!arr.length) $('empty').textContent = (current === '전체' && currentT === '모든 대상') ? '아직 올라온 앱이 없어요. 첫 앱을 소개해 주세요!' : '이 종류의 앱은 아직 없어요.';
   $('list').innerHTML = arr.map(a => {
     const url = safeUrl(a.url);
     return `<article class="app" data-id="${a.id}">
-      <div class="app-top"><span class="kind k-${esc(a.kind)}">${esc(a.kind)}</span>${a.idea ? '<span class="idea">아이디어 공유</span>' : ''}</div>
+      <div class="app-top"><span class="kind k-${esc(a.kind)}">${esc(a.kind)}</span>${a.idea ? '<span class="idea">아이디어 공유</span>' : ''}${(a.target && a.target.length) ? `<span class="tgt">대상: ${a.target.map(esc).join(' · ')}</span>` : ''}</div>
       <h3>${esc(a.app)}</h3>
       <div class="by">${esc(a.name)} 선생님</div>
       <div class="sum">${esc(a.sum)}</div>
@@ -287,8 +327,13 @@ function openView(id) {
     <h2 style="margin-top:12px">${esc(a.app)}</h2>
     <div class="by">${esc(a.name)} 선생님 · ${day(a.ts)}${a.edited ? ' (고침)' : ''}</div>
     <div class="sum">${esc(a.sum)}</div>
+    ${(a.target && a.target.length) ? `<div class="by" style="margin-top:8px">대상: ${a.target.map(esc).join(', ')}</div>` : ''}
+    ${a.problem ? `<div class="sec"><h4>이런 불편을 해결해요</h4><p>${esc(a.problem)}</p></div>` : ''}
+    ${a.features ? `<div class="sec"><h4>주요 기능</h4>${lines(a.features)}</div>` : ''}
+    ${a.howto ? `<div class="sec"><h4>사용 방법</h4>${lines(a.howto)}</div>` : ''}
+    ${a.tips ? `<div class="sec"><h4>만들 때 팁·막혔던 점</h4><p>${esc(a.tips)}</p></div>` : ''}
     ${a.body ? `<div class="body">${esc(a.body)}</div>` : ''}
-    ${(a.tech && a.tech.length) ? `<div class="techs">${a.tech.map(t => `<span>${esc(t)}</span>`).join('')}</div>` : ''}
+    ${(a.tech && a.tech.length) ? `<div class="sec"><h4>사용한 도구</h4><div class="techs" style="margin-top:0">${a.tech.map(t => `<span>${esc(t)}</span>`).join('')}</div></div>` : ''}
     ${url ? `<div class="link-box"><div class="qr">${makeQr(url, 4)}</div>
        <div><div class="u">${esc(url)}</div><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">앱 열기</a>
        <p class="small" style="margin-top:8px">휴대폰 카메라로 QR을 찍으면 바로 열려요.</p></div></div>` : ''}
@@ -329,7 +374,11 @@ function openForm(id) {
   $('fApp').value = a.app || '';
   document.querySelectorAll('#fKind input').forEach(r => r.checked = r.value === a.kind);
   $('fSum').value = a.sum || '';
-  $('fBody').value = a.body || '';
+  document.querySelectorAll('#fTarget input').forEach(c => c.checked = (a.target || []).includes(c.value));
+  $('fProblem').value = a.problem || '';
+  $('fFeatures').value = a.features || a.body || '';
+  $('fHowto').value = a.howto || '';
+  $('fTips').value = a.tips || '';
   const tech = a.tech || [];
   const fixed = [...document.querySelectorAll('#fTech input')].map(c => c.value);
   document.querySelectorAll('#fTech input').forEach(c => c.checked = tech.includes(c.value));
@@ -357,6 +406,8 @@ $('fSave').onclick = async () => {
   if (!name) return say('이름을 써 주세요.');
   if (!app) return say('앱 이름을 써 주세요.');
   if (!kindEl) return say('어디에 쓰는 앱인지 골라 주세요.');
+  const target = [...document.querySelectorAll('#fTarget input:checked')].map(c => c.value);
+  if (!target.length) return say('누가 쓰는 앱인지 골라 주세요.');
   if (!sum) return say('한 줄 소개를 써 주세요.');
   if (url && !/^https?:\/\//i.test(url)) url = 'https://' + url;
   if (!editId && !/^\d{4}$/.test(pin)) return say('비밀번호는 숫자 4자리로 정해 주세요.');
@@ -365,7 +416,9 @@ $('fSave').onclick = async () => {
 
   const u = auth.currentUser;
   if (!u) { auth.signInAnonymously().catch(() => {}); return say('잠시 뒤에 다시 눌러 주세요.'); }
-  const data = { name, app, kind: kindEl.value, sum, body: $('fBody').value.trim() || null,
+  const data = { name, app, kind: kindEl.value, sum, target,
+                 problem: $('fProblem').value.trim() || null, features: $('fFeatures').value.trim() || null,
+                 howto: $('fHowto').value.trim() || null, tips: $('fTips').value.trim() || null, body: null,
                  tech: tech.length ? tech : null, url: idea ? null : (url || null), idea: idea || null };
   $('fSave').disabled = true;
   try {
