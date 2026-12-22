@@ -42,7 +42,7 @@ const closeBox = () => { box.hidden = true; closeWho(); };
 openBtn.onclick = () => { show('car'); rest(); box.hidden = false; };
 el('carClose').onclick = closeBox;
 for (const id of ['talk', 'reg']) el(id).addEventListener('click', () => { box.hidden = true; }, true);
-el('carLog').onclick = () => { const p = el('carlog'); p.textContent = logLines.slice(-9).join('\n'); p.hidden = !p.hidden; };
+el('carLog').onclick = () => { const p = el('carlog'); p.textContent = logLines.slice(-14).join('\n'); p.hidden = !p.hidden; };
 
 /* ── 허브와 말하기. 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다 ── */
 const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef', CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
@@ -83,7 +83,8 @@ function onLine(s) {
   const p = s.split(',');
   if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
   else if (p[0] === 'S') {
-    now1 = {pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], at:Date.now()};
+    const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] ? (now1.still || 0) + 1 : 0;
+    now1 = {still, pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], at:Date.now()};
     if (!finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}`, true);
   } else if (p[0] === 'M') { log('허브: ' + s); moveDone?.({went:+p[2], why:p[3]}); }
   else if (p[0] === 'E') {
@@ -157,16 +158,20 @@ async function pause(ms) { for (const from = Date.now(); Date.now() - from < ms;
 async function headTo(pan, nod = 0) {
   check(); headStuck = false;
   tell('P' + Math.round(pan)); tell('N' + Math.round(nod));
-  const from = Date.now(); await pause(500);
-  while (Date.now() - from < 9000 && !headStuck && (now1.moving || now1.at < from + 400)) await pause(60);
+  const from = Date.now(), there = () => Math.abs(now1.pan - pan) < 3 && Math.abs(now1.nod - nod) < 3;
+  now1.still = 0; await pause(120);
+  while (Date.now() - from < 9000 && !headStuck && (now1.at < from + 120 || !there() && (now1.still < 3 || Date.now() - from < 1200))) await pause(30); // 늦게 온 옛 소식에 속지 않게, 안 움직인다는 소식이 이어질 때만 멈춘 것으로 본다
   return !headStuck && Math.abs(now1.pan - pan) < 8;
 }
+let facing1 = 0;                                             // 찾기 시작한 뒤로 몸이 돈 각도(왼쪽 +)
 async function wheel(kind, value) {                          // D: 앞(+)뒤(-) mm, T: 왼쪽(+)오른쪽(-) 도
   check(); let got = null;
-  moveDone = r => { got = r; };
-  tell(kind + Math.round(value));
+  for (const from = Date.now(); now1.moving && Date.now() - from < 1500;) await pause(30); // 고개가 다 멈춰야 허브가 달린다
+  moveDone = r => { if (r.why === 'head' && !again) { again = true; setTimeout(() => { if (on && !halt) tell(kind + Math.round(value)); }, 500); } else got = r; };
+  let again = false; tell(kind + Math.round(value));
   try { for (const from = Date.now(); !got && Date.now() - from < 16000;) await pause(40); } finally { moveDone = null; }
   if (!got) { stopAll(); halt = false; return {went:0, why:'none'}; }
+  if (kind === 'T') facing1 += got.went;
   return got;
 }
 
@@ -180,20 +185,22 @@ const THINGS = [                                             // [부르는 말, 
 let things = null, thingsWait = null;
 function loadThings() {
   return thingsWait ||= (async () => {
+    const from = Date.now();
     const {ObjectDetector} = await import('./see/vision_bundle.mjs');
     things = await ObjectDetector.createFromOptions(
       {wasmLoaderPath:'see/vision_wasm_internal.js', wasmBinaryPath:'see/vision_wasm_internal.wasm'},
       {baseOptions:{modelAssetPath:'see/things.tflite', delegate:'CPU'}, runningMode:'IMAGE', scoreThreshold:.25, maxResults:15});
-    log('물건 찾기 준비됨');
+    shot.width = shot.height = 448; sg1.fillRect(0, 0, 448, 448); things.detect(shot); const ready = Date.now(); things.detect(shot); // 첫 번째는 느려서 미리 한 번 돌린다
+    log(`물건 찾기 준비 ${((ready - from) / 1000).toFixed(1)}초, 한 번 살피는 데 ${((Date.now() - ready) / 1000).toFixed(2)}초`);
   })().catch(e => { thingsWait = null; throw e; });
 }
 const shot = document.createElement('canvas'), sg1 = shot.getContext('2d', {willReadFrequently:true});
 const video = () => el('v'), camera = () => cam && video().videoWidth && Date.now() - frameAt < 1500;
 // 사진 전체와, 멀리 있는 작은 것을 위해 확대한 네모 세 개를 본다. 위치는 -1~1 (왼쪽·위가 -)
-async function findOnce(kind) {
-  const v = video(), w = v.videoWidth, h = v.videoHeight, s = Math.min(h, Math.max(w, h) * .45), found = [];
+async function findOnce(kind, v = video(), middle = false) {      // middle: 가운데에 있을 때는 두 군데만 본다
+  const w = v.videoWidth || v.width, h = v.videoHeight || v.height, s = Math.min(h, Math.max(w, h) * .45), found = [];
   const areas = [[0, 0, w, h]];
-  for (let i = 0; i < 3; i++) areas.push([(w - s) * i / 2, clamp(h * .55 - s / 2, 0, h - s), s, s]);
+  for (let i = 0; i < 3; i++) if (!middle || i === 1) areas.push([(w - s) * i / 2, clamp(h * .55 - s / 2, 0, h - s), s, s]);
   for (const [x, y, aw, ah] of areas) {
     await sleep(15); check();                                // 한 번에 다 살피면 허브에 신호를 못 보내 끊긴다. 사이사이 쉰다
     const k = Math.min(1, 640 / Math.max(aw, ah));
@@ -213,22 +220,25 @@ const farOf = (high, tall) => LENS * Math.max(video().videoWidth, video().videoH
 let asks = [];                                               // 사진을 보낸 때. 무료 한도가 1분에 3장이라 아껴 쓴다
 const mayAsk1 = (keep = 0) => { asks = asks.filter(a => Date.now() - a < 62000); return asks.length < (typeof paid !== 'undefined' && paid ? 8 : 3) - keep; };
 // 지금 보는 쪽에 있으면 {angle, far, score, by}, 없으면 null
+const secs = from => ((Date.now() - from) / 1000).toFixed(1) + '초';
+async function ready(ms) {                                   // 멈춘 뒤 흔들림이 가라앉고 새 장면이 올 때까지
+  await pause(ms); const v = video(), at = v.currentTime, from = Date.now();
+  while (v.currentTime === at || !camera()) { if (Date.now() - from > 6000) throw new Error('camera'); await pause(20); }
+}
 async function lookHere(job, tries = 3, keep = 1) {
-  await pause(500);                                          // 멈춘 뒤 흔들림이 가라앉게
-  for (const from = Date.now(); !camera(); await pause(100)) if (Date.now() - from > 6000) throw new Error('camera');
+  const from = Date.now(); await ready(250);
   if (job.kind && things) {
-    const marks = [];
-    for (let i = 0; i < tries; i++) {
-      for (const f of await findOnce(job.kind)) {
-        const same = marks.find(m => Math.abs(m.x - f.x) < .1 && Math.abs(m.y - f.y) < .2 && m.last !== i);
-        if (same) { same.seen++; same.last = i; if (f.score > same.score) Object.assign(same, {x:f.x, high:f.high, score:f.score}); }
-        else if (!marks.some(m => Math.abs(m.x - f.x) < .1 && Math.abs(m.y - f.y) < .2)) marks.push({...f, seen:1, last:i});
+    const marks = [], enough = m => m.seen >= 2 || m.score > (job.near ? .38 : .5);
+    for (let i = 0; i < tries && !marks.some(enough); i++) {
+      for (const f of await findOnce(job.kind, video(), job.near && i === 0)) {
+        const same = marks.find(m => Math.abs(m.x - f.x) < .1 && Math.abs(m.y - f.y) < .2);
+        if (!same) marks.push({...f, seen:1, last:i});
+        else { if (same.last !== i) same.seen++; same.last = i; if (f.score > same.score) Object.assign(same, {x:f.x, high:f.high, score:f.score}); }
       }
-      await pause(120);
-      if (marks.some(m => m.seen >= 2 || m.score > .5)) break;
     }
-    const best = marks.filter(m => m.seen >= 2 || m.score > .5).map(m => ({...m, rank:m.score - (job.near ? Math.abs(m.x) * .5 : 0)})).sort((a, b) => b.rank - a.rank)[0];
-    if (best) { log(`폰이 봄: ${angleOf(best.x).toFixed(0)}°, ${Math.round(farOf(best.high, job.tall) / 10)}cm, ${best.score.toFixed(2)}`); return {angle:angleOf(best.x), far:farOf(best.high, job.tall), score:best.score, by:'phone'}; }
+    const best = marks.filter(enough).map(m => ({...m, rank:m.score - (job.near ? Math.abs(m.x) * .5 : 0)})).sort((a, b) => b.rank - a.rank)[0];
+    log(`봄 ${secs(from)}: ${best ? `${angleOf(best.x).toFixed(0)}°, ${Math.round(farOf(best.high, job.tall) / 10)}cm, ${best.score.toFixed(2)}` : '안 보임'}`);
+    if (best) return {angle:angleOf(best.x), far:farOf(best.high, job.tall), score:best.score, by:'phone'};
   }
   if (job.noAsk) return null;
   if (!mayAsk1(job.kind && things ? keep : 0)) {
@@ -238,6 +248,59 @@ async function lookHere(job, tries = 3, keep = 1) {
   const r = await askPhoto(job);
   return r && r.found ? {angle:r.x == null ? 0 : angleOf(r.x), far:r.size && job.tall ? farOf(r.size * video().videoHeight, job.tall) : 0, score:1, by:'photo'} : null;
 }
+const copyOf = max => {                                      // 지금 장면을 붙잡아 둔다. 살피는 동안 고개를 먼저 돌리려고
+  const v = video(), k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
+  c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k); c.getContext('2d').drawImage(v, 0, 0, c.width, c.height); return c;
+};
+const aimed = (angle, bad) => bad.some(b => Math.abs(turnTo(b - angle)) < 12);
+const turnTo = a => ((a + 180) % 360 + 360) % 360 - 180;     // -180~180
+/* 둘러보기. 멈추자마자 장면을 붙잡고 바로 다음 쪽으로 돌린다. 도는 동안 폰이 그 장면을 살핀다.
+   한쪽을 다 보면 세 장면을 한 장으로 묶어 사진으로도 한 번 묻고, 답을 기다리는 동안 뒤로 돈다.
+   {at: 처음 방향에서 잰 각도, far, sure} 를 돌려준다. 못 돌면 {fail} */
+async function sweep(job, bad, speak) {
+  let best = null, asked = [], failed = null;
+  const take = h => { if (!aimed(h.at, bad) && (!best || h.score > best.score)) best = h; };
+  const group = async frames => {                            // 묶은 사진 한 장 묻기. 기다리지 않는다
+    if (job.noAsk || !mayAsk1() || typeof askFind !== 'function') { frames.forEach(f => { f.c.width = 0; }); return; }
+    asks.push(Date.now()); const from = Date.now(), w = frames[0].c.width, h = frames[0].c.height;
+    try {
+      const r = await askFind(job.what, sheetOf([...frames, frames[0]].map((f, i) => i < 3 ? f.c : copyLast(f.c))), true, job.net);
+      if (r.error === 'looks') job.noAsk = true;
+      log(`묶은 사진 ${secs(from)}: ${r.ok ? r.found ? '있음' : '없음' : '오류 ' + r.error}`);
+      if (r.ok && r.found && r.x != null) { const f = frames[r.late % 3]; take({at:f.at + angleOf(r.x), far:r.size && job.tall ? LENS * Math.max(w, h) * job.tall / (r.size * h) : 0, score:.8, sure:true}); }
+    } catch (e) { log('묶은 사진 오류: ' + e.message); }
+  };
+  const good = () => best && best.score > .33;
+  for (let round = 0; round < (canDrive ? 2 : 1); round++) {
+    if (round) {
+      speak(line1('behind')); await headTo(0);
+      const r = await wheel('T', 180);
+      if (good()) return best;                               // 도는 동안 앞쪽 사진의 답이 왔다
+      if (!['ok', 'time'].includes(r.why)) { failed = r.why; break; }
+    }
+    const frames = []; let work = Promise.resolve(), error = null;
+    for (const pan of round ? [...LOOKS].sort((a, b) => a - b) : LOOKS) {
+      const from = Date.now(); await headTo(pan); const turned = secs(from); await ready(200);
+      const at = facing1 + now1.pan; frames.push({at, c:copyOf(640)});
+      if (job.kind && things) {
+        const c = copyOf(1280), grow = video().videoWidth / c.width;
+        work = work.then(async () => {
+          const t = Date.now(), all = good() ? [] : await findOnce(job.kind, c); c.width = 0;
+          for (const f of all) take({at:at + angleOf(f.x), far:farOf(f.high * grow, job.tall), score:f.score, sure:f.score > .5});
+          log(`${Math.round(at)}° 쪽: 돌리기 ${turned}, 살피기 ${secs(t)}${all.length ? ', 보임 ' + Math.max(...all.map(f => f.score)).toFixed(2) : ''}`);
+        }).catch(e => { error = error || e; });
+      }
+      if (good()) break;
+    }
+    await work; if (error) throw error;
+    if (good()) return best;
+    asked.push(group(frames));
+  }
+  let waiting = true; Promise.all(asked).then(() => { waiting = false; });
+  while (waiting && !good()) await pause(60);
+  return best || (failed ? {fail:failed} : null);
+}
+function copyLast(c) { const d = document.createElement('canvas'); d.width = c.width; d.height = c.height; d.getContext('2d').drawImage(c, 0, 0); return d; }
 async function askPhoto(job) {
   asks.push(Date.now());
   let r = null;
@@ -277,10 +340,10 @@ function line1(k) {                                          // 같은 말을 �
 }
 robotFace.lines = Object.values(SAY).flat();
 let finding = false;
-const LOOKS = [0, 50, -50];
+const LOOKS = [0, 50, -50];                                  // 처음 도는 순서. 뒤에서는 -50, 0, 50
 async function seek({what, look, say, off:stop}) {
   if (finding) return line1('already');
-  const kind = THINGS.find(k => k[0].test(what)), job = {look, kind:kind?.[1], tall:kind?.[2], near:false, noAsk:!password}; // 암호가 없으면 사진을 보내지 않는다. 틀린 암호로 세면 서버가 잠긴다
+  const kind = THINGS.find(k => k[0].test(what)), job = {look, kind:kind?.[1], tall:kind?.[2], near:false, noAsk:!password, what, net:new AbortController()}; // 암호가 없으면 사진을 보내지 않는다. 틀린 암호로 세면 서버가 잠긴다
   finding = true; halt = false; off = stop || (() => false);
   let talk = Promise.resolve();
   const speak = s => { talk = talk.then(() => halt || off() ? 0 : say(s)).catch(() => {}); return talk; };
@@ -288,31 +351,29 @@ async function seek({what, look, say, off:stop}) {
     if (!things && job.kind) { loadThings().catch(() => {}); }
     speak(line1('start'));
     if (job.kind && !things) for (const from = Date.now(); !things && Date.now() - from < 15000;) await pause(200);
-    let hit = null, pan = 0;
-    for (let round = 0; round < (canDrive ? 2 : 1) && !hit; round++) {
-      if (round) {
-        speak(line1('behind'));
-        await headTo(0); const r = await wheel('T', 180);
-        if (!['ok', 'time'].includes(r.why)) { await talk; return trouble(r.why, line1('noBack')); }
+    const from = Date.now(), bad = []; facing1 = 0;
+    for (let again = 0; again < 3; again++) {
+      const hit = await sweep(job, bad, speak); log(`둘러보기 ${secs(from)}`);
+      if (hit?.fail) { await talk; return trouble(hit.fail, line1('noBack')); }
+      if (!hit) break;
+      // 흐릿하게 본 것은 그쪽을 보며 한 번 더 확인한다
+      if (!canDrive) { await headTo(clamp(turnTo(hit.at - facing1), -70, 70)); if (!hit.sure && !await lookHere(job, 3, 0)) { bad.push(hit.at); continue; } await talk; return line1('there'); }
+      if (hit.sure) speak(line1('going'));
+      await headTo(0); const way = turnTo(hit.at - facing1);
+      if (!hit.sure) {
+        if (Math.abs(way) > 6) { const r = await wheel('T', way); if (!['ok', 'time'].includes(r.why)) { await talk; return trouble(r.why, line1('noTurn')); } }
+        const now = await lookHere(job, 3, 0);
+        if (!now) { log(`${Math.round(hit.at)}° 쪽은 아니었음`); bad.push(hit.at); continue; }
+        speak(line1('going')); const answer = await goTo(job, now.angle, now.far, speak); await talk; return answer;
       }
-      for (pan of LOOKS) {
-        await headTo(pan); hit = await lookHere(job, 3);
-        if (hit && hit.by === 'phone' && hit.score < .6 && !job.noAsk && mayAsk1()) { // 흐릿하면 사진으로 한 번 확인한다
-          const r = await askPhoto(job); if (r && !r.found) hit = null;
-        }
-        if (hit) break;
-      }
+      const answer = await goTo(job, way, hit.far, speak);
+      await talk; return answer;
     }
-    if (!hit) { await headTo(0); await talk; return canDrive ? line1('none') : line1('noneHead'); }
-    if (!canDrive) { await headTo(clamp(pan + hit.angle, -70, 70)); await talk; return line1('there'); }
-    speak(line1('going'));
-    await headTo(0);
-    const answer = await goTo(job, pan + hit.angle, hit.far, speak);
-    await talk; return answer;
+    await headTo(0); await talk; return canDrive ? line1('none') : line1('noneHead');
   } catch (e) {
     if (!(e instanceof Quit)) { stopAll(); tellNote('찾기 오류: ' + e.message); return e.message === 'camera' ? line1('camera') : line1('oops'); }
     return e.message === 'link' ? line1('link') : '';
-  } finally { finding = false; off = () => false; }
+  } finally { finding = false; off = () => false; job.net.abort(); }
 }
 const trouble = (why, text) => why === 'stuck' ? line1('stuck') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
 async function goTo(job, angle, far, speak) {
