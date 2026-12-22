@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>탐사차 얼굴</title>
+<title>두기</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <!-- 이 페이지는 같은 주소 말고는 어디에도 자료를 보내거나 받을 수 없다 -->
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="탐사차 얼굴">
+<meta name="apple-mobile-web-app-title" content="두기">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <style>
@@ -40,6 +40,9 @@ button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 #who{max-height:calc(100% - 16px);overflow:auto;touch-action:pan-y;padding:14px 18px}
 #who input{width:100%;font:inherit;color:inherit;border:2px solid #7fa3a6;border-radius:12px;min-height:44px;padding:0 12px;margin-top:6px;-webkit-user-select:text;user-select:text}
 #who .row{display:flex;gap:10px;align-items:center}#who .row span{flex:1;min-width:0;overflow-wrap:anywhere}#who .row button{width:auto;margin-top:6px;min-height:44px}
+canvas#c{transition:transform .4s}
+@media(orientation:landscape){.beside #c{transform:translateX(-27%) scale(.62)}.beside #who{margin-right:var(--r);width:min(420px,48%)}}
+@media(orientation:portrait){.beside #c{transform:translateY(-24%)}.beside #who{margin-bottom:var(--b)}}
 #who .row{flex-wrap:wrap}#who button{white-space:nowrap}
 #who .plain{background:#e3eeee;color:#0b3337}
 #shoot{display:flex;gap:14px;align-items:center}#shot{width:150px;height:150px;border-radius:14px;background:#111;flex:none;position:static;transform:scaleX(-1)}
@@ -63,12 +66,16 @@ button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 <button id="eyes" class="ui">눈 맞춤 끄기</button>
 <button id="test" class="ui">카메라 시험</button>
 <div id="result" hidden><h2>시험 결과</h2><div id="lines"></div><button id="close">얼굴로 돌아가기</button></div>
-<div id="how" hidden><h2>아이폰에서 얼굴만 꽉 차게 보기</h2><p>1. 사파리에서 이 주소를 열어요.</p><p>2. 공유 단추를 누르고 "홈 화면에 추가"를 골라요.</p><p>3. 홈 화면에 생긴 "탐사차 얼굴"을 열어요.</p><button id="gotit">알겠어요</button></div>
+<div id="how" hidden><h2>아이폰에서 얼굴만 꽉 차게 보기</h2><p>1. 사파리에서 이 주소를 열어요.</p><p>2. 공유 단추를 누르고 "홈 화면에 추가"를 골라요.</p><p>3. 홈 화면에 생긴 "두기"를 열어요.</p><button id="gotit">알겠어요</button></div>
 <div id="who" hidden>
 <div id="ask"><h2>얼굴 등록</h2><div id="known"></div>
 <label for="nick">로봇이 부를 이름</label><input id="nick" maxlength="20" autocomplete="off" placeholder="예: 아빠"><p id="sample"></p>
 <div class="row"><button id="snap">얼굴 찍기</button><button id="again" class="plain">인사 다시 듣기</button><button id="leave" class="plain">닫기</button></div>
 <p>사진은 남기지 않아요. 얼굴 특징을 바꾼 숫자만 이 폰에 저장해요.</p></div>
+<div id="askname" hidden><h2>이름이 뭐예요?</h2><input id="guestname" maxlength="16" autocomplete="off" aria-label="이름" placeholder="이름을 적어 주세요"><p id="callme"></p>
+<div class="row"><button id="toask">다음</button><button id="nothanks" class="plain">괜찮아요</button></div></div>
+<div id="askok" hidden><h2>얼굴을 등록해도 될까요?</h2><p id="promise"></p>
+<div class="row"><button id="yes">네, 좋아요</button><button id="nope" class="plain">아니요</button></div></div>
 <div id="shoot" hidden><canvas id="shot" width="300" height="300"></canvas><div style="flex:1"><p id="tell" aria-live="polite"></p><div id="bar"><i></i></div><button id="stopshot" class="plain">그만하기</button></div></div>
 </div>
 <script>
@@ -83,7 +90,7 @@ const BG = '#000', LIGHT = '#fffdf0', GLOW = '#ffc814', PUPIL = '#000';
    uneven 짝눈, tilt 얼굴 기울기, gx·gy 보는 방향 */
 const REST = {w:1, h:1, pupil:1, lid:0, slant:0, uneven:0, tilt:0, gx:0, gy:0};
 const FACES = {
-  calm:      {name:'평소',   eye:'open', say:'안녕하세요! 저는 레고 탐사차예요.'},
+  calm:      {name:'평소',   eye:'open', say:'안녕하세요! 저는 레고 탐사차 두기예요.'},
   happy:     {name:'기쁨',   eye:'arc',  say:'만나서 정말 반가워요!'},
   surprised: {name:'놀람',   eye:'open', say:'우와, 깜짝이야!', w:1.1, h:1.2, pupil:.66},
   curious:   {name:'궁금함', eye:'open', say:'어? 저건 뭘까요?', uneven:1, tilt:.16, pupil:1.05, gx:.5, gy:-.3},
@@ -96,7 +103,10 @@ FACES.found = {name:'발견', eye:'open', w:1.06, h:1.12, pupil:.86};
 FACES.hello = {name:'인사', eye:'open', say:'안녕하세요!', w:1.03, h:1.06, pupil:1.12};
 // 녹음해 둔 말: voice/이름.mp3. 여기 없는 말은 폰의 목소리로 한다
 const LINES = {master:'마스터 휴님, 안녕하세요!', ggdgg:'갱구당공공님, 안녕하세요!', queen:'퀸님, 안녕하세요!',
-  guest:'안녕하세요! 처음 뵙겠습니다. 저는 레고 탐사차예요!'};
+  guest:'안녕하세요! 처음 뵙겠습니다. 저는 레고 탐사차 두기예요.',
+  askname:'이름이 뭐예요? 화면에 적어 주세요!', askok:'반가워요! 얼굴을 등록해도 될까요?', no:'네, 괜찮아요! 만나서 반가워요.',
+  front:'고마워요! 먼저 정면을 봐 주세요.', left:'좋아요! 이제 고개를 왼쪽으로 살짝 돌려 주세요.',
+  right:'잘했어요! 이번에는 오른쪽으로 살짝 돌려 주세요.', done:'다 됐어요! 이제 기억할게요.'};
 const plain = t => t.replace(/\s/g, '');                      // 띄어쓰기가 달라도 같은 말로 본다
 for (const k in FACES) if (FACES[k].say) LINES[k] = FACES[k].say;
 const VOICED = Object.keys(LINES);
@@ -271,7 +281,7 @@ function greetingFor(name) {
   if (gap < SHORT_AFTER) return '';
   return name && (gap > NAME_AFTER || new Date(last).toDateString() !== new Date().toDateString()) ? 'name' : 'short';
 }
-let greet = '', arrived = false, planned = '', whoBusy = false; // greet: 이번에 할 인사 name·short·guest·없음
+let greet = '', greeted = '', arrived = false, planned = '', whoBusy = false; // greet: 이번에 할 인사 name·short·guest·없음
 // 손님: 같은 손님에게 또 인사하지 않으려고 특징을 10분만 기억한다. 켜져 있는 동안의 메모리에만 있고 저장하지 않는다
 let guests = [], guest = null, guestFace = null, said = false;
 function meetGuest() {
@@ -290,11 +300,12 @@ function setStage(s) {
   setMood(STAGE_FACE[s], s !== 'found');
   if (s === 'hello') {
     say(greet === 'name' && person.who ? person.who + ', ' + FACES.hello.say : greet === 'guest' ? LINES.guest : FACES.hello.say, true);
-    greet = ''; said = true;
+    greeted = greet; greet = ''; said = true;
   }
   dispatchEvent(new CustomEvent('stage', {detail:{stage:s, ...person}}));
 }
 function meet() {
+  if (chat) return waitAnswer();                             // 손님에게 등록을 묻는 중
   if (enroll) return;                                        // 얼굴을 찍는 동안은 쉬어 간다
   const t = time - stageAt, here = person.here;
   if (here) {
@@ -320,8 +331,8 @@ function meet() {
   }
   else if (!here) setStage('left');
   else if (stage === 'wonder') { if (t > .8 && person.who || t > 2 && !whoBusy || t > 4) setStage('smile'); }
-  else if (stage === 'smile') { if (t > 1.1 && !greet) setStage('facing'); else if (t > 1.1 && (!whoBusy || t > 2.8)) setStage('hello'); } // 누구인지 알아보는 중이면 조금 더 웃으며 기다린다
-  else if (stage === 'hello') { if (t > 1.4 && (!speech.on || t > 4)) setStage('facing'); }
+  else if (stage === 'smile') { if (speech.on && t < 6) return; if (t > 1.1 && !greet) setStage('facing'); else if (t > 1.1 && (!whoBusy || t > 2.8)) setStage('hello'); } // 누구인지 알아보는 중이면 조금 더 웃으며 기다린다
+  else if (stage === 'hello') { if (t > 1.4 && (!speech.on || t > 8)) { setStage('facing'); if (greeted === 'guest' && mayAsk()) ask('askname'); greeted = ''; } }
   else if (stage === 'facing' && greet === 'name') setStage('hello');  // 다른 가족으로 바뀌었거나 늦게 알아본 것
   else if (stage === 'facing' && greet === 'guest') setStage('wonder');
   else if (stage === 'facing' && time > glanceAt) {          // 계속 뚫어지게 보지 않게 0.5초쯤 눈을 돌렸다 온다
@@ -571,7 +582,8 @@ async function know(v, d) {                                  // 두 번 같은 �
 
 /* ── 얼굴 등록 화면 ── */
 let enroll = null;
-const PARTS = [['정면을 봐 주세요.', 3], ['고개를 한쪽으로 살짝 돌려 주세요.', 2], ['이번에는 반대쪽으로 살짝 돌려 주세요.', 2]];
+// 화면 글, 장수, 고개 방향(사진은 거울이 아니라 왼쪽으로 돌리면 코가 사진 오른쪽으로 간다), 목소리
+const PARTS = [['정면을 봐 주세요.', 3, 0, 'front'], ['고개를 왼쪽으로 살짝 돌려 주세요.', 2, 1, 'left'], ['고개를 오른쪽으로 살짝 돌려 주세요.', 2, -1, 'right']];
 function listPeople() {
   $('known').replaceChildren(...people.map(q => {
     const row = document.createElement('div'), del = document.createElement('button'); row.className = 'row';
@@ -584,47 +596,94 @@ function listPeople() {
   }));
 }
 function sample() { const n = $('nick').value.trim(); $('sample').textContent = n ? `이렇게 불러요: "${n}, 안녕하세요!"` : ''; }
-function openWho() { rest(); listPeople(); sample(); $('ask').hidden = false; $('shoot').hidden = true; $('who').hidden = false; }
-function closeWho() { enroll = null; $('who').hidden = true; $('nick').blur(); }
-async function startShots() {
+function show(id) {                                          // 창 안에서 한 쪽만 보인다
+  for (const k of ['ask', 'askname', 'askok', 'shoot']) $(k).hidden = k !== id;
+  $('who').hidden = false; document.body.classList.add('beside');
+}
+function openWho() { rest(); listPeople(); sample(); show('ask'); }
+function closeWho() { enroll = null; $('who').hidden = true; document.body.classList.remove('beside'); $('nick').blur(); $('guestname').blur(); }
+function snap() {
   const name = $('nick').value.trim();
   if (!name) { $('sample').textContent = '이름을 먼저 적어 주세요.'; return $('nick').focus(); }
-  $('nick').blur(); unlock(); $('ask').hidden = true; $('shoot').hidden = false; $('bar').firstChild.style.width = '0';
+  unlock(); startShots(name, false);
+}
+async function startShots(name, guided) {                    // guided: 두기가 손님에게 물어서 하는 등록
+  $('nick').blur(); show('shoot'); $('bar').firstChild.style.width = '0';
   $('tell').textContent = '준비하고 있어요. 처음에는 조금 걸려요.';
-  const mine = enroll = {name, faces:[], part:0, count:0, turn:0, busy:true, at:0};
-  try { await Promise.all([startEyes(), loadReader()]); } catch (e) { if (enroll === mine) { openWho(); enroll = null; $('sample').textContent = '얼굴 비교 도구를 받지 못했어요. 인터넷을 확인해 주세요.'; } return; }
+  const mine = enroll = {name, guided, faces:[], part:0, count:0, busy:true, at:0, seen:Date.now()};
+  try { await Promise.all([startEyes(), loadReader()]); } catch (e) { if (enroll === mine) { enroll = null; if (guided) return endAsk(false); openWho(); $('sample').textContent = '얼굴 비교 도구를 받지 못했어요. 인터넷을 확인해 주세요.'; } return; }
   if (enroll !== mine) return;
-  if (!seeing) { openWho(); enroll = null; $('sample').textContent = '카메라를 허락해야 등록할 수 있어요.'; return; }
-  mine.busy = false;
+  if (!seeing) { enroll = null; if (guided) return endAsk(false); openWho(); $('sample').textContent = '카메라를 허락해야 등록할 수 있어요.'; return; }
+  mine.busy = false; mine.seen = Date.now(); say(LINES.front, true);
 }
 async function takeShot(v, d) {
   const e = enroll, w = v.videoWidth, h = v.videoHeight, s = Math.min(w, h);
   if (w) $('shot').getContext('2d').drawImage(v, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 300, 300);
   if (e.busy) return;
-  const say = t => { $('tell').textContent = t; };
-  if (!d) return say('얼굴이 보이지 않아요.');
+  const tell = t => { $('tell').textContent = t; };
+  if (d) e.seen = Date.now();
+  else if (e.guided && Date.now() - e.seen > 10000) { enroll = null; return endAsk(false); } // 손님이 가 버리면 아무것도 남기지 않는다
+  if (!d) return tell('얼굴이 보이지 않아요.');
   const gap = gapOf(d), turn = (d.nose.x - (d.eyes[0].x + d.eyes[1].x) / 2) / gap; // 고개를 돌린 정도
-  if (gap < 36) return say('조금 더 가까이 와 주세요.');
-  say(PARTS[e.part][0]);
-  const ok = e.part === 0 ? Math.abs(turn) < .16 : Math.abs(turn) > .2 && Math.abs(turn) < .75 && (e.part === 1 || Math.sign(turn) !== e.turn);
-  if (!ok || Date.now() - e.at < 350) return;
+  if (gap < 36) return tell('조금 더 가까이 와 주세요.');
+  const [words, count, side] = PARTS[e.part];
+  tell(words);
+  const ok = side ? turn * side > .2 && turn * side < .75 : Math.abs(turn) < .16;
+  if (!ok || speech.on ||                                    // 안내 말이 끝난 뒤에 찍는다
+     Date.now() - e.at < 350) return;
   e.busy = true;
   try {
     const f = await readFace(v, d);
     if (enroll !== e) return;
     // 정면 얼굴과 너무 다르면 다른 사람이 끼어든 것
-    if (e.faces.length && Math.max(...e.faces.map(g => like(f, g))) < .4) return say('한 사람만 보이게 해 주세요.');
-    e.faces.push(f.map(x => +x.toFixed(4))); e.at = Date.now(); if (e.part === 1) e.turn = Math.sign(turn);
-    if (++e.count >= PARTS[e.part][1]) { e.part++; e.count = 0; }
+    if (e.faces.length && Math.max(...e.faces.map(g => like(f, g))) < .4) return tell('한 사람만 보이게 해 주세요.');
+    e.faces.push(f.map(x => +x.toFixed(4))); e.at = Date.now();
+    if (++e.count >= count) { e.part++; e.count = 0; if (PARTS[e.part]) say(LINES[PARTS[e.part][3]], true); }
     $('bar').firstChild.style.width = e.faces.length / 7 * 100 + '%';
     if (e.part < PARTS.length) return;
-  } catch (x) { return say('다시 한번 볼게요.'); } finally { e.busy = false; }
+  } catch (x) { return tell('다시 한번 볼게요.'); } finally { e.busy = false; }
   people = people.filter(q => q.name !== e.name).concat({name:e.name, faces:e.faces}); // 같은 이름은 새로 바꾼다
   const kept = savePeople();
-  closeWho(); $('nick').value = '';
+  closeWho(); $('nick').value = $('guestname').value = '';
+  guests = guests.filter(q => q !== guest); say(LINES.done, true);
   flash(kept ? `${e.name} 얼굴을 등록했어요.` : '저장하지 못했어요. 이 창을 닫으면 사라져요.');
   forget(); person.who = planned = e.name; arrived = true; greet = 'name'; stage = 'found'; setStage('smile');
 }
+
+/* ── 손님에게 묻기 ─────────────────────────────────
+   이름 묻기 → 등록해도 되는지 묻기 → 허락하면 찍기. 거절하거나 답이 없으면 적은 이름도 지우고, 그날은 누구에게도 다시 묻지 않는다.
+   손님 얼굴을 저장해 두고 가려낼 수는 없으므로 날짜만 기억한다 */
+const ASKED = 'robotFace.askedDay', WAIT = 10000;
+let chat = null;                                             // {step, until}
+const today = () => new Date().toDateString();
+function mayAsk() { try { return localStorage.getItem(ASKED) !== today(); } catch (e) { return true; } }
+const calledAs = n => n.endsWith('님') ? n : n + '님';
+function ask(step) {
+  chat = {step, until:Date.now() + WAIT}; rest(); callMe();
+  if (step === 'askname') $('guestname').value = '';
+  setMood(step === 'askname' ? 'curious' : 'calm');
+  show(step); say(LINES[step], true);
+}
+function waitAnswer() {                                      // 말하는 동안과 적는 동안은 기다린다
+  if (speech.on) chat.until = Math.max(chat.until, Date.now() + WAIT);
+  if (Date.now() > chat.until) endAsk(false);
+}
+function endAsk(answered) {                                  // 등록하지 않고 끝내기
+  chat = null; $('guestname').value = ''; closeWho(); setMood('calm');
+  try { localStorage.setItem(ASKED, today()); } catch (e) {}
+  if (answered) say(LINES.no, true);
+}
+function callMe() { const n = $('guestname').value.trim(); $('callme').textContent = n ? `"${calledAs(n)}"이라고 부를게요.` : ''; }
+function gotName() {
+  const n = $('guestname').value.trim(), name = calledAs(n);
+  chat.until = Date.now() + WAIT;
+  if (!n) { $('callme').textContent = '이름을 적어 주세요.'; return; }
+  if (people.some(q => plain(q.name) === plain(name))) { $('callme').textContent = '이미 있는 이름이에요. 조금 다르게 적어 주세요.'; return; }
+  $('guestname').blur(); unlock();
+  $('promise').textContent = '사진은 남기지 않아요. 얼굴 특징을 바꾼 숫자와 이름만 이 폰에 저장하고, 언제든 지울 수 있어요.';
+  ask('askok');
+}
+function saidYes() { const name = calledAs($('guestname').value.trim()); chat = null; setMood('happy'); startShots(name, true); }
 
 /* ── 카메라와 함께 켜 두는 시험 ── */
 let test = null, starting = false;
@@ -705,14 +764,20 @@ addEventListener('contextmenu', e => e.preventDefault());
 $('talk').onclick = () => { wake(); keepOn(); say(FACES[mood].say || FACES.hello.say); };
 $('eyes').onclick = () => { wake(); keepOn(); seeing ? stopEyes() : startEyes(); };
 $('reg').onclick = () => { keepOn(); openWho(); };
-$('snap').onclick = startShots;
+$('snap').onclick = snap;
+$('toask').onclick = gotName;
+$('yes').onclick = saidYes;
+$('nothanks').onclick = $('nope').onclick = () => endAsk(true);
+$('guestname').onfocus = $('guestname').oninput = () => { if (chat) chat.until = Date.now() + WAIT * 3; callMe(); };
+$('guestname').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) gotName(); };
 $('leave').onclick = closeWho;
-$('stopshot').onclick = () => { enroll = null; openWho(); };
+$('stopshot').onclick = () => { const e = enroll; enroll = null; e && e.guided ? endAsk(true) : openWho(); };
 $('again').onclick = () => {                                  // 처음 만난 것처럼 되돌려 인사를 다시 들어 본다
-  metAt = {}; guests = []; saveMet(); arrived = said = false; planned = greet = ''; hits = 0; person.here = false; forget(); stage = 'none'; closeWho(); unlock();
+  try { localStorage.removeItem(ASKED); } catch (e) {}
+  metAt = {}; guests = []; guest = null; saveMet(); arrived = said = false; planned = greet = ''; hits = 0; person.here = false; forget(); stage = 'none'; closeWho(); unlock();
 };
 $('nick').oninput = sample;
-$('nick').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) startShots(); };
+$('nick').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) snap(); };
 $('test').onclick = () => { wake(); keepOn(); test ? endTest() : startTest(); };
 $('close').onclick = () => { $('result').hidden = true; wake(); };
 addEventListener('keydown', e => {
