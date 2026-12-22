@@ -983,7 +983,7 @@ function listen(t) {
       if (t.on.state !== 'running') return finish('dead');
       t.an.getFloatTimeDomainData(buf);
       const rms = Math.sqrt(buf.reduce((a, x) => a + x * x, 0) / buf.length);
-      if (rms) flat = 0; else if (ms - (flat ||= ms) > 1000) return finish('dead'); // 완전한 0은 조용한 것이 아니라 마이크가 멈춘 것
+      if (rms) flat = 0; else if (ms - (flat ||= ms) > 600) return finish('dead'); // 완전한 0은 조용한 것이 아니라 마이크가 멈춘 것
       if (ms - from < skip) return;
       if (greet && !spokeAt) return finish('drop');          // 새로 온 사람에게 먼저 인사한다
       t.level = rms; t.peak = Math.max(t.peak || 0, rms); t.need = Math.max(.005, t.floor * 2.5) * t.strict;
@@ -1032,7 +1032,8 @@ async function speakTo(t, text) {
     if (t.off || t.cut) break;
     const tooSoon = ms < part.length * 60 / rate - 200; // 다 말했다고 보기에는 너무 빨리 끝남
     if (speech.end === '끝' && !tooSoon) { i++; again = 0; continue; }
-    if (!speech.began && ++again < 4) { note('소리 안 남: ' + speech.end); await wait(300 * again); continue; } // 소리 장치가 바뀌는 사이에는 못 낼 수 있어 다시 해 본다
+    if (!speech.began && ++again < 4) { note('소리 안 남: ' + speech.end); route('auto'); await wait(100); route('playback'); // 소리 길이 막힌 것일 수 있어 다시 고른다
+      await wait(300 * again); continue; } // 소리 장치가 바뀌는 사이에는 못 낼 수 있어 다시 해 본다
     if (!speech.began) { needTap(); note('소리 막힘'); flash('소리가 막혀 있어요. 화면을 한 번 톡 눌러 주세요.'); t.off = true; break; }
     note(`말 끊김: ${tooSoon ? '일찍 끝남' : speech.end} ${(ms / 1000).toFixed(1)}초 ${speech.at}/${part.length}글자`);
     if (++again > 2) { i++; again = 0; continue; }
@@ -1354,7 +1355,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, lookFor, seek:null, l
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan, 1500);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 16;
+const VERSION = 17;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
