@@ -15,7 +15,6 @@
 <link rel="apple-touch-icon" href="icon-180.png">
 <style>
 :root{--bg:#000;--ink:#fff;--deep:#0d4a50;--soft:#a9d6d6;--l:max(16px,env(safe-area-inset-left));--r:max(16px,env(safe-area-inset-right));--t:max(12px,env(safe-area-inset-top));--b:max(14px,env(safe-area-inset-bottom))}
-:root.white{--bg:#fff;--ink:#0b3337;--soft:#3d6468}
 *{box-sizing:border-box}
 html,body{margin:0;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:var(--bg)}
 body{color:var(--ink);font:600 16px/1.35 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;word-break:keep-all}
@@ -57,26 +56,20 @@ button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 'use strict';
 const $ = id => document.getElementById(id);
 const canvas = $('c'), g = canvas.getContext('2d');
-// 바탕색: 기본은 검은색. 주소 끝에 ?bg=white 를 붙이면 흰 바탕. 기본을 바꾸려면 아래 줄의 조건만 고친다
-const WHITE = new URLSearchParams(location.search).get('bg') === 'white';
-document.documentElement.classList.toggle('white', WHITE);
-const TEAL = '#1fc3c0', INK = '#062a30';
-const {BG, EDGE, SMILE, BROW} = WHITE
-  ? {BG:'#fff', EDGE:INK, SMILE:INK, BROW:'#000'}
-  : {BG:'#000', EDGE:null, SMILE:'#fff', BROW:'#fff'};
+const BG = '#000', LIGHT = '#fffdf0', GLOW = '#ffc814', PUPIL = '#000';
 
 /* ── 표정 ──────────────────────────────────────────
-   eye: open(둥근 눈) / arc(웃는 눈)
-   size 눈 크기, iris 눈동자 크기, lid 윗눈꺼풀(0~1), slant 눈꺼풀 기울기(+ 슬픔),
-   brow 눈썹 높이, browTilt 눈썹 기울기, uneven 짝눈, tilt 얼굴 기울기 */
-const REST = {size:1, iris:1, lid:0, slant:0, brow:0, browTilt:0, browShow:0, uneven:0, tilt:0, blush:.55, gx:0, gy:0};
+   eye: open(네모난 빛 눈) / arc(웃는 눈)
+   w·h 눈의 너비와 높이, pupil 눈동자 크기, lid 윗눈꺼풀(0~1), slant 눈꺼풀 기울기(+ 슬픔),
+   uneven 짝눈, tilt 얼굴 기울기, gx·gy 보는 방향 */
+const REST = {w:1, h:1, pupil:1, lid:0, slant:0, uneven:0, tilt:0, gx:0, gy:0};
 const FACES = {
   calm:      {name:'평소',   eye:'open', say:'안녕하세요! 저는 레고 탐사차예요.'},
-  happy:     {name:'기쁨',   eye:'arc',  say:'만나서 정말 반가워요!', blush:1},
-  surprised: {name:'놀람',   eye:'open', say:'우와, 깜짝이야!', size:1.13, iris:.68, browShow:1, brow:14, blush:.4},
-  curious:   {name:'궁금함', eye:'open', say:'어? 저건 뭘까요?', iris:1.1, browShow:1, brow:3, uneven:1, tilt:.09, gx:.55, gy:-.3},
-  sleepy:    {name:'졸림',   eye:'open', say:'하암, 조금 졸려요.', lid:.52, slant:.13, gy:.4, blush:.45},
-  sad:       {name:'슬픔',   eye:'open', say:'힝, 조금 속상해요.', iris:1.14, lid:.17, slant:.3, browShow:1, brow:-2, browTilt:.34, gy:.35, blush:.35}
+  happy:     {name:'기쁨',   eye:'arc',  say:'만나서 정말 반가워요!'},
+  surprised: {name:'놀람',   eye:'open', say:'우와, 깜짝이야!', w:1.1, h:1.2, pupil:.66},
+  curious:   {name:'궁금함', eye:'open', say:'어? 저건 뭘까요?', uneven:1, tilt:.16, pupil:1.05, gx:.5, gy:-.3},
+  sleepy:    {name:'졸림',   eye:'open', say:'하암, 조금 졸려요.', h:.9, lid:.5, slant:.08, pupil:.62, gy:1.2},
+  sad:       {name:'슬픔',   eye:'open', say:'힝, 조금 속상해요.', h:.9, lid:.2, slant:.3, pupil:1.08, gy:.4}
 };
 const ORDER = Object.keys(FACES);
 
@@ -97,8 +90,8 @@ function setMood(id) {
 
 /* ── 말하기 ── */
 const speech = {on:false, ref:null};
-const RECORDED = false;                                      // 목소리를 고른 뒤 voice/ 폴더에 넣고 true 로 바꾼다
-// 정해진 한마디는 녹음한 남자아이 목소리(voice/표정.mp3)로, 그 밖의 말은 폰의 목소리로 낸다
+const RECORDED = true;                                       // false 로 바꾸면 모두 폰의 목소리로 말한다
+// 정해진 한마디는 녹음한 목소리(voice/표정.mp3)로, 그 밖의 말은 폰의 목소리로 낸다
 const player = new Audio(); player.preload = 'auto';
 const clips = {};
 if (RECORDED) for (const id of ORDER) fetch(`voice/${id}.mp3`).then(r => r.ok ? r.blob() : null).then(b => { if (b) clips[id] = URL.createObjectURL(b); }).catch(() => {});
@@ -150,77 +143,81 @@ function resize() {
   S = Math.min(W / 580, H / 315) * d;
   drawn = '';
 }
-function line(width, color) { g.lineWidth = width; g.strokeStyle = color; g.lineCap = g.lineJoin = 'round'; }
 function oval(x, y, rx, ry) { g.beginPath(); g.ellipse(x, y, Math.max(rx, .1), Math.max(ry, .1), 0, 0, 7); }
+function box(c, w, h, r) {                                   // 가운데가 0,0 인 둥근 네모
+  r = Math.min(r, w / 2, h / 2); c.beginPath(); c.moveTo(0, -h / 2);
+  c.arcTo(w / 2, -h / 2, w / 2, h / 2, r); c.arcTo(w / 2, h / 2, -w / 2, h / 2, r);
+  c.arcTo(-w / 2, h / 2, -w / 2, -h / 2, r); c.arcTo(-w / 2, -h / 2, w / 2, -h / 2, r); c.closePath();
+}
+function arch(c) { c.beginPath(); c.moveTo(-54, 34); c.bezierCurveTo(-48, -46, 48, -46, 54, 34); c.lineCap = 'round'; }
+
+// 빛나는 눈은 처음에 한 번만 그려 두고 늘였다 줄였다 쓴다. 번짐을 매번 그리면 폰이 뜨거워진다
+const EW = 150, EH = 200, PAD = 50, Q = 2;                    // 눈 너비·높이, 빛이 번지는 여백, 그림 배율
+function lamp(paint) {
+  const s = document.createElement('canvas'), c = s.getContext('2d');
+  s.width = (EW + PAD * 2) * Q; s.height = (EH + PAD * 2) * Q;
+  c.setTransform(Q, 0, 0, Q, s.width / 2, s.height / 2); paint(c); return s;
+}
+const OPEN = lamp(c => {
+  c.fillStyle = GLOW; c.shadowColor = 'rgba(255,190,20,.6)'; c.shadowBlur = 34 * Q; box(c, EW, EH, 44); c.fill();
+  c.clip(); c.shadowColor = LIGHT; c.shadowBlur = 40 * Q;       // 가운데 흰빛은 번진 그림자만 써서 경계가 없게 한다
+  c.shadowOffsetX = 400 * Q; c.translate(-400, 0); box(c, EW - 26, EH - 28, 36); c.fill(); c.fill();
+});
+const ARCH = lamp(c => {
+  c.shadowColor = 'rgba(255,190,20,.75)'; c.shadowBlur = 30 * Q; c.strokeStyle = GLOW; c.lineWidth = 36; arch(c); c.stroke();
+  c.shadowColor = LIGHT; c.shadowBlur = 8 * Q; c.strokeStyle = LIGHT; c.lineWidth = 20; arch(c); c.stroke();
+});
+function glow(img, w, h) {                                   // w·h 는 원래 크기에 대한 비율
+  g.drawImage(img, -(EW / 2 + PAD) * w, -(EH / 2 + PAD) * h, (EW + PAD * 2) * w, (EH + PAD * 2) * h);
+}
 
 function drawEye(side, p, open) {
-  const big = p.size * (1 + side * .1 * p.uneven), rx = 76 * big, ry = 88 * big;
-  g.save(); g.translate(side * 142, -22);
-  if (eye === 'arc') {
-    line(20, SMILE);
-    const h = 62 * open;
-    g.beginPath(); g.moveTo(-58, 30); g.bezierCurveTo(-46, 30 - h * 1.3, 46, 30 - h * 1.3, 58, 30); g.stroke();
-  } else {
-    const y = Math.max(ry * open, 6);
-    g.save(); oval(0, 0, rx, y); g.clip();
-    const lidded = p.lid > .01 && open > .12, edge = -ry + 2 * ry * p.lid, s = p.slant * rx * side * 1.7;
-    const lid = new Path2D(); lid.moveTo(-130, edge - s); lid.quadraticCurveTo(0, edge + 14, 130, edge + s); // 바깥쪽이 내려온다
-    if (lidded) {                                            // 눈꺼풀 아래만 남긴다
-      const below = new Path2D(lid); below.lineTo(130, 130); below.lineTo(-130, 130); g.clip(below);
+  const w = p.w * (1 + side * .06 * p.uneven), full = p.h * (1 + (side > 0 ? .08 : -.3) * p.uneven);
+  g.save(); g.translate(side * 94 + p.gx * 10, p.gy * 8);
+  if (eye === 'arc') glow(ARCH, 1, Math.max(open, .06));
+  else {
+    const h = Math.max(full * open, .05), tall = EH * full;   // 다 감으면 가는 가로줄
+    if (p.lid > .01 && open > .12) {                         // 눈꺼풀 아래만 남긴다. 바깥쪽이 내려온다
+      const edge = (p.lid - .5) * tall * open, s = p.slant * EW * side;
+      g.beginPath(); g.moveTo(-130, edge - s); g.quadraticCurveTo(0, edge + 10, 130, edge + s);
+      g.lineTo(130, 200); g.lineTo(-130, 200); g.clip();
     }
-    g.fillStyle = '#fff'; g.fillRect(-120, -120, 240, 240);
+    glow(OPEN, w, h);
     if (open > .12) {
-      const ix = p.gx * 24, iy = p.gy * 22, r = 50 * p.iris * big;
-      g.fillStyle = TEAL; oval(ix, iy, r, r * 1.08); g.fill();
-      g.fillStyle = INK; oval(ix, iy, r * .66, r * .72); g.fill();
-      g.fillStyle = '#fff';
-      oval(ix - r * .3, iy - r * .4, r * .27, r * .29); g.fill();
-      oval(ix + r * .34, iy + r * .36, r * .13, r * .13); g.fill();
+      box(g, EW * w, EH * h, 44 * Math.min(w, h)); g.clip();
+      const small = Math.min(1, full), r = 37 * p.pupil * (.35 + .65 * small), x = p.gx * 30, y = p.gy * 40 * small, k = Math.min(1, open * 1.4);
+      g.fillStyle = PUPIL; oval(x, y * open, r, r * 1.32 * k); g.fill();
+      g.fillStyle = '#fff'; oval(x - r * .3, (y - r * .5) * open, r * .24, r * .28 * k); g.fill();
     }
-    if (EDGE) {                                              // 안쪽 절반만 보여 7 두께 테두리가 된다
-      line(14, EDGE); oval(0, 0, rx, y); g.stroke();
-      if (lidded) g.stroke(lid);
-    }
-    g.restore();
   }
   g.restore();
-  if (p.browShow > .02) {
-    g.save(); g.globalAlpha = p.browShow;
-    g.translate(side * 142, -128 - p.brow - Math.max(0, side) * 9 * p.uneven); g.rotate(p.browTilt * side);
-    line(11, BROW); g.beginPath(); g.moveTo(-32, 5); g.quadraticCurveTo(0, -9, 32, 5); g.stroke(); g.restore();
-  }
 }
-function drawExtras(p) {
+function drawExtras() {
   const t = time - moodAt;
   if (mood === 'sleepy') {
-    g.fillStyle = TEAL; g.textAlign = 'center';
+    g.fillStyle = GLOW; g.textAlign = 'center';
     for (let i = 0; i < 3; i++) {
       const k = ((t - i * .9) / 2.7) % 1; if (k < 0) continue;
       g.globalAlpha = Math.sin(k * Math.PI); g.font = `800 ${20 + k * 24}px -apple-system,Arial,sans-serif`;
-      g.fillText('Z', 238 + k * 34 + Math.sin(k * 6) * 5, -56 - k * 82);
+      g.fillText('Z', 212 + k * 34 + Math.sin(k * 6) * 5, -24 - k * 82);
     }
   } else if (mood === 'sad' && t > .8) {
-    const k = ((t - .8) / 3.2) % 1, y = 58 + k * k * 78, r = 11 * Math.min(1, k * 6);
-    g.globalAlpha = k > .8 ? (1 - k) * 5 : 1; g.fillStyle = '#4fc3f2';
-    g.beginPath(); g.moveTo(-184, y - r * 1.9); g.bezierCurveTo(-184 + r * 1.5, y, -184 + r, y + r, -184, y + r);
-    g.bezierCurveTo(-184 - r, y + r, -184 - r * 1.5, y, -184, y - r * 1.9); g.fill();
-  } else if (mood === 'curious') {
-    g.globalAlpha = Math.min(1, t * 3); g.fillStyle = '#f0a000'; g.textAlign = 'center';
-    g.font = '800 62px -apple-system,Arial,sans-serif'; g.fillText('?', 256, -78 + Math.sin(t * 2.5) * 4);
+    const k = ((t - .8) / 3.2) % 1, x = -196, y = 40 + k * k * 84, r = 12 * Math.min(1, k * 6);
+    g.globalAlpha = k > .8 ? (1 - k) * 5 : 1; g.fillStyle = '#7fd4ff';
+    g.beginPath(); g.moveTo(x, y - r * 1.9); g.bezierCurveTo(x + r * 1.5, y, x + r, y + r, x, y + r);
+    g.bezierCurveTo(x - r, y + r, x - r * 1.5, y, x, y - r * 1.9); g.fill();
   }
   g.globalAlpha = 1;
 }
 let drawn = '';
 function draw(p, open) {
-  const moving = mood === 'sleepy' || mood === 'sad' || mood === 'curious';
+  const moving = mood === 'sleepy' || mood === 'sad';
   const key = eye + open.toFixed(2) + Object.values(p).map(v => v.toFixed(2)).join();
   if (!moving && key === drawn) return;                      // 달라진 것이 없으면 쉬어서 배터리를 아낀다
   drawn = key;
   g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = BG; g.fillRect(0, 0, canvas.width, canvas.height);
-  g.setTransform(S, 0, 0, S, canvas.width / 2, canvas.height / 2 + 24 * S); g.rotate(p.tilt);
-  g.fillStyle = '#ff7f96'; g.globalAlpha = p.blush;
-  oval(-218, 82, 36, 21); g.fill(); oval(218, 82, 36, 21); g.fill(); g.globalAlpha = 1;
-  drawEye(-1, p, open); drawEye(1, p, open); drawExtras(p);
+  g.setTransform(S, 0, 0, S, canvas.width / 2, canvas.height / 2); g.rotate(p.tilt);
+  drawEye(-1, p, open); drawEye(1, p, open); drawExtras();
 }
 
 function step(dt) {
