@@ -253,24 +253,47 @@ async function askPhoto(job) {
 /* ── "음료병 찾아봐" ──
    고개 정면 → 왼쪽 → 오른쪽을 보고, 없으면 몸을 돌려 다시 본다. 보이면 몸을 그쪽으로 돌리고 조금씩 다가간다.
    달릴 때는 고개 정면. 앞 22cm 에 뭔가 있으면 허브가 스스로 멈춘다 */
+// 두기가 소리 내어 하는 말. 얼굴 화면이 미리 소리로 만들어 두므로(robotFace.lines) 글자를 바꾸면 새로 만든다
+const SAY = {
+  start:['좋아요, 탐험 시작이에요!', '찾는 건 저한테 맡겨요!', '오, 재밌겠다! 찾아볼게요.'],
+  behind:['이쪽엔 없어요. 뒤쪽도 볼게요.', '음, 여긴 없네요. 뒤로 돌아볼게요.'],
+  going:['어, 저기 보여요! 가 볼게요.', '앗, 저기 있다! 지금 가고 있어요.'],
+  found:['찾았어요! 여기 있어요!', '찾았어요! 바로 여기예요!', '짜잔, 찾았어요! 여기 있어요!'],
+  there:['찾았어요! 저기 있어요!'],
+  none:['한 바퀴 둘러봤는데 못 찾았어요. 다른 데 있으면 다시 찾아볼게요.', '다 둘러봤는데 안 보여요. 조금 옮겨서 다시 해 볼까요?'],
+  noneHead:['고개를 돌려 봤는데 못 찾았어요.'],
+  lost:['가까이 왔는데 놓쳤어요. 이 근처에 있을 거예요.'],
+  far:['너무 멀어서 다 못 갔어요. 저 앞쪽에 있어요.'], hard:['가까이 가기가 어려워요. 저 앞쪽에 있어요.'],
+  blocked:['저 앞에 보이는데, 길이 막혀서 더 못 가요.', '보이긴 하는데 앞이 막혔어요. 길 좀 터 줄래요?'],
+  already:['지금 찾고 있어요.'], camera:['카메라가 잘 안 보여요. 다시 말해 줄래요?'], oops:['앗, 찾다가 문제가 생겼어요. 다시 말해 줄래요?'],
+  link:['탐사차랑 연결이 끊겼어요. 탐사차 창에서 다시 이어 줄래요?'], stuck:['바퀴가 안 돌아가요. 뭐가 걸렸는지 봐 줄래요?'],
+  noWheel:['바퀴가 대답을 안 해요. 연결 좀 봐 줄래요?'], wrong:['바퀴가 거꾸로 도는 것 같아요. 탐사차 창에서 방향을 바꿔 줄래요?'],
+  head:['고개가 정면으로 안 와서 못 가겠어요.'], noBack:['뒤로 돌 수가 없어요.'], noTurn:['몸을 돌릴 수가 없어요.'], noGo:['앞으로 갈 수가 없어요.']
+};
+const lastLine = {};
+function line1(k) {                                          // 같은 말을 이어서 하지 않게 돌려 쓴다
+  const all = SAY[k]; lastLine[k] = lastLine[k] === undefined ? Math.floor(Math.random() * all.length) : (lastLine[k] + 1) % all.length;
+  return all[lastLine[k]];
+}
+robotFace.lines = Object.values(SAY).flat();
 let finding = false;
 const LOOKS = [0, 50, -50];
 async function seek({what, look, say, off:stop}) {
-  if (finding) return '지금 찾고 있어요.';
+  if (finding) return line1('already');
   const kind = THINGS.find(k => k[0].test(what)), job = {look, kind:kind?.[1], tall:kind?.[2], near:false, noAsk:!password}; // 암호가 없으면 사진을 보내지 않는다. 틀린 암호로 세면 서버가 잠긴다
   finding = true; halt = false; off = stop || (() => false);
   let talk = Promise.resolve();
   const speak = s => { talk = talk.then(() => halt || off() ? 0 : say(s)).catch(() => {}); return talk; };
   try {
     if (!things && job.kind) { loadThings().catch(() => {}); }
-    speak('네, 찾아볼게요!');
+    speak(line1('start'));
     if (job.kind && !things) for (const from = Date.now(); !things && Date.now() - from < 15000;) await pause(200);
     let hit = null, pan = 0;
     for (let round = 0; round < (canDrive ? 2 : 1) && !hit; round++) {
       if (round) {
-        speak('이쪽에는 없어요. 뒤쪽도 볼게요.');
+        speak(line1('behind'));
         await headTo(0); const r = await wheel('T', 180);
-        if (!['ok', 'time'].includes(r.why)) { await talk; return trouble(r.why, '뒤를 볼 수 없어요.'); }
+        if (!['ok', 'time'].includes(r.why)) { await talk; return trouble(r.why, line1('noBack')); }
       }
       for (pan of LOOKS) {
         await headTo(pan); hit = await lookHere(job, 3);
@@ -280,52 +303,52 @@ async function seek({what, look, say, off:stop}) {
         if (hit) break;
       }
     }
-    if (!hit) { await headTo(0); await talk; return canDrive ? '한 바퀴 둘러봤는데 못 찾았어요. 다른 곳에 놓아 주면 다시 찾아볼게요!' : '고개를 돌려 봤는데 못 찾았어요.'; }
-    if (!canDrive) { await headTo(clamp(pan + hit.angle, -70, 70)); await talk; return '찾았어요! 저기 있어요!'; }
-    speak('어, 저기 보여요! 가 볼게요.');
+    if (!hit) { await headTo(0); await talk; return canDrive ? line1('none') : line1('noneHead'); }
+    if (!canDrive) { await headTo(clamp(pan + hit.angle, -70, 70)); await talk; return line1('there'); }
+    speak(line1('going'));
     await headTo(0);
     const answer = await goTo(job, pan + hit.angle, hit.far, speak);
     await talk; return answer;
   } catch (e) {
-    if (!(e instanceof Quit)) { stopAll(); tellNote('찾기 오류: ' + e.message); return e.message === 'camera' ? '카메라가 잘 안 보여요. 다시 말해 주세요.' : '앗, 찾다가 문제가 생겼어요. 다시 말해 주세요.'; }
-    return e.message === 'link' ? '탐사차와 연결이 끊겼어요. 탐사차 창에서 다시 연결해 주세요.' : '';
+    if (!(e instanceof Quit)) { stopAll(); tellNote('찾기 오류: ' + e.message); return e.message === 'camera' ? line1('camera') : line1('oops'); }
+    return e.message === 'link' ? line1('link') : '';
   } finally { finding = false; off = () => false; }
 }
-const trouble = (why, text) => why === 'stuck' ? '바퀴가 안 돌아가요. 걸린 것이 없는지 봐 주세요.' : why === 'none' || why === 'link' ? '바퀴가 대답을 안 해요. 연결을 봐 주세요.' : why === 'head' ? '고개가 정면으로 안 와서 갈 수 없어요.' : text;
+const trouble = (why, text) => why === 'stuck' ? line1('stuck') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
 async function goTo(job, angle, far, speak) {
   let walked = 0, lost = 0, turned = 0, wrong = 0, bumped = false;
   job.near = true;
   for (let step = 0; step < 30; step++) {
     if (Math.abs(angle) > 6) {
       const r = await wheel('T', angle); turned = angle; bumped = false;
-      if (!['ok', 'time'].includes(r.why)) return trouble(r.why, '돌 수가 없어요.');
+      if (!['ok', 'time'].includes(r.why)) return trouble(r.why, line1('noTurn'));
     } else {
       turned = 0;
-      if (far && far < 270) return '찾았어요! 여기 있어요!';  // 거리 센서가 못 보는 투명한 병은 보이는 크기로 안다
-      if (walked > 3500) return '너무 멀어서 다 못 갔어요. 저 앞쪽에 있어요!';
+      if (far && far < 270) return line1('found');  // 거리 센서가 못 보는 투명한 병은 보이는 크기로 안다
+      if (walked > 3500) return line1('far');
       const go = far ? clamp((far - 250) * .6, 70, 350) : 200, r = await wheel('D', go);
       walked += Math.max(0, r.went); bumped = r.why === 'near'; if (far) far = Math.max(200, far - r.went);
-      if (!['ok', 'near', 'time'].includes(r.why)) return trouble(r.why, '앞으로 갈 수가 없어요.');
+      if (!['ok', 'near', 'time'].includes(r.why)) return trouble(r.why, line1('noGo'));
       // 앞에 있는 것이 찾던 물건인지, 가는 길을 막은 다른 것인지 가린다
-      if (bumped && far && far < 550) return '찾았어요! 여기 있어요!';
+      if (bumped && far && far < 550) return line1('found');
     }
     let hit = await lookHere(job, 3, 0);
     if (!hit) {
-      if (bumped && !far) return '찾았어요! 여기 있어요!';
+      if (bumped && !far) return line1('found');
       if (++lost === 1) { hit = await lookHere(job, 4, 0); }
       if (!hit && lost <= 2) {                               // 고개를 조금 돌려 다시 찾는다
         for (const pan of [30, -30]) { await headTo(pan); hit = await lookHere(job, 3, 0); if (hit) { hit.angle += pan; break; } }
         await headTo(0);
       }
-      if (!hit) return '가까이 왔는데 놓쳤어요. 이 근처에 있어요!';
+      if (!hit) return line1('lost');
     } else lost = 0;
     if (turned && Math.sign(hit.angle) === Math.sign(turned) && Math.abs(hit.angle) > Math.abs(turned) + 8 && ++wrong >= 1)
-      return '바퀴가 거꾸로 도는 것 같아요. 탐사차 창에서 바퀴 방향을 바꿔 주세요.';
-    if (bumped && hit.far > 550) return '저 앞에 보이는데, 길이 막혀서 더 못 가요!';
-    if (bumped && Math.abs(hit.angle) <= 12) return '찾았어요! 여기 있어요!';
+      return line1('wrong');
+    if (bumped && hit.far > 550) return line1('blocked');
+    if (bumped && Math.abs(hit.angle) <= 12) return line1('found');
     angle = hit.angle; far = hit.far || far; if (Math.abs(angle) <= 6 && hit.by === 'photo' && !hit.far) far = 0;
   }
-  return '가까이 가기가 어려워요. 저 앞쪽에 있어요!';
+  return line1('hard');
 }
 
 /* ── 단추 ── */
