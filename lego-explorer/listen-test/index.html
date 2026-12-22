@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>유나 받아쓰기 시험</title>
+<title>두기 받아쓰기 시험</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
@@ -24,20 +24,20 @@ input[type=range]{width:100%;height:32px;accent-color:#ffd23f}
 </head>
 <body>
 <main>
-<h1>유나 받아쓰기 시험</h1>
+<h1>두기 받아쓰기 시험</h1>
 
-<p>단추를 누르고 말하면 폰이 글자로 바꾸고, 유나가 들은 말을 따라 말해요.</p>
+<p>단추를 누르고 말하면 폰이 글자로 바꾸고, 두기가 들은 말을 따라 말해요.</p>
 <p><b>누르면 말소리가 애플로 갈 수 있어요.</b> 이 페이지는 소리도 글도 저장하지 않아요.</p>
 <button id="listen">받아쓰기 시작</button>
 <div class="card"><p id="heard" aria-live="polite">여기에 글자가 나와요.</p><p class="soft" id="info"></p></div>
-<button class="b" id="echo" disabled>유나로 다시 듣기</button>
+<button class="b" id="echo" disabled>두기 목소리로 다시 듣기</button>
 <p class="soft" id="note" role="status"></p>
-<div class="card"><p class="soft">이렇게 말해 보세요. 1m쯤 떨어져서도 해 보세요.</p><p>유나야, 오늘 날씨 어때?<br>공룡은 왜 사라졌어?<br>레고로 뭘 만들면 좋을까?</p></div>
-<h2>유나 목소리 맞추기</h2>
+<div class="card"><p class="soft">이렇게 말해 보세요. 1m쯤 떨어져서도 해 보세요.</p><p>두기야, 오늘 날씨 어때?<br>공룡은 왜 사라졌어?<br>레고로 뭘 만들면 좋을까?</p></div>
+<h2>두기 목소리 맞추기</h2>
 <p id="found" class="soft" role="status">목소리를 찾고 있어요.</p>
 <label><span>높이 <b id="pv"></b></span><input id="pitch" type="range" min="0.8" max="2" step="0.1" value="1.5"></label>
 <label><span>빠르기 <b id="rv"></b></span><input id="rate" type="range" min="0.7" max="1.5" step="0.1" value="1.1"></label>
-<button class="b" id="sample">유나 목소리 듣기</button>
+<button class="b" id="sample">두기 목소리 듣기</button>
 </main>
 <script>
 const $=id=>document.getElementById(id);
@@ -48,7 +48,7 @@ function load(){
   if(!synth){$('found').textContent='이 브라우저에는 말하기 기능이 없어요.';return;}
   const ko=synth.getVoices().filter(v=>/^ko/i.test(v.lang)), y=ko.filter(yuna);
   yunaVoice=y.find(good)||y[0]||null;
-  $('found').textContent=y.some(good)?'유나 고품질로 말해요.':y.length?'기본 유나로 말해요. 고품질은 목록에 없어요.':ko.length?'유나가 목록에 없어서 폰의 기본 한국어 목소리로 말해요.':'한국어 목소리를 찾지 못했어요.';
+  $('found').textContent=y.some(good)?'고품질 목소리로 말해요.':y.length?'기본 목소리로 말해요. 고품질은 목록에 없어요.':ko.length?'정해 둔 목소리가 목록에 없어서 폰의 기본 한국어 목소리로 말해요.':'한국어 목소리를 찾지 못했어요.';
 }
 if(synth){load();if(synth.addEventListener)synth.addEventListener('voiceschanged',load);let n=0;const t=setInterval(()=>{load();if(++n>12)clearInterval(t);},500);}else load();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});

@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>유나와 대화 시험</title>
+<title>두기와 대화 시험</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
@@ -28,7 +28,7 @@ input[type=range]{padding:0;min-height:36px;background:none;accent-color:#ffd23f
 </head>
 <body>
 <main>
-<h1>유나와 대화 시험</h1>
+<h1>두기와 대화 시험</h1>
 <form id="setup" hidden>
 <label>가족 암호<input id="pw" type="password" autocomplete="current-password" required></label>
 <p class="soft" style="margin:8px 0 12px">암호는 이 폰에만 저장해요.</p>
@@ -37,7 +37,7 @@ input[type=range]{padding:0;min-height:36px;background:none;accent-color:#ffd23f
 <section id="room" hidden style="display:grid;gap:14px">
 <label>누가 말하나요?<select id="who"><option value="master">마스터 휴님</option><option value="ggdgg">갱구당공공님</option><option value="queen">퀸님</option></select></label>
 <button id="talk">대화 시작</button>
-<label><span style="display:flex;justify-content:space-between">유나 말 빠르기 <b id="rv"></b></span><input id="rate" type="range" min="0.5" max="1.2" step="0.05"></label>
+<label><span style="display:flex;justify-content:space-between">두기 말 빠르기 <b id="rv"></b></span><input id="rate" type="range" min="0.5" max="1.2" step="0.05"></label>
 <div id="meter" aria-hidden="true"><div id="level"></div></div>
 </section>
 <p id="say" role="status" aria-live="polite"></p>
@@ -68,7 +68,7 @@ $('setup').onsubmit=async e=>{e.preventDefault();password=$('pw').value.trim();$
   try{localStorage.setItem('yunaPassword',password);}catch(e){}$('pw').value='';view();$('info').textContent='오늘 '+r.left+'번 더 대화할 수 있어요.';};
 $('leave').onclick=()=>{end();password='';try{localStorage.removeItem('yunaPassword');}catch(e){}$('log').textContent='';past=[];view();};
 
-/* 유나 목소리 */
+/* 두기 목소리 */
 let rate=.9;try{rate=+localStorage.getItem('yunaRate')||.9;}catch(e){}
 function setRate(v){rate=Math.round(Math.min(1.2,Math.max(.5,v))*100)/100;$('rate').value=rate;$('rv').textContent=rate.toFixed(2)+'배';try{localStorage.setItem('yunaRate',rate);}catch(e){}}
 setRate(rate);$('rate').oninput=()=>setRate(+$('rate').value);$('rate').onchange=()=>{if(!talk)speak('이 정도 빠르기면 어때요?');};
@@ -85,7 +85,7 @@ function speak(text){return new Promise(done=>{
 
 /* 듣기: 말이 시작되고 1.2초 조용해지면 끝낸다 */
 let talk=null, past=[];
-// 유나가 말하고 나면 아이폰이 마이크나 소리 장치를 멈춰 둘 수 있어서, 들을 때마다 살아 있는지 보고 다시 연다
+// 두기가 말하고 나면 아이폰이 마이크나 소리 장치를 멈춰 둘 수 있어서, 들을 때마다 살아 있는지 보고 다시 연다
 async function openEar(t,fresh){
   const alive=()=>t.mic&&t.mic.getAudioTracks().some(x=>x.readyState==='live'&&!x.muted);
   if(fresh&&t.mic){t.mic.getTracks().forEach(x=>x.stop());t.mic=null;}
@@ -149,7 +149,7 @@ async function start(){
     }
     missed=revived=troubles=0;hearRate(r.heard);add(r.heard);add(r.reply,'y');past.push({role:'user',content:r.heard},{role:'assistant',content:r.reply});past=past.slice(-8);
     $('info').textContent='대답까지 '+((performance.now()-t0)/1000).toFixed(1)+'초 (듣기 '+(r.hearMs/1000).toFixed(1)+', 생각 '+(r.thinkMs/1000).toFixed(1)+') · 오늘 '+r.left+'번 남음';
-    say('유나가 말하고 있어요. 띵 소리가 나면 말해 주세요.');const spoken=await speak(r.reply);if(t.off)return;
+    say('두기가 말하고 있어요. 띵 소리가 나면 말해 주세요.');const spoken=await speak(r.reply);if(t.off)return;
     if(!spoken)$('info').textContent+=' · 목소리가 나오지 않음';
     await wait(200);await openEar(t);
   }
