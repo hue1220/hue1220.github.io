@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>두기 귀 시험</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<!-- 소리가 밖으로 나가지 않도록 다른 주소와의 통신을 막는다 -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
+<style>
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;background:#000;color:#fff;font:17px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;word-break:keep-all;
+padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(20px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+main{max-width:460px;margin:auto;display:grid;gap:16px}
+h1{font-size:24px;margin:0}
+#say{margin:0;font-size:19px;min-height:3em}
+.soft{color:#b9b9b9;margin:0;font-size:15px}
+#meter{height:28px;border-radius:14px;background:#2a2a2a;overflow:hidden}
+#level{height:100%;width:100%;background:#ffd23f;transform:scaleX(0);transform-origin:left}
+button{font:inherit;font-weight:700;border:0;border-radius:14px;min-height:54px;padding:8px 16px;background:#ffd23f;color:#111;width:100%}
+button:disabled{opacity:.4}
+button:focus-visible{outline:3px solid #fff;outline-offset:2px}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}
+li{display:flex;justify-content:space-between;gap:12px;background:#1c1c1c;border-radius:12px;padding:10px 14px}
+li b{text-align:right}
+</style>
+</head>
+<body>
+<main>
+<h1>두기 귀 시험</h1>
+<p id="say" role="status" aria-live="polite">단추를 누르고 마이크를 허락해 주세요. 그다음 4초 동안 말해 주세요.</p>
+<div id="meter" aria-hidden="true"><div id="level"></div></div>
+<button id="go">시험 시작</button>
+<ul id="list"></ul>
+<p class="soft">녹음은 이 화면 안에서만 쓰고, 어디에도 보내거나 저장하지 않아요.</p>
+</main>
+<script>
+const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms));
+const rows={mic:'마이크',heard:'소리 들어옴',rec:'녹음하고 다시 듣기',voice:'듣는 중에 말하기',cam:'카메라와 함께',net:'실시간 대화 기능',words:'폰 받아쓰기 기능'};
+for(const k in rows){const li=document.createElement('li');li.innerHTML='<span></span><b></b>';li.firstChild.textContent=rows[k];li.lastChild.id='r-'+k;li.lastChild.textContent='–';$('list').append(li);}
+const put=(k,t)=>$('r-'+k).textContent=t, say=t=>$('say').textContent=t;
+function abilities(){
+  put('net',window.WebSocket&&window.RTCPeerConnection&&window.AudioWorkletNode?'있음':'없음');
+  put('words',window.SpeechRecognition||window.webkitSpeechRecognition?'있음':'없음');
+}
+const why=e=>({NotAllowedError:'허락 안 됨',NotFoundError:'장치 없음',NotReadableError:'다른 앱이 사용 중'})[e.name]||'안 됨 ('+(e.name||'오류')+')';
+function play(ctx,buf){return new Promise(r=>{const s=ctx.createBufferSource();s.buffer=buf;s.connect(ctx.destination);s.onended=r;s.start();setTimeout(r,buf.duration*1000+1500);});}
+async function test(){
+  let mic,cam,ctx,run=true;
+  $('go').disabled=true;for(const k of ['mic','heard','rec','voice','cam'])put(k,'–');
+  try{
+    ctx=new (window.AudioContext||window.webkitAudioContext)();ctx.resume();
+    if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){put('mic','기능 없음');say('이 브라우저에서는 마이크를 쓸 수 없어요.');return;}
+    say('마이크를 허락해 주세요.');
+    try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}
+    catch(e){put('mic',why(e));say('마이크를 켜지 못했어요. 이 화면을 찍어 보내 주세요.');return;}
+    put('mic','됨');await ctx.resume();
+    const an=ctx.createAnalyser();an.fftSize=1024;ctx.createMediaStreamSource(mic).connect(an);
+    const d=new Uint8Array(an.fftSize);let peak=0;
+    (function draw(){if(!run)return;an.getByteTimeDomainData(d);let m=0;for(const v of d)m=Math.max(m,Math.abs(v-128)/128);peak=Math.max(peak,m);$('level').style.transform='scaleX('+Math.min(1,m*2)+')';requestAnimationFrame(draw);})();
+    say('지금 말해 주세요. "두기야, 안녕!"');
+    let rec,parts=[],stopped;
+    try{rec=new MediaRecorder(mic);rec.ondataavailable=e=>parts.push(e.data);stopped=new Promise(r=>rec.onstop=r);rec.start();}catch(e){put('rec','녹음 기능 없음');}
+    await wait(4000);
+    put('heard',peak>.03?'됨 ('+Math.round(peak*100)+')':'너무 작음 ('+Math.round(peak*100)+')');
+    if(rec&&rec.state==='recording'){rec.stop();await stopped;
+      try{const b=await ctx.decodeAudioData(await new Blob(parts).arrayBuffer());say('방금 하신 말을 다시 들려 드려요.');await play(ctx,b);put('rec','됨');}catch(e){put('rec',why(e));}}
+    try{const b=await ctx.decodeAudioData(await (await fetch('hello.mp3')).arrayBuffer());say('마이크를 켠 채로 두기가 인사해요.');await play(ctx,b);put('voice','됨');}catch(e){put('voice',why(e));}
+    say('이제 카메라도 함께 켜 볼게요. 허락해 주세요.');
+    try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});await wait(800);
+      const t=mic.getAudioTracks()[0];put('cam',t.readyState==='live'&&!t.muted?'됨':'마이크가 꺼짐');}catch(e){put('cam',why(e));}
+    say('끝났어요. 내 말과 두기 인사가 또렷하게 들렸는지와 함께 이 화면을 찍어 보내 주세요.');
+  }catch(e){say('시험이 멈췄어요: '+why(e)+'. 이 화면을 찍어 보내 주세요.');}
+  finally{run=false;$('level').style.transform='scaleX(0)';for(const s of [mic,cam])if(s)s.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();$('go').disabled=false;$('go').textContent='다시 시험하기';}
+}
+abilities();$('go').onclick=test;
+</script>
+</body>
+</html>
