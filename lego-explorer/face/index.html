@@ -34,8 +34,9 @@ button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 #result h2,#how h2{margin:0 0 8px;font-size:19px}
 #result p,#how p{margin:0 0 4px;font-weight:500}
 #result button,#how button{position:static;width:100%;margin-top:10px}
-#turn{display:none;position:absolute;left:16px;right:16px;bottom:calc(var(--b) + 62px);text-align:center;color:var(--soft)}
-@media(orientation:portrait){#turn{display:block}}
+#hint{position:absolute;left:0;right:0;top:calc(var(--t) + 2px);text-align:center;color:var(--soft);font-size:14px;pointer-events:none}
+#turn{display:none;position:absolute;left:16px;right:16px;bottom:calc(var(--b) + 62px);text-align:center;pointer-events:none;color:var(--soft)}
+@media(orientation:portrait){#turn{display:block}#hint{top:calc(var(--t) + 34px)}}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -44,6 +45,7 @@ button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 <video id="v" playsinline muted></video>
 <div id="name" class="ui" aria-live="polite"></div>
 <div id="state"></div>
+<div id="hint" class="ui">화면을 2초 누르면 단추가 다시 나와요</div>
 <div id="turn" class="ui">폰을 가로로 눕히면 얼굴이 커져요.</div>
 <button id="talk" class="ui">말하기</button>
 <button id="full" class="ui">전체 화면</button>
@@ -226,7 +228,8 @@ function loop(ms) {
 
 /* ── 글자와 버튼은 잠깐 보였다가 사라진다 ── */
 let hideTimer, flashTimer;
-function wake() { document.body.classList.remove('quiet'); clearTimeout(hideTimer); hideTimer = setTimeout(() => document.body.classList.add('quiet'), 5000); }
+function rest() { clearTimeout(hideTimer); document.body.classList.add('quiet'); }
+function wake() { document.body.classList.remove('quiet'); clearTimeout(hideTimer); hideTimer = setTimeout(rest, 5000); }
 function flash(msg) { $('state').textContent = msg; clearTimeout(flashTimer); flashTimer = setTimeout(() => { flashTimer = 0; $('state').textContent = ''; }, 5000); }
 function next() { setMood(ORDER[(ORDER.indexOf(mood) + 1) % ORDER.length]); }
 
@@ -306,16 +309,28 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 $('full').onclick = () => { wake(); keepOn(); toggleFull(); };
 $('gotit').onclick = () => { $('how').hidden = true; wake(); };
 
-canvas.addEventListener('click', () => { wake(); keepOn(); next(); if (test) test.moodAt = Date.now(); });
+// 짧게 누르면 표정만 바뀌고, 2초 누르고 있을 때만 단추가 나온다
+let pressTimer = 0;
+const endPress = () => { clearTimeout(pressTimer); pressTimer = 0; };
+canvas.addEventListener('pointerdown', e => {
+  if (e.button || !e.isPrimary) return;
+  endPress(); pressTimer = setTimeout(() => { pressTimer = 0; wake(); }, 2000);
+});
+canvas.addEventListener('pointerup', () => {
+  if (!pressTimer) return;                                   // 길게 누른 뒤 손을 뗀 것
+  endPress(); rest(); keepOn(); next(); if (test) test.moodAt = Date.now();
+});
+canvas.addEventListener('pointercancel', endPress);
+canvas.addEventListener('pointerleave', endPress);
+addEventListener('contextmenu', e => e.preventDefault());
 $('talk').onclick = () => { wake(); keepOn(); say(FACES[mood].say); };
 $('test').onclick = () => { wake(); keepOn(); test ? endTest() : startTest(); };
 $('close').onclick = () => { $('result').hidden = true; wake(); };
 addEventListener('keydown', e => {
   if (e.target.tagName === 'BUTTON') return;
-  if (e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); wake(); next(); }
+  if (e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); rest(); next(); }
 });
-addEventListener('mousemove', wake);
-addEventListener('focusin', wake);
+addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) wake(); });
 addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (test) test.away++; return; }
