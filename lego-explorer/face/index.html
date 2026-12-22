@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>탐사차 얼굴</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#052428;--deep:#0d4a50;--soft:#a9d6d6;--l:max(16px,env(safe-area-inset-left));--r:max(16px,env(safe-area-inset-right));--t:max(12px,env(safe-area-inset-top));--b:max(14px,env(safe-area-inset-bottom))}
+*{box-sizing:border-box}
+html,body{margin:0;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:var(--bg)}
+body{color:#fff;font:600 16px/1.35 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;word-break:keep-all}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+/* 카메라 영상은 보이지 않게 뒤에서만 쓴다. display:none 이면 아이폰이 멈춘다 */
+video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
+.ui{transition:opacity .4s}
+.quiet .ui{opacity:0;pointer-events:none}
+#name{position:absolute;left:var(--l);top:var(--t);font-size:18px}
+#state{position:absolute;right:var(--r);top:var(--t);max-width:46%;text-align:right;color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
+button{position:absolute;bottom:var(--b);font:inherit;color:#fff;background:var(--deep);border:0;border-radius:14px;min-height:46px;padding:0 16px;touch-action:manipulation}
+button:active{transform:scale(.97)}
+button:focus-visible{outline:3px solid #ffd23f;outline-offset:2px}
+#talk{left:var(--l)}#test{right:var(--r)}
+#result{position:absolute;inset:0;margin:auto;width:min(420px,calc(100% - 32px));height:max-content;background:#fff;color:#0b3337;border-radius:18px;padding:18px 20px}
+#result h2{margin:0 0 8px;font-size:19px}
+#result p{margin:0 0 4px;font-weight:500}
+#result button{position:static;width:100%;margin-top:10px}
+#turn{display:none;position:absolute;left:16px;right:16px;bottom:calc(var(--b) + 62px);text-align:center;color:var(--soft)}
+@media(orientation:portrait){#turn{display:block}}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<canvas id="c" role="img" aria-label="로봇 얼굴"></canvas>
+<video id="v" playsinline muted></video>
+<div id="name" class="ui" aria-live="polite"></div>
+<div id="state"></div>
+<div id="turn" class="ui">폰을 가로로 눕히면 얼굴이 커져요.</div>
+<button id="talk" class="ui">말하기</button>
+<button id="test" class="ui">카메라와 함께 켜기</button>
+<div id="result" hidden><h2>시험 결과</h2><div id="lines"></div><button id="close">얼굴로 돌아가기</button></div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const canvas = $('c'), g = canvas.getContext('2d');
+const BG = '#052428', TEAL = '#1fc3c0', INK = '#062a30';
+
+/* ── 표정 ──────────────────────────────────────────
+   eye: open(둥근 눈) / arc(웃는 눈)
+   size 눈 크기, iris 눈동자 크기, lid 윗눈꺼풀(0~1), slant 눈꺼풀 기울기(+ 슬픔),
+   brow 눈썹 높이, browTilt 눈썹 기울기, uneven 짝눈, tilt 얼굴 기울기,
+   mouth: w 폭, curve 웃음(+)/울상(-), open 벌림, round 동그람 */
+const REST = {size:1, iris:1, lid:0, slant:0, brow:0, browTilt:0, browShow:0, uneven:0, tilt:0, blush:.55, gx:0, gy:0, w:34, curve:13, open:0, round:0};
+const FACES = {
+  calm:      {name:'평소',   eye:'open', say:'안녕하세요! 저는 레고 탐사차예요.'},
+  happy:     {name:'기쁨',   eye:'arc',  say:'만나서 정말 반가워요!', blush:1, w:52, curve:10, open:42},
+  surprised: {name:'놀람',   eye:'open', say:'우와, 깜짝이야!', size:1.13, iris:.68, browShow:1, brow:14, blush:.4, w:23, curve:0, open:50, round:1},
+  curious:   {name:'궁금함', eye:'open', say:'어? 저건 뭘까요?', iris:1.1, browShow:1, brow:3, uneven:1, tilt:.09, gx:.55, gy:-.3, w:15, curve:0, open:15, round:1},
+  sleepy:    {name:'졸림',   eye:'open', say:'하암, 조금 졸려요.', lid:.52, slant:.13, gy:.4, blush:.45, w:19, curve:7},
+  sad:       {name:'슬픔',   eye:'open', say:'힝, 조금 속상해요.', iris:1.14, lid:.17, slant:.3, browShow:1, brow:-2, browTilt:.34, gy:.35, blush:.35, w:32, curve:-15}
+};
+const ORDER = Object.keys(FACES);
+
+const now = {...REST}, goal = {...REST};
+let mood = 'calm', eye = 'open', nextEye = 'open', moodAt = 0;
+let blinkAt = 2, blinkFrom = -9, lookAt = 1.5, look = {x:0, y:0}, time = 0;
+
+function setMood(id) {
+  if (!FACES[id]) return;
+  mood = id; moodAt = time;
+  for (const k in REST) goal[k] = FACES[id][k] ?? REST[k];
+  nextEye = FACES[id].eye;
+  blinkFrom = time;               // 눈을 감는 사이에 눈 모양을 바꾼다
+  look = {x:0, y:0}; lookAt = time + 1.5;
+  $('name').textContent = FACES[id].name;
+  canvas.setAttribute('aria-label', '로봇 얼굴: ' + FACES[id].name);
+}
+
+/* ── 말하기: 글자의 모음에 맞춰 입 모양을 만든다 ── */
+const speech = {on:false, text:'', pos:0, rate:6.2, ref:null};
+function mouthShape(ch, part) {
+  const n = ch.charCodeAt(0) - 0xAC00;
+  if (n < 0 || n > 11171) return null;                       // 띄어쓰기·문장부호는 다문 입
+  const first = Math.floor(n / 588), vowel = Math.floor(n % 588 / 28);
+  if (part < .28 && [6, 7, 8, 14, 17].includes(first)) return null; // ㅁㅂㅃㅍ은 입술이 붙는다
+  if ([0, 1, 2, 3, 9].includes(vowel)) return {w:36, open:36, round:.55};
+  if ([8, 11, 12, 13, 16, 17].includes(vowel)) return {w:17, open:24, round:1};
+  if (vowel >= 18) return {w:38, open:13, round:.4};
+  return {w:29, open:25, round:.6};
+}
+function say(text) {
+  if (!window.speechSynthesis) { flash('이 브라우저에는 목소리 기능이 없어요.'); return; }
+  speechSynthesis.cancel();
+  const u = new SpeechSynthesisUtterance(text);
+  speech.ref = u;                                            // 붙잡아 두지 않으면 끝 신호가 안 올 수 있다
+  u.lang = 'ko-KR'; u.pitch = 1.35;
+  const voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith('ko'));
+  if (voice) u.voice = voice;
+  const mine = () => speech.ref === u;
+  let began = 0;
+  const start = () => { if (mine() && !began) { began = performance.now(); Object.assign(speech, {on:true, text, pos:0}); } };
+  const stop = () => {
+    if (!mine()) return;
+    if (began) { const sec = (performance.now() - began) / 1000; if (sec > .5) speech.rate = Math.min(9, Math.max(4, text.length / sec)); }
+    speech.on = false; speech.ref = null; clearInterval(watch);
+  };
+  u.onstart = start;
+  u.onboundary = e => { if (mine() && e.charIndex > 0) speech.pos = e.charIndex; };
+  u.onend = stop;
+  u.onerror = e => { if (mine() && e.error !== 'canceled' && e.error !== 'interrupted') flash('목소리를 내지 못했어요. (' + e.error + ')'); stop(); };
+  // 시작·끝 신호를 안 주는 브라우저 대비
+  let silent = 0;
+  const watch = setInterval(() => {
+    if (!mine()) return clearInterval(watch);
+    if (speechSynthesis.speaking) { silent = 0; start(); } else if (++silent > 8) stop();
+  }, 250);
+  speechSynthesis.speak(u);
+}
+
+/* ── 그리기 ── */
+let W = 0, H = 0, S = 1;
+function resize() {
+  const d = Math.min(window.devicePixelRatio || 1, 2);       // 3배까지 그리면 폰이 더 뜨거워진다
+  W = innerWidth; H = innerHeight;
+  canvas.width = Math.round(W * d); canvas.height = Math.round(H * d);
+  S = Math.min(W / 610, H / 345) * d;
+  drawn = '';
+}
+function line(width, color) { g.lineWidth = width; g.strokeStyle = color; g.lineCap = g.lineJoin = 'round'; }
+function oval(x, y, rx, ry) { g.beginPath(); g.ellipse(x, y, Math.max(rx, .1), Math.max(ry, .1), 0, 0, 7); }
+
+function drawEye(side, p, open) {
+  const big = p.size * (1 + side * .1 * p.uneven), rx = 76 * big, ry = 88 * big;
+  g.save(); g.translate(side * 142, -22);
+  if (eye === 'arc') {
+    line(23, '#fff');
+    const h = 62 * open;
+    g.beginPath(); g.moveTo(-58, 30); g.bezierCurveTo(-46, 30 - h * 1.3, 46, 30 - h * 1.3, 58, 30); g.stroke();
+  } else {
+    const y = Math.max(ry * open, 6);
+    g.save(); oval(0, 0, rx, y); g.clip();
+    if (p.lid > .01 && open > .12) {                          // 눈꺼풀 아래만 남긴다
+      const edge = -ry + 2 * ry * p.lid, s = p.slant * rx * side * 1.7; // 바깥쪽이 내려온다
+      g.beginPath(); g.moveTo(-130, 130); g.lineTo(130, 130); g.lineTo(130, edge + s);
+      g.quadraticCurveTo(0, edge + 14, -130, edge - s); g.clip();
+    }
+    g.fillStyle = '#fff'; g.fillRect(-120, -120, 240, 240);
+    if (open > .12) {
+      const ix = p.gx * 24, iy = p.gy * 22, r = 50 * p.iris * big;
+      g.fillStyle = TEAL; oval(ix, iy, r, r * 1.08); g.fill();
+      g.fillStyle = INK; oval(ix, iy, r * .66, r * .72); g.fill();
+      g.fillStyle = '#fff';
+      oval(ix - r * .3, iy - r * .4, r * .27, r * .29); g.fill();
+      oval(ix + r * .34, iy + r * .36, r * .13, r * .13); g.fill();
+    }
+    g.restore();
+  }
+  g.restore();
+  if (p.browShow > .02) {
+    g.save(); g.globalAlpha = p.browShow;
+    g.translate(side * 142, -128 - p.brow - Math.max(0, side) * 9 * p.uneven); g.rotate(p.browTilt * side);
+    line(11, TEAL); g.beginPath(); g.moveTo(-32, 5); g.quadraticCurveTo(0, -9, 32, 5); g.stroke(); g.restore();
+  }
+}
+function drawMouth(p) {
+  g.save(); g.translate(0, 84);
+  const y = -p.curve / 2, top = y + 1.33 * (p.curve - p.round * p.open / 2), low = y + 1.33 * (p.curve + p.open * (1 - p.round / 2));
+  const lips = new Path2D(); lips.moveTo(-p.w, y); lips.bezierCurveTo(-p.w * .9, top, p.w * .9, top, p.w, y);
+  if (p.open > 1.5) {
+    lips.bezierCurveTo(p.w, low, -p.w, low, -p.w, y); lips.closePath();
+    g.fillStyle = '#7d2036'; g.fill(lips);
+    g.save(); g.clip(lips); g.fillStyle = '#ff8fa3';
+    oval(0, (y + low) / 1.33 + p.curve * .1 + 4, p.w * .62, p.open * .42); g.fill(); g.restore();
+  }
+  line(8, '#fff'); g.stroke(lips); g.restore();
+}
+function drawExtras(p) {
+  const t = time - moodAt;
+  if (mood === 'sleepy') {
+    g.fillStyle = TEAL; g.textAlign = 'center';
+    for (let i = 0; i < 3; i++) {
+      const k = ((t - i * .9) / 2.7) % 1; if (k < 0) continue;
+      g.globalAlpha = Math.sin(k * Math.PI); g.font = `800 ${20 + k * 24}px -apple-system,Arial,sans-serif`;
+      g.fillText('Z', 238 + k * 34 + Math.sin(k * 6) * 5, -56 - k * 82);
+    }
+  } else if (mood === 'sad' && t > .8) {
+    const k = ((t - .8) / 3.2) % 1, y = 58 + k * k * 78, r = 11 * Math.min(1, k * 6);
+    g.globalAlpha = k > .8 ? (1 - k) * 5 : 1; g.fillStyle = '#7fdcff';
+    g.beginPath(); g.moveTo(-184, y - r * 1.9); g.bezierCurveTo(-184 + r * 1.5, y, -184 + r, y + r, -184, y + r);
+    g.bezierCurveTo(-184 - r, y + r, -184 - r * 1.5, y, -184, y - r * 1.9); g.fill();
+  } else if (mood === 'curious') {
+    g.globalAlpha = Math.min(1, t * 3); g.fillStyle = '#ffd23f'; g.textAlign = 'center';
+    g.font = '800 62px -apple-system,Arial,sans-serif'; g.fillText('?', 256, -78 + Math.sin(t * 2.5) * 4);
+  }
+  g.globalAlpha = 1;
+}
+let drawn = '';
+function draw(p, open) {
+  const moving = mood === 'sleepy' || mood === 'sad' || mood === 'curious';
+  const key = eye + open.toFixed(2) + Object.values(p).map(v => v.toFixed(2)).join();
+  if (!moving && key === drawn) return;                      // 달라진 것이 없으면 쉬어서 배터리를 아낀다
+  drawn = key;
+  g.setTransform(1, 0, 0, 1, 0, 0); g.fillStyle = BG; g.fillRect(0, 0, canvas.width, canvas.height);
+  g.setTransform(S, 0, 0, S, canvas.width / 2, canvas.height / 2 + 6 * S); g.rotate(p.tilt);
+  g.fillStyle = '#ff7f96'; g.globalAlpha = p.blush;
+  oval(-218, 82, 36, 21); g.fill(); oval(218, 82, 36, 21); g.fill(); g.globalAlpha = 1;
+  drawEye(-1, p, open); drawEye(1, p, open); drawMouth(p); drawExtras(p);
+}
+
+function step(dt) {
+  time += dt;
+  // 깜빡임: 0.09초 감고 0.13초 뜬다
+  const slow = mood === 'sleepy' ? 3.2 : 1, b = (time - blinkFrom) / slow;
+  let open = b < .09 ? 1 - b / .09 : b < .22 ? (b - .09) / .13 : 1;
+  if (b >= .09 && eye !== nextEye) { eye = nextEye; open = 0; }
+  if (eye === 'arc' && nextEye === 'arc' && b >= .22) open = 1;
+  if (time > blinkAt) {
+    if (mood !== 'happy' && b > .4) blinkFrom = time;
+    blinkAt = time + (Math.random() < .15 ? .32 : 2.4 + Math.random() * 3.4);
+  }
+  if (time > lookAt) {                                       // 가끔 다른 곳을 살짝 본다
+    look = Math.random() < .5 ? {x:0, y:0} : {x:(Math.random() - .5) * .9, y:(Math.random() - .5) * .5};
+    lookAt = time + 1.2 + Math.random() * 2.8;
+  }
+  const want = {...goal, gx:goal.gx + look.x, gy:goal.gy + look.y};
+  if (speech.on) {
+    speech.pos += dt * speech.rate;
+    const i = Math.floor(speech.pos), m = i < speech.text.length ? mouthShape(speech.text[i], speech.pos - i) : null;
+    Object.assign(want, m || {w:Math.min(goal.w, 34), open:0, round:0});
+    want.curve = m ? goal.curve * .35 : goal.curve * .7;
+  }
+  for (const k in now) {
+    const fast = k === 'w' || k === 'open' || k === 'round' || k === 'curve' ? (speech.on ? 26 : 13) : k === 'gx' || k === 'gy' ? 18 : 11;
+    now[k] += (want[k] - now[k]) * (1 - Math.exp(-dt * fast));
+  }
+  draw(now, open);
+}
+let last = 0, frames = 0;
+function loop(ms) {
+  requestAnimationFrame(loop);
+  if (ms - last < 30) return;                                // 1초에 30번이면 충분하다
+  const dt = Math.min((ms - last) / 1000, .1); last = ms; frames++;
+  step(dt);
+}
+
+/* ── 글자와 버튼은 잠깐 보였다가 사라진다 ── */
+let hideTimer, flashTimer;
+function wake() { document.body.classList.remove('quiet'); clearTimeout(hideTimer); hideTimer = setTimeout(() => document.body.classList.add('quiet'), 5000); }
+function flash(msg) { $('state').textContent = msg; clearTimeout(flashTimer); flashTimer = setTimeout(() => { flashTimer = 0; $('state').textContent = ''; }, 5000); }
+function next() { setMood(ORDER[(ORDER.indexOf(mood) + 1) % ORDER.length]); }
+
+/* ── 화면이 꺼지지 않게 ── */
+let lock = null;
+async function keepOn() {
+  if (lock || !navigator.wakeLock || document.hidden) return;
+  try { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; }; } catch (e) { lock = null; }
+}
+
+/* ── 카메라와 함께 켜 두는 시험. 사진은 저장하거나 보내지 않는다 ── */
+let test = null, starting = false;
+const small = document.createElement('canvas'); small.width = 64; small.height = 48;
+const sg = small.getContext('2d', {willReadFrequently:true});
+const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+async function startTest() {
+  if (starting) return;
+  starting = true;
+  let stream = null;
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:15}}, audio:false});
+    $('v').srcObject = stream; await $('v').play();
+  } catch (e) {
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    $('v').srcObject = null;
+    flash(e.name === 'NotAllowedError' ? '카메라를 허락해 주세요.' : '카메라를 켜지 못했어요. (' + (e.name || '기능 없음') + ')');
+    return;
+  } finally { starting = false; }
+  clearTimeout(flashTimer);
+  test = {stream, from:Date.now(), seen:0, stops:0, away:0, bad:0, lastTime:-1, frames0:frames, moodAt:Date.now(), timer:setInterval(look3, 333)};
+  $('test').textContent = '시험 끝내기';
+}
+function look3() {
+  if (!test || document.hidden) return;
+  const v = $('v');
+  let ok = false;
+  try {
+    ok = v.currentTime !== test.lastTime && v.readyState >= 2;
+    test.lastTime = v.currentTime;
+    // 나중에 사람을 찾을 때처럼 장면을 실제로 읽어 본다
+    if (ok) { sg.drawImage(v, 0, 0, 64, 48); sg.getImageData(0, 0, 64, 48); test.seen++; }
+  } catch (e) { ok = false; }
+  test.bad = ok ? 0 : test.bad + 1;
+  if (test.bad === 6) test.stops++;                          // 2초 동안 새 장면이 없으면 멈춘 것
+  if (test.bad && test.bad % 6 === 0) v.play().catch(() => {});
+  if (Date.now() - test.moodAt > 10000) { test.moodAt = Date.now(); if (!speech.on) next(); }
+  $('state').textContent = clock((Date.now() - test.from) / 1000) + (test.bad >= 6 ? ' 카메라 멈춤' : ' 카메라 보는 중');
+}
+function endTest() {
+  const t = test, sec = (Date.now() - t.from) / 1000; test = null;
+  clearInterval(t.timer); t.stream.getTracks().forEach(x => x.stop()); $('v').srcObject = null;
+  $('state').textContent = ''; $('test').textContent = '카메라와 함께 켜기';
+  $('lines').replaceChildren(...[
+    `켜 둔 시간: ${clock(sec)}`,
+    `카메라가 본 장면: ${t.seen}장`,
+    `카메라가 멈춘 횟수: ${t.stops}번`,
+    `다른 화면으로 나간 횟수: ${t.away}번`,
+    `얼굴 움직임: 1초에 ${Math.round((frames - t.frames0) / Math.max(sec, 1))}번`
+  ].map(s => Object.assign(document.createElement('p'), {textContent:s})));
+  $('result').hidden = false;
+}
+
+canvas.addEventListener('click', () => { wake(); keepOn(); next(); if (test) test.moodAt = Date.now(); });
+$('talk').onclick = () => { wake(); keepOn(); say(FACES[mood].say); };
+$('test').onclick = () => { wake(); keepOn(); test ? endTest() : startTest(); };
+$('close').onclick = () => { $('result').hidden = true; wake(); };
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'BUTTON') return;
+  if (e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); wake(); next(); }
+});
+addEventListener('mousemove', wake);
+addEventListener('focusin', wake);
+addEventListener('resize', resize);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { if (test) test.away++; return; }
+  keepOn(); if (test) $('v').play().catch(() => {});
+});
+if (window.speechSynthesis) speechSynthesis.getVoices();
+
+// 나중에 허브 연결 앱에서 표정과 말을 부를 때 쓴다
+window.robotFace = {set:setMood, say, moods:ORDER};
+
+resize(); setMood('calm'); wake(); requestAnimationFrame(loop);
+</script>
+</body>
+</html>
