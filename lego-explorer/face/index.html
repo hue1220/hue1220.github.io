@@ -97,13 +97,14 @@ function setMood(id) {
 
 /* ── 말하기 ── */
 const speech = {on:false, ref:null};
+const RECORDED = false;                                      // 목소리를 고른 뒤 voice/ 폴더에 넣고 true 로 바꾼다
 // 정해진 한마디는 녹음한 남자아이 목소리(voice/표정.mp3)로, 그 밖의 말은 폰의 목소리로 낸다
 const player = new Audio(); player.preload = 'auto';
 const clips = {};
-for (const id of ORDER) fetch(`voice/${id}.mp3`).then(r => r.ok ? r.blob() : null).then(b => { if (b) clips[id] = URL.createObjectURL(b); }).catch(() => {});
+if (RECORDED) for (const id of ORDER) fetch(`voice/${id}.mp3`).then(r => r.ok ? r.blob() : null).then(b => { if (b) clips[id] = URL.createObjectURL(b); }).catch(() => {});
 player.onended = player.onpause = () => { if (speech.ref === player) { speech.on = false; speech.ref = null; } };
 function say(text) {
-  const id = ORDER.find(k => FACES[k].say === text);
+  const id = RECORDED && ORDER.find(k => FACES[k].say === text);
   if (window.speechSynthesis) speechSynthesis.cancel();
   player.pause();
   if (!id) return sayPhone(text);
