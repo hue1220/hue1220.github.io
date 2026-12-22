@@ -54,8 +54,10 @@ canvas#c{transition:transform .4s}
 #turn{display:none;position:absolute;left:16px;right:16px;bottom:calc(var(--b) + 62px);text-align:center;pointer-events:none;color:var(--soft)}
 @media(orientation:portrait){#turn{display:block}#hint{top:calc(var(--t) + 34px)}}
 /* 열 때만 잠깐 보이는 판 번호 */
-#badge{position:absolute;left:50%;bottom:var(--b);transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:8px 18px;border-radius:999px;background:var(--deep);font-size:18px;text-align:center;pointer-events:none;transition:opacity .6s}
+#badge{position:absolute;left:50%;top:var(--t);transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:8px 18px;border-radius:999px;background:var(--deep);font-size:18px;text-align:center;pointer-events:none;transition:opacity .6s}
 #badge.gone{opacity:0}
+body:has(#badge:not(.gone)) #hint{opacity:0}
+@media(orientation:portrait){#badge{top:calc(var(--t) + 34px)}}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -1636,7 +1638,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 29;
+const VERSION = 30;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
