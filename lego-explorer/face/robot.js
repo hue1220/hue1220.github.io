@@ -1,0 +1,369 @@
+'use strict';
+/* 유나와 탐사차 잇기. index.html 다음에 불러 쓴다.
+   하는 일: "탐사차" 단추와 창, 허브 연결(Bluetooth), 고개와 바퀴 움직이기,
+   그리고 "음료병 찾아봐"라고 하면 둘러보고 다가가기(robotFace.seek).
+   허브에는 phone-link/hub_yuna.py 가 들어 있어야 한다. 카메라 장면은 폰 안에서만 살피고,
+   폰이 못 찾거나 확인이 필요할 때만 robotFace.lookFor 로 사진 한 장을 보낸다. */
+{
+const el = id => document.getElementById(id);
+const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const tellNote = text => { try { note(text); } catch (e) {} log(text); };
+const logLines = [];
+const log = text => { logLines.push(new Date().toTimeString().slice(3, 8) + ' ' + text); if (logLines.length > 60) logLines.shift(); };
+
+/* ── 창 ── */
+document.head.append(Object.assign(document.createElement('style'), {textContent:`
+#car{left:calc(var(--l) + 302px);padding:0 13px}
+#who .car{display:grid;gap:7px}#who .car[hidden]{display:none}
+#who .car .g{display:grid;gap:7px;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+#who .car button{margin:0;padding:0 4px;min-height:44px;font-size:15px}
+#who .car .on{background:#f0c000;color:#0b3337}#who .car .stop{background:#d92d20;color:#fff}
+#who .car p{margin:0;font-size:15px;min-height:1.35em}
+@media(orientation:portrait){#car{left:auto;right:var(--r);bottom:calc(var(--b) + 108px)}#turn{bottom:calc(var(--b) + 166px)!important}}`}));
+const openBtn = Object.assign(document.createElement('button'), {id:'car', className:'ui', textContent:'탐사차'});
+document.body.insertBefore(openBtn, el('result'));
+const box = document.createElement('div'); box.className = 'car'; box.id = 'carset'; box.hidden = true;
+box.innerHTML = `<p id="carsay" role="status" aria-live="polite">허브를 켜고 "허브 연결"을 눌러 주세요.</p>
+<div id="carA" class="g"><button id="carLink">허브 연결</button></div>
+<div id="carB" class="g" hidden><button id="carZero">네, 정면이에요</button><button id="carKeep" class="plain">아니요, 지난 위치에서 이어서</button></div>
+<div id="carC" hidden style="display:grid;gap:7px">
+<div class="g"><button id="hR" class="plain">◀ 고개</button><button id="hF" class="plain">정면</button><button id="hL" class="plain">고개 ▶</button></div>
+<div class="g"><button id="wF" class="plain">앞 20cm</button><button id="wB" class="plain">뒤 10cm</button><button id="wL" class="plain">왼쪽 90°</button><button id="wR" class="plain">오른쪽 90°</button></div>
+<div class="g"><button id="fL" class="plain">왼 바퀴 거꾸로</button><button id="fR" class="plain">오른 바퀴 거꾸로</button></div>
+<div class="g"><button id="carFind">음료병 찾기</button><button id="carStop" class="stop">멈춤</button></div></div>
+<div class="g"><button id="carOff" class="plain" hidden>연결 끊기</button><button id="carLog" class="plain">기록</button><button id="carClose">닫기</button></div>
+<pre id="carlog" hidden style="margin:0;font-size:12px;white-space:pre-wrap;max-height:150px;overflow:hidden"></pre>`;
+el('who').append(box);
+const line = (text, quiet) => { el('carsay').textContent = text; if (!quiet) log(text); };
+const part = name => { for (const k of ['A', 'B', 'C']) { el('car' + k).hidden = k !== name; el('car' + k).style.display = k !== name ? 'none' : 'grid'; } el('carOff').hidden = name === 'A'; };
+part('A');
+const closeBox = () => { box.hidden = true; closeWho(); };
+openBtn.onclick = () => { show('car'); rest(); box.hidden = false; };
+el('carClose').onclick = closeBox;
+for (const id of ['talk', 'reg']) el(id).addEventListener('click', () => { box.hidden = true; }, true);
+el('carLog').onclick = () => { const p = el('carlog'); p.textContent = logLines.slice(-9).join('\n'); p.hidden = !p.hidden; };
+
+/* ── 허브와 말하기. 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다 ── */
+const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef', CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
+let device = null, control = null, queue = [], writing = false, text = '', running = false, heartbeat = 0, turnNo = 0;
+let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, halt = false;
+let now1 = {pan:0, nod:0, moving:false, front:2000, at:0}, moveDone = null, headStuck = false;
+let flips = '00';
+try { flips = localStorage.getItem('yunaWheels') || flips; } catch (e) {}
+function send(bytes, urgent) {
+  return new Promise((ok, no) => { const job = {bytes:new Uint8Array(bytes), ok, no}; urgent ? queue.unshift(job) : queue.push(job); pump(); });
+}
+async function pump() {
+  if (writing) return;
+  writing = true;
+  while (queue.length) {
+    const {bytes, ok, no} = queue.shift();
+    try {
+      if (!control) throw new Error('연결 없음');
+      await (control.writeValueWithResponse ? control.writeValueWithResponse(bytes) : control.writeValue(bytes));
+      ok();
+    } catch (e) { no(e); }
+  }
+  writing = false;
+}
+const tell = (s, urgent) => send([6, ...new TextEncoder().encode(s + '\n')], urgent).catch(e => log('보내기 실패 ' + s + ': ' + e.message));
+function onEvent(e) {
+  const v = e.target.value;
+  if (!v.byteLength) return;
+  if (v.getUint8(0) === 0) {
+    const was = running; running = !!(v.getUint32(1, true) & 64);
+    if (was && !running && (on || heartbeat)) lost('허브 프로그램이 멈췄어요. 다시 연결해 주세요.');
+  } else if (v.getUint8(0) === 1) {
+    text += new TextDecoder().decode(new Uint8Array(v.buffer, v.byteOffset + 1, v.byteLength - 1));
+    const lines = text.split(/\r?\n/); text = lines.pop(); lines.forEach(onLine);
+  }
+}
+function onLine(s) {
+  const p = s.split(',');
+  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
+  else if (p[0] === 'S') {
+    now1 = {pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], at:Date.now()};
+    if (!finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}`, true);
+  } else if (p[0] === 'M') { log('허브: ' + s); moveDone?.({went:+p[2], why:p[3]}); }
+  else if (p[0] === 'E') {
+    log('허브: ' + s);
+    if (p[1] === 'M') helloCame?.('motor'); else { headStuck = true; say1((p[1] === 'P' ? '좌우' : '위아래') + ' 고개가 걸려서 멈췄어요.'); }
+  } else if (s) log('허브: ' + s);
+}
+let shown = 0;                                               // 방금 보여 준 말이 거리 숫자에 바로 덮이지 않게
+function say1(s) { line(s); clearTimeout(shown); shown = setTimeout(() => { shown = 0; }, 4000); }
+async function connect() {
+  if (!navigator.bluetooth) return say1('이 브라우저는 블루투스를 못 써요. Bluefy 앱에서 열어 주세요.');
+  const me = ++turnNo;
+  el('carLink').disabled = true; running = false; text = ''; queue = []; halt = false;
+  try {
+    line('목록에서 레고 허브를 골라 주세요.');
+    device = await navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}], optionalServices:[SERVICE]});
+    device.addEventListener('gattserverdisconnected', onGone);
+    line('연결하는 중이에요.');
+    const server = await device.gatt.connect();
+    control = await (await server.getPrimaryService(SERVICE)).getCharacteristic(CONTROL);
+    control.addEventListener('characteristicvaluechanged', onEvent);
+    await control.startNotifications(); await sleep(500);
+    if (me !== turnNo) return;
+    line('허브 프로그램을 켜는 중이에요.');
+    const hello = new Promise(ok => { helloCame = ok; });
+    if (running) await tell('?'); else await send([1]);
+    const got = await Promise.race([hello, sleep(5000)]); helloCame = null;
+    if (me !== turnNo) return;
+    if (got !== 'ok') {
+      await send([0], true).catch(() => {}); drop();
+      return say1(got === 'motor' ? '고개 모터를 못 찾았어요. 좌우는 C, 끄덕임은 D에 꽂혔는지 봐 주세요.' : '허브에 유나 탐사차 코드(hub_yuna.py)를 넣어 주세요.');
+    }
+    heartbeat = setInterval(beat, 300); tell('K'); tell('C' + flips);
+    const away = Math.abs(saved.pan) > 3 || Math.abs(saved.nod) > 3;
+    el('carKeep').hidden = !away;
+    line(away ? `연결됐어요! 지난번엔 ${saved.pan < 0 ? '오른쪽' : '왼쪽'} ${Math.abs(saved.pan)}°, 위 ${saved.nod}°였어요. 지금 정면인가요?` : '연결됐어요! 고개와 폰이 정면을 보고 있나요?');
+    part('B');
+    loadThings().catch(e => tellNote('물건 찾기 준비 안 됨: ' + e.message));
+  } catch (e) {
+    helloCame = null; drop(); log(e.name + ': ' + e.message);
+    say1(e.name === 'NotFoundError' ? '허브를 고르지 않았어요. 허브가 켜져 있고 PC와 연결이 끊겨 있는지 봐 주세요.' : '연결하지 못했어요. 허브를 껐다 켜고 다시 해 주세요.');
+  } finally { el('carLink').disabled = false; }
+}
+function beat() {
+  if (!queue.length) tell('K');                              // 앞 신호가 밀려 있으면 새로 쌓지 않는다
+  if (on && Date.now() - now1.at > 3500) lost('허브 소식이 끊겼어요. 허브는 스스로 멈춰요.');
+}
+function drop() {
+  clearInterval(heartbeat); heartbeat = 0; on = false; halt = true;
+  try { robotFace.seek = null; } catch (e) {}
+  moveDone?.({went:0, why:'link'});
+  const d = device; control = null; device = null; queue.forEach(j => j.no(new Error('끊김'))); queue = [];
+  if (d) { d.removeEventListener('gattserverdisconnected', onGone); try { d.gatt.disconnect(); } catch (e) {} }
+  part('A');
+}
+function lost(why) { helloCame?.('gone'); drop(); say1(why); tellNote('탐사차: ' + why); }
+const onGone = () => lost('탐사차와 연결이 끊겼어요. 허브는 스스로 멈춰요.');
+function begin(how) {
+  tell(how); on = true; halt = false; now1.at = Date.now(); part('C');
+  if (how === 'Z') now1.pan = now1.nod = 0; else Object.assign(now1, saved);
+  say1(canDrive ? '준비됐어요! 바닥에 놓고 바퀴부터 시험해 주세요.' : '고개만 움직일 수 있어요. 바퀴(F, B)와 거리 센서(E)를 봐 주세요.');
+  robotFace.seek = seek;
+}
+function stopAll() { halt = true; queue = queue.filter(j => j.bytes[0] !== 6); tell('X', true); }
+
+/* ── 움직이기. 끝날 때까지 기다린다. 그만하라고 하면 곧바로 멈춘다 ── */
+class Quit extends Error {}
+let off = () => false;
+function check() { if (!on || halt || off()) { if (on) stopAll(); throw new Quit(on ? 'stop' : 'link'); } }
+async function pause(ms) { for (const from = Date.now(); Date.now() - from < ms; await sleep(40)) check(); check(); }
+async function headTo(pan, nod = 0) {
+  check(); headStuck = false;
+  tell('P' + Math.round(pan)); tell('N' + Math.round(nod));
+  const from = Date.now(); await pause(500);
+  while (Date.now() - from < 9000 && !headStuck && (now1.moving || now1.at < from + 400)) await pause(60);
+  return !headStuck && Math.abs(now1.pan - pan) < 8;
+}
+async function wheel(kind, value) {                          // D: 앞(+)뒤(-) mm, T: 왼쪽(+)오른쪽(-) 도
+  check(); let got = null;
+  moveDone = r => { got = r; };
+  tell(kind + Math.round(value));
+  try { for (const from = Date.now(); !got && Date.now() - from < 16000;) await pause(40); } finally { moveDone = null; }
+  if (!got) { stopAll(); halt = false; return {went:0, why:'none'}; }
+  return got;
+}
+
+/* ── 폰 안에서 흔한 물건 찾기 ── */
+const THINGS = [                                             // [부르는 말, 아는 물건 이름, 대략 키(mm)]
+  [/병(?!원|아리)|페트|음료수|생수|콜라|사이다/, 'bottle', 220], [/컵|머그|잔(?=[을이 ]|$)/, 'cup', 100],
+  [/곰\s*인형|테디/, 'teddy bear', 250], [/공(?=[을이 ]|$)|축구공|농구공/, 'sports ball', 200],
+  [/의자/, 'chair', 850], [/가방|배낭/, 'backpack', 400], [/화분/, 'potted plant', 350], [/그릇/, 'bowl', 80],
+  [/바나나/, 'banana', 100], [/사과/, 'apple', 80], [/오렌지|귤/, 'orange', 70], [/강아지/, 'dog', 350], [/고양이/, 'cat', 250]
+];
+let things = null, thingsWait = null;
+function loadThings() {
+  return thingsWait ||= (async () => {
+    const {ObjectDetector} = await import('./see/vision_bundle.mjs');
+    things = await ObjectDetector.createFromOptions(
+      {wasmLoaderPath:'see/vision_wasm_internal.js', wasmBinaryPath:'see/vision_wasm_internal.wasm'},
+      {baseOptions:{modelAssetPath:'see/things.tflite', delegate:'CPU'}, runningMode:'IMAGE', scoreThreshold:.25, maxResults:15});
+    log('물건 찾기 준비됨');
+  })().catch(e => { thingsWait = null; throw e; });
+}
+const shot = document.createElement('canvas'), sg1 = shot.getContext('2d', {willReadFrequently:true});
+const video = () => el('v'), camera = () => cam && video().videoWidth && Date.now() - frameAt < 1500;
+// 사진 전체와, 멀리 있는 작은 것을 위해 확대한 네모 세 개를 본다. 위치는 -1~1 (왼쪽·위가 -)
+async function findOnce(kind) {
+  const v = video(), w = v.videoWidth, h = v.videoHeight, s = Math.min(h, Math.max(w, h) * .45), found = [];
+  const areas = [[0, 0, w, h]];
+  for (let i = 0; i < 3; i++) areas.push([(w - s) * i / 2, clamp(h * .55 - s / 2, 0, h - s), s, s]);
+  for (const [x, y, aw, ah] of areas) {
+    await sleep(15); check();                                // 한 번에 다 살피면 허브에 신호를 못 보내 끊긴다. 사이사이 쉰다
+    const k = Math.min(1, 640 / Math.max(aw, ah));
+    shot.width = Math.round(aw * k); shot.height = Math.round(ah * k);
+    sg1.drawImage(v, x, y, aw, ah, 0, 0, shot.width, shot.height);
+    for (const d of things.detect(shot).detections) {
+      if (d.categories[0].categoryName !== kind) continue;
+      const b = d.boundingBox, cx = x + (b.originX + b.width / 2) / k, cy = y + (b.originY + b.height / 2) / k;
+      found.push({x:cx / w * 2 - 1, y:cy / h * 2 - 1, high:b.height / k, wide:b.width / k, score:d.categories[0].score});
+    }
+  }
+  return found;
+}
+const angleOf = x => { const v = video(); return -Math.atan(x / 2 * v.videoWidth / (LENS * Math.max(v.videoWidth, v.videoHeight))) * 180 / Math.PI; }; // 왼쪽이 +
+const farOf = (high, tall) => LENS * Math.max(video().videoWidth, video().videoHeight) * tall / Math.max(high, 1);
+
+let asks = [];                                               // 사진을 보낸 때. 무료 한도가 1분에 3장이라 아껴 쓴다
+const mayAsk1 = (keep = 0) => { asks = asks.filter(a => Date.now() - a < 62000); return asks.length < (typeof paid !== 'undefined' && paid ? 8 : 3) - keep; };
+// 지금 보는 쪽에 있으면 {angle, far, score, by}, 없으면 null
+async function lookHere(job, tries = 3, keep = 1) {
+  await pause(500);                                          // 멈춘 뒤 흔들림이 가라앉게
+  for (const from = Date.now(); !camera(); await pause(100)) if (Date.now() - from > 6000) throw new Error('camera');
+  if (job.kind && things) {
+    const marks = [];
+    for (let i = 0; i < tries; i++) {
+      for (const f of await findOnce(job.kind)) {
+        const same = marks.find(m => Math.abs(m.x - f.x) < .1 && Math.abs(m.y - f.y) < .2 && m.last !== i);
+        if (same) { same.seen++; same.last = i; if (f.score > same.score) Object.assign(same, {x:f.x, high:f.high, score:f.score}); }
+        else if (!marks.some(m => Math.abs(m.x - f.x) < .1 && Math.abs(m.y - f.y) < .2)) marks.push({...f, seen:1, last:i});
+      }
+      await pause(120);
+      if (marks.some(m => m.seen >= 2 || m.score > .5)) break;
+    }
+    const best = marks.filter(m => m.seen >= 2 || m.score > .5).map(m => ({...m, rank:m.score - (job.near ? Math.abs(m.x) * .5 : 0)})).sort((a, b) => b.rank - a.rank)[0];
+    if (best) { log(`폰이 봄: ${angleOf(best.x).toFixed(0)}°, ${Math.round(farOf(best.high, job.tall) / 10)}cm, ${best.score.toFixed(2)}`); return {angle:angleOf(best.x), far:farOf(best.high, job.tall), score:best.score, by:'phone'}; }
+  }
+  if (job.noAsk) return null;
+  if (!mayAsk1(job.kind && things ? keep : 0)) {
+    if (job.kind && things) return null;
+    for (const from = Date.now(); !mayAsk1() && Date.now() - from < 65000;) await pause(300); // 폰이 모르는 물건은 사진 차례를 기다린다
+  }
+  const r = await askPhoto(job);
+  return r && r.found ? {angle:r.x == null ? 0 : angleOf(r.x), far:r.size && job.tall ? farOf(r.size * video().videoHeight, job.tall) : 0, score:1, by:'photo'} : null;
+}
+async function askPhoto(job) {
+  asks.push(Date.now());
+  let r = null;
+  const wait = job.look().then(x => { r = x || {}; }, () => { r = {}; });
+  while (!r) await pause(80);
+  await wait;
+  if (r.error === 'looks') job.noAsk = true;                 // 오늘 사진을 다 씀. 폰 눈으로만 계속한다
+  else if (r.error === 'busy') asks.push(Date.now(), Date.now());
+  log(`사진 답: ${r.ok ? r.found ? '있음 ' + r.x : '없음' : '오류 ' + r.error}`);
+  return r.ok ? r : null;
+}
+
+/* ── "음료병 찾아봐" ──
+   고개 정면 → 왼쪽 → 오른쪽을 보고, 없으면 몸을 돌려 다시 본다. 보이면 몸을 그쪽으로 돌리고 조금씩 다가간다.
+   달릴 때는 고개 정면. 앞 22cm 에 뭔가 있으면 허브가 스스로 멈춘다 */
+let finding = false;
+const LOOKS = [0, 50, -50];
+async function seek({what, look, say, off:stop}) {
+  if (finding) return '지금 찾고 있어요.';
+  const kind = THINGS.find(k => k[0].test(what)), job = {look, kind:kind?.[1], tall:kind?.[2], near:false, noAsk:!password}; // 암호가 없으면 사진을 보내지 않는다. 틀린 암호로 세면 서버가 잠긴다
+  finding = true; halt = false; off = stop || (() => false);
+  let talk = Promise.resolve();
+  const speak = s => { talk = talk.then(() => halt || off() ? 0 : say(s)).catch(() => {}); return talk; };
+  try {
+    if (!things && job.kind) { loadThings().catch(() => {}); }
+    speak('네, 찾아볼게요!');
+    if (job.kind && !things) for (const from = Date.now(); !things && Date.now() - from < 15000;) await pause(200);
+    let hit = null, pan = 0;
+    for (let round = 0; round < (canDrive ? 2 : 1) && !hit; round++) {
+      if (round) {
+        speak('이쪽에는 없어요. 뒤쪽도 볼게요.');
+        await headTo(0); const r = await wheel('T', 180);
+        if (!['ok', 'time'].includes(r.why)) { await talk; return trouble(r.why, '뒤를 볼 수 없어요.'); }
+      }
+      for (pan of LOOKS) {
+        await headTo(pan); hit = await lookHere(job, 3);
+        if (hit && hit.by === 'phone' && hit.score < .6 && !job.noAsk && mayAsk1()) { // 흐릿하면 사진으로 한 번 확인한다
+          const r = await askPhoto(job); if (r && !r.found) hit = null;
+        }
+        if (hit) break;
+      }
+    }
+    if (!hit) { await headTo(0); await talk; return canDrive ? '한 바퀴 둘러봤는데 못 찾았어요. 다른 곳에 놓아 주면 다시 찾아볼게요!' : '고개를 돌려 봤는데 못 찾았어요.'; }
+    if (!canDrive) { await headTo(clamp(pan + hit.angle, -70, 70)); await talk; return '찾았어요! 저기 있어요!'; }
+    speak('어, 저기 보여요! 가 볼게요.');
+    await headTo(0);
+    const answer = await goTo(job, pan + hit.angle, hit.far, speak);
+    await talk; return answer;
+  } catch (e) {
+    if (!(e instanceof Quit)) { stopAll(); tellNote('찾기 오류: ' + e.message); return e.message === 'camera' ? '카메라가 잘 안 보여요. 다시 말해 주세요.' : '앗, 찾다가 문제가 생겼어요. 다시 말해 주세요.'; }
+    return e.message === 'link' ? '탐사차와 연결이 끊겼어요. 탐사차 창에서 다시 연결해 주세요.' : '';
+  } finally { finding = false; off = () => false; }
+}
+const trouble = (why, text) => why === 'stuck' ? '바퀴가 안 돌아가요. 걸린 것이 없는지 봐 주세요.' : why === 'none' || why === 'link' ? '바퀴가 대답을 안 해요. 연결을 봐 주세요.' : why === 'head' ? '고개가 정면으로 안 와서 갈 수 없어요.' : text;
+async function goTo(job, angle, far, speak) {
+  let walked = 0, lost = 0, turned = 0, wrong = 0, bumped = false;
+  job.near = true;
+  for (let step = 0; step < 30; step++) {
+    if (Math.abs(angle) > 6) {
+      const r = await wheel('T', angle); turned = angle; bumped = false;
+      if (!['ok', 'time'].includes(r.why)) return trouble(r.why, '돌 수가 없어요.');
+    } else {
+      turned = 0;
+      if (far && far < 270) return '찾았어요! 여기 있어요!';  // 거리 센서가 못 보는 투명한 병은 보이는 크기로 안다
+      if (walked > 3500) return '너무 멀어서 다 못 갔어요. 저 앞쪽에 있어요!';
+      const go = far ? clamp((far - 250) * .6, 70, 350) : 200, r = await wheel('D', go);
+      walked += Math.max(0, r.went); bumped = r.why === 'near'; if (far) far = Math.max(200, far - r.went);
+      if (!['ok', 'near', 'time'].includes(r.why)) return trouble(r.why, '앞으로 갈 수가 없어요.');
+      // 앞에 있는 것이 찾던 물건인지, 가는 길을 막은 다른 것인지 가린다
+      if (bumped && far && far < 550) return '찾았어요! 여기 있어요!';
+    }
+    let hit = await lookHere(job, 3, 0);
+    if (!hit) {
+      if (bumped && !far) return '찾았어요! 여기 있어요!';
+      if (++lost === 1) { hit = await lookHere(job, 4, 0); }
+      if (!hit && lost <= 2) {                               // 고개를 조금 돌려 다시 찾는다
+        for (const pan of [30, -30]) { await headTo(pan); hit = await lookHere(job, 3, 0); if (hit) { hit.angle += pan; break; } }
+        await headTo(0);
+      }
+      if (!hit) return '가까이 왔는데 놓쳤어요. 이 근처에 있어요!';
+    } else lost = 0;
+    if (turned && Math.sign(hit.angle) === Math.sign(turned) && Math.abs(hit.angle) > Math.abs(turned) + 8 && ++wrong >= 1)
+      return '바퀴가 거꾸로 도는 것 같아요. 탐사차 창에서 바퀴 방향을 바꿔 주세요.';
+    if (bumped && hit.far > 550) return '저 앞에 보이는데, 길이 막혀서 더 못 가요!';
+    if (bumped && Math.abs(hit.angle) <= 12) return '찾았어요! 여기 있어요!';
+    angle = hit.angle; far = hit.far || far; if (Math.abs(angle) <= 6 && hit.by === 'photo' && !hit.far) far = 0;
+  }
+  return '가까이 가기가 어려워요. 저 앞쪽에 있어요!';
+}
+
+/* ── 단추 ── */
+const act = work => async () => {
+  if (finding || act.busy) return say1('움직이는 중이에요. 멈추려면 "멈춤"을 눌러 주세요.');
+  act.busy = true; halt = false;
+  try { await work(); } catch (e) { if (!(e instanceof Quit)) say1('문제가 생겼어요: ' + e.message); } finally { act.busy = false; }
+};
+const WHYS = {ok:'다 했어요.', near:'앞에 뭐가 있어서 멈췄어요.', stuck:'바퀴가 걸렸어요.', time:'시간이 오래 걸려 멈췄어요.', head:'고개를 먼저 정면으로 해 주세요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요.'};
+const drive = (kind, value) => act(async () => { const r = await wheel(kind, value); say1(`${WHYS[r.why] || r.why} 허브가 잰 값: ${kind === 'D' ? (r.went / 10).toFixed(0) + 'cm' : r.went + '°'}`); });
+el('carLink').onclick = connect;
+el('carZero').onclick = () => begin('Z');
+el('carKeep').onclick = () => begin('R');
+el('carOff').onclick = () => { turnNo++; stopAll(); setTimeout(() => { drop(); say1('연결을 끊었어요.'); }, 300); };
+el('hL').onclick = act(() => headTo(clamp(now1.pan + 30, -70, 70), now1.nod));
+el('hR').onclick = act(() => headTo(clamp(now1.pan - 30, -70, 70), now1.nod));
+el('hF').onclick = act(() => headTo(0));
+el('wF').onclick = drive('D', 200); el('wB').onclick = drive('D', -100);
+el('wL').onclick = drive('T', 90); el('wR').onclick = drive('T', -90);
+el('carStop').onclick = () => { stopAll(); say1('멈췄어요.'); };
+const showFlips = () => { el('fL').classList.toggle('on', flips[0] === '1'); el('fR').classList.toggle('on', flips[1] === '1'); };
+const flip = i => () => {
+  flips = i ? flips[0] + (flips[1] === '1' ? '0' : '1') : (flips[0] === '1' ? '0' : '1') + flips[1];
+  try { localStorage.setItem('yunaWheels', flips); } catch (e) {}
+  showFlips(); tell('C' + flips); say1('바퀴 방향을 바꿨어요. 다시 움직여 보세요.');
+};
+el('fL').onclick = flip(0); el('fR').onclick = flip(1); showFlips();
+// 말로 부탁하지 않고 찾기만 시험한다
+el('carFind').onclick = act(async () => {
+  let quit = false; const what = '음료병';
+  const speak = s => { line(s); robotFace.say(s); return sleep(400 + s.length * 170); };
+  await sharpCam(true);
+  const answer = await seek({what, look:() => robotFace.lookFor ? robotFace.lookFor(what) : Promise.resolve({ok:false, error:'none'}), say:speak, off:() => quit}).finally(() => sharpCam(false));
+  if (answer) { say1(answer); robotFace.say(answer); }
+});
+// 움직이는 동안 얼굴을 톡 누르면 바로 멈춘다
+el('c').addEventListener('pointerdown', () => { if (on && (finding || act.busy)) stopAll(); }, true);
+addEventListener('pagehide', () => { if (on) stopAll(); });
+document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
+window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, seek, stop:stopAll};
+}
