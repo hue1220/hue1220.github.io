@@ -31,12 +31,19 @@ button{position:absolute;bottom:var(--b);font:inherit;color:#fff;background:var(
 button:active{transform:scale(.97)}
 button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 #talk{left:var(--l)}#full{left:calc(var(--l) + 88px)}#test{right:var(--r)}
-#talk,#full,#test,#eyes{padding:0 13px}#eyes{right:calc(var(--r) + 122px)}
-@media(orientation:portrait){#eyes{right:var(--r);bottom:calc(var(--b) + 54px)}#turn{bottom:calc(var(--b) + 112px)!important}}
-#result,#how{position:absolute;inset:0;margin:auto;width:min(420px,calc(100% - 32px));height:max-content;background:#fff;color:#0b3337;box-shadow:0 0 0 2px #0d4a50;border-radius:18px;padding:18px 20px}
-#result h2,#how h2{margin:0 0 8px;font-size:19px}
-#result p,#how p{margin:0 0 4px;font-weight:500}
-#result button,#how button{position:static;width:100%;margin-top:10px}
+#talk,#full,#test,#eyes,#reg{padding:0 13px}#reg{left:calc(var(--l) + 198px)}#eyes{right:calc(var(--r) + 122px)}
+@media(orientation:portrait){#reg{left:var(--l);bottom:calc(var(--b) + 54px)}#eyes{right:var(--r);bottom:calc(var(--b) + 54px)}#turn{bottom:calc(var(--b) + 112px)!important}}
+#result,#how,#who{position:absolute;inset:0;margin:auto;width:min(420px,calc(100% - 32px));height:max-content;background:#fff;color:#0b3337;box-shadow:0 0 0 2px #0d4a50;border-radius:18px;padding:18px 20px}
+#result h2,#how h2,#who h2{margin:0 0 8px;font-size:19px}
+#result p,#how p,#who p{margin:0 0 4px;font-weight:500}
+#result button,#how button,#who button{position:static;width:100%;margin-top:10px}
+#who{max-height:calc(100% - 16px);overflow:auto;touch-action:pan-y;padding:14px 18px}
+#who input{width:100%;font:inherit;color:inherit;border:2px solid #7fa3a6;border-radius:12px;min-height:44px;padding:0 12px;margin-top:6px;-webkit-user-select:text;user-select:text}
+#who .row{display:flex;gap:10px;align-items:center}#who .row span{flex:1;min-width:0;overflow-wrap:anywhere}#who .row button{width:auto;margin-top:6px;min-height:44px}
+#who .row{flex-wrap:wrap}#who button{white-space:nowrap}
+#who .plain{background:#e3eeee;color:#0b3337}
+#shoot{display:flex;gap:14px;align-items:center}#shot{width:150px;height:150px;border-radius:14px;background:#111;flex:none;position:static;transform:scaleX(-1)}
+#bar{height:8px;border-radius:4px;background:#d5e3e3;margin-top:8px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:#0d4a50}
 #hint{position:absolute;left:0;right:0;top:calc(var(--t) + 2px);text-align:center;color:var(--soft);font-size:14px;pointer-events:none}
 #turn{display:none;position:absolute;left:16px;right:16px;bottom:calc(var(--b) + 62px);text-align:center;pointer-events:none;color:var(--soft)}
 @media(orientation:portrait){#turn{display:block}#hint{top:calc(var(--t) + 34px)}}
@@ -52,10 +59,18 @@ button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 <div id="turn" class="ui">폰을 가로로 눕히면 얼굴이 커져요.</div>
 <button id="talk" class="ui">말하기</button>
 <button id="full" class="ui">전체 화면</button>
+<button id="reg" class="ui">얼굴 등록</button>
 <button id="eyes" class="ui">눈 맞춤 끄기</button>
 <button id="test" class="ui">카메라 시험</button>
 <div id="result" hidden><h2>시험 결과</h2><div id="lines"></div><button id="close">얼굴로 돌아가기</button></div>
 <div id="how" hidden><h2>아이폰에서 얼굴만 꽉 차게 보기</h2><p>1. 사파리에서 이 주소를 열어요.</p><p>2. 공유 단추를 누르고 "홈 화면에 추가"를 골라요.</p><p>3. 홈 화면에 생긴 "탐사차 얼굴"을 열어요.</p><button id="gotit">알겠어요</button></div>
+<div id="who" hidden>
+<div id="ask"><h2>얼굴 등록</h2><div id="known"></div>
+<label for="nick">로봇이 부를 이름</label><input id="nick" maxlength="20" autocomplete="off" placeholder="예: 아빠"><p id="sample"></p>
+<div class="row"><button id="snap">얼굴 찍기</button><button id="again" class="plain">인사 다시 듣기</button><button id="leave" class="plain">닫기</button></div>
+<p>사진은 남기지 않아요. 얼굴 특징을 바꾼 숫자만 이 폰에 저장해요.</p></div>
+<div id="shoot" hidden><canvas id="shot" width="300" height="300"></canvas><div style="flex:1"><p id="tell" aria-live="polite"></p><div id="bar"><i></i></div><button id="stopshot" class="plain">그만하기</button></div></div>
+</div>
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
@@ -79,7 +94,11 @@ const ORDER = Object.keys(FACES);                            // 화면을 눌러
 // 사람을 만났을 때만 쓰는 표정
 FACES.found = {name:'발견', eye:'open', w:1.06, h:1.12, pupil:.86};
 FACES.hello = {name:'인사', eye:'open', say:'안녕하세요!', w:1.03, h:1.06, pupil:1.12};
-const VOICED = Object.keys(FACES).filter(k => FACES[k].say);
+// 녹음해 둔 말: voice/이름.mp3. 여기 없는 말은 폰의 목소리로 한다
+const LINES = {master:'마스터 휴님, 안녕하세요!', ggdgg:'갱구당공공님, 안녕하세요!', queen:'퀸님, 안녕하세요!'};
+const plain = t => t.replace(/\s/g, '');                      // 띄어쓰기가 달라도 같은 말로 본다
+for (const k in FACES) if (FACES[k].say) LINES[k] = FACES[k].say;
+const VOICED = Object.keys(LINES);
 
 const now = {...REST}, goal = {...REST};
 let mood = 'calm', eye = 'open', nextEye = 'open', moodAt = 0;
@@ -105,7 +124,7 @@ const clips = {};
 if (RECORDED) for (const id of VOICED) fetch(`voice/${id}.mp3`).then(r => r.ok ? r.blob() : null).then(b => { if (b) clips[id] = URL.createObjectURL(b); }).catch(() => {});
 player.onended = player.onpause = () => { if (speech.ref === player) { speech.on = false; speech.ref = null; } };
 function say(text, auto) {                                   // auto: 스스로 하는 말. 소리가 막혀 있으면 조용히 넘어간다
-  const id = RECORDED && VOICED.find(k => FACES[k].say === text);
+  const id = RECORDED && VOICED.find(k => plain(LINES[k]) === plain(text));
   if (window.speechSynthesis) speechSynthesis.cancel();
   player.pause(); player.muted = false;
   if (!id) return sayPhone(text);
@@ -121,6 +140,7 @@ let unlocked = false;
 function unlock() {
   if (unlocked || speech.ref || !clips.hello) return;
   unlocked = true; player.muted = true; player.src = clips.hello;
+  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('')); // 폰 목소리도 함께 허락받는다
   player.play().then(() => { if (!speech.ref) player.pause(); }).catch(() => { unlocked = false; }).finally(() => { player.muted = false; });
 }
 function sayPhone(text) {
@@ -239,23 +259,46 @@ function draw(p, open) {
    none(아무도 없음) → found(발견) → smile(알아봄) → hello(인사) → facing(마주 보기) ⇄ listen(듣기) → left(떠남) → none
    순간이 바뀔 때마다 window 에 'stage' 신호를 보낸다. 나중에 고개 모터는 이 신호에 맞춰 움직이면 된다 */
 const STAGE_FACE = {none:'calm', found:'found', smile:'happy', hello:'hello', facing:'calm', listen:'curious', left:'sad'};
-const HELLO_AGAIN = 60;                                      // 이 시간(초) 안에 다시 오면 또 인사하지 않는다
-const person = {here:false, x:0, y:0, side:0, up:0, dist:0};  // x·y 는 눈동자 방향(-1~1), side·up 은 카메라에서 본 각도, dist 는 mm
-let stage = 'none', stageAt = 0, leftAt = -1e9, glanceAt = 0, glance = 0;
+const person = {here:false, who:'', x:0, y:0, side:0, up:0, dist:0};  // x·y 는 눈동자 방향(-1~1), side·up 은 카메라에서 본 각도, dist 는 mm
+// 볼 때마다 부르면 성가시다. 그날 처음이거나 2시간 만이면 호칭으로, 10분 만이면 짧게, 그 안이면 말없이 바라본다
+const SHORT_AFTER = 10 * 60e3, NAME_AFTER = 120 * 60e3, MET = 'robotFace.met';
+let metAt = {}, metSaved = 0;                                // 이름별로 마지막에 본 시각. '' 는 누구든
+try { metAt = JSON.parse(localStorage.getItem(MET)) || {}; } catch (e) {}
+function saveMet() { metSaved = Date.now(); try { localStorage.setItem(MET, JSON.stringify(metAt)); } catch (e) {} }
+function greetingFor(name) {
+  const last = metAt[name] || 0, gap = Date.now() - last;
+  if (gap < SHORT_AFTER) return '';
+  return name && (gap > NAME_AFTER || new Date(last).toDateString() !== new Date().toDateString()) ? 'name' : 'short';
+}
+let greet = '', arrived = false, planned = '', whoBusy = false; // greet: 이번에 할 인사 name·short·없음
+let stage = 'none', stageAt = 0, glanceAt = 0, glance = 0;
 function setStage(s) {
   if (s === stage) return;
   if (s === 'left') {
-    leftAt = time;
     if (Math.abs(person.x) > .2) person.x = Math.sign(person.x) * Math.max(Math.abs(person.x), .8); // 떠난 쪽을 본다
   }
   stage = s; stageAt = time; glance = 0; glanceAt = time + 6 + Math.random() * 6;
   setMood(STAGE_FACE[s], s !== 'found');
-  if (s === 'hello') say(FACES.hello.say, true);
+  if (s === 'hello') {
+    say(greet === 'name' && person.who ? person.who + ', ' + FACES.hello.say : FACES.hello.say, true); greet = '';
+  }
   dispatchEvent(new CustomEvent('stage', {detail:{stage:s, ...person}}));
 }
 function meet() {
+  if (enroll) return;                                        // 얼굴을 찍는 동안은 쉬어 간다
   const t = time - stageAt, here = person.here;
-  if (stage === 'none') { if (here) setStage(time - leftAt > HELLO_AGAIN ? 'found' : 'facing'); }
+  if (here) {
+    if (!arrived) { arrived = true; greet = greetingFor(''); }
+    if (person.who && person.who !== planned) {
+      const g = greetingFor(planned = person.who);
+      if (g === 'name' || greet) greet = g;                  // 이미 조용히 마주 보는 중이면 호칭 인사만 새로 한다
+    }
+    if (stage !== 'none' && stage !== 'found' && stage !== 'smile' && !greet) {
+      metAt[''] = Date.now(); if (person.who) metAt[person.who] = Date.now();
+      if (Date.now() - metSaved > 10000) saveMet();
+    }
+  } else if (arrived) { arrived = false; planned = greet = ''; saveMet(); }
+  if (stage === 'none') { if (here) setStage(greet ? 'found' : Math.random() < .3 ? 'smile' : 'facing'); }
   else if (stage === 'found') { if (!here) setStage('none'); else if (t > .7) setStage('smile'); }
   else if (stage === 'left') {
     if (here) setStage('facing');
@@ -263,8 +306,9 @@ function meet() {
     else if (t > 1.3 && mood === 'sad') setMood('calm');
   }
   else if (!here) setStage('left');
-  else if (stage === 'smile') { if (t > 1.1) setStage('hello'); }
+  else if (stage === 'smile') { if (t > 1.1 && !greet) setStage('facing'); else if (t > 1.1 && (!whoBusy || t > 2.8)) setStage('hello'); } // 누구인지 알아보는 중이면 조금 더 웃으며 기다린다
   else if (stage === 'hello') { if (t > 1.4 && (!speech.on || t > 4)) setStage('facing'); }
+  else if (stage === 'facing' && greet === 'name') setStage('hello');  // 다른 가족으로 바뀌었거나 늦게 알아본 것
   else if (stage === 'facing' && time > glanceAt) {          // 계속 뚫어지게 보지 않게 0.5초쯤 눈을 돌렸다 온다
     glance = glance ? 0 : Math.random() < .5 ? -.6 : .6;
     glanceAt = time + (glance ? .5 : 6 + Math.random() * 6);
@@ -375,9 +419,10 @@ async function startEyes() {
   try { await openCam(); } catch (e) { stopEyes(); return camError(e); }
   try { await loadFinder(); } catch (e) { stopEyes(); return flash('얼굴 찾기를 켜지 못했어요.'); }
   clearTimeout(seeTimer); if (seeing) see(); else closeCam();
+  if (people.length) loadReader().catch(() => {});           // 등록한 사람이 있을 때만 비교 도구를 받는다
 }
 function stopEyes() {
-  seeing = false; hits = 0; person.here = false; clearTimeout(seeTimer);
+  seeing = false; hits = 0; person.here = false; box0 = null; forget(); clearTimeout(seeTimer);
   $('eyes').textContent = '눈 맞춤 켜기'; closeCam();
 }
 // 사진의 한 네모(점)를 떼어 얼굴을 찾고, 위치를 사진 전체 기준으로 돌려준다
@@ -388,7 +433,7 @@ function findIn(v, x, y, w, h) {
   const sure = person.here ? .45 : .6;                       // 처음 찾을 때는 더 확실해야 한다
   return finder.detect(eyeShot).detections.filter(d => d.categories[0].score >= sure).map(d => {
     const b = d.boundingBox, e = i => ({x:x + d.keypoints[i].x * w, y:y + d.keypoints[i].y * h});
-    return {x:x + b.originX / k, y:y + b.originY / k, w:b.width / k, h:b.height / k, eyes:[e(0), e(1)]};
+    return {x:x + b.originX / k, y:y + b.originY / k, w:b.width / k, h:b.height / k, eyes:[e(0), e(1)], nose:e(2), mouth:e(3)};
   });
 }
 let tile = 0;
@@ -425,20 +470,134 @@ function see() {
     const to = aim(...found.eyes, found.w, v.videoWidth, v.videoHeight, camSpot(angle, innerWidth, innerHeight));
     const mix = person.here ? .5 : 1;                        // 떨림을 줄인다
     for (const n in to) person[n] += (to[n] - person[n]) * mix;
+    if (box0 && !near(found, box0)) forget();                // 다른 사람으로 바뀌었을 수 있다
     box0 = found; seenAt = ms;
-    if (++hits >= 3) person.here = true;                     // 세 번 이어서 보여야 사람으로 친다
-  } else if (ms - seenAt > 1200) { person.here = false; hits = 0; box0 = null; }
+    if (++hits >= 3) person.here = true, know(v, found);      // 세 번 이어서 보여야 사람으로 친다
+  } else if (ms - seenAt > 2000) { person.here = false; hits = 0; box0 = null; forget(); }
   else if (!person.here) hits = 0;
+  if (enroll) takeShot(v, found);
   // 사람이 있으면 1초에 10번쯤, 없으면 4번쯤 본다
   seeTimer = setTimeout(see, Math.max(hits ? 100 : 250, (performance.now() - from) * 3));
 }
+const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < b.w;
 function pick(list) {                                        // 가장 가까운(큰) 사람. 보던 사람은 조금 더 쳐 준다
   let best = null, top = 0;
   for (const d of list) {
-    const same = box0 && Math.hypot(d.x - box0.x, d.y - box0.y) < box0.w, size = d.w * (same ? 1.3 : 1);
+    const same = box0 && near(d, box0), size = d.w * (same ? 1.3 : 1);
     if (size > top) { top = size; best = d; }
   }
   return best;
+}
+
+/* ── 누구인지 알아보기 ─────────────────────────────
+   얼굴을 숫자 128개(특징)로 바꿔 등록해 둔 것과 견준다. 특징은 이 폰의 저장 공간에만 있고 사진은 남기지 않는다 */
+const STORE = 'robotFace.people', SAME = .5;                 // 비슷한 정도(최대 1). 시험에서 같은 사람 .54 이상, 다른 사람 .22 이하
+let people = [];
+try { people = JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { people = []; }
+function savePeople() {
+  try { localStorage.setItem(STORE, JSON.stringify(people)); navigator.storage?.persist?.().catch(() => {}); return true; } catch (e) { return false; }
+}
+let reader = null, readerWait = null, tries = 0, votes = {};
+function loadReader() {
+  return readerWait ||= (async () => {
+    if (!window.ort) await new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), {src:'who/ort.wasm.min.js', onload:ok, onerror:no})));
+    ort.env.wasm.numThreads = 1; ort.env.wasm.wasmPaths = new URL('who/', location.href).href;
+    reader = await ort.InferenceSession.create('who/sface.onnx', {executionProviders:['wasm']});
+  })().catch(e => { readerWait = null; throw e; });
+}
+const flat = document.createElement('canvas'); flat.width = flat.height = 112;
+const fg = flat.getContext('2d', {willReadFrequently:true});
+const SPOTS = [[38.29, 51.7], [73.53, 51.5], [56.03, 71.74], [56.14, 92.28]]; // 두 눈, 코, 입이 놓일 자리
+async function readFace(v, d) {
+  const from = [...d.eyes, d.nose, d.mouth], mean = (a, f) => a.reduce((s, q) => s + f(q), 0) / 4;
+  const mx = mean(from, q => q.x), my = mean(from, q => q.y), tx = mean(SPOTS, q => q[0]), ty = mean(SPOTS, q => q[1]);
+  let a = 0, b = 0, n = 0;                                   // 네 점이 가장 잘 맞게 돌리고 줄인다
+  from.forEach((q, i) => { const x = q.x - mx, y = q.y - my, X = SPOTS[i][0] - tx, Y = SPOTS[i][1] - ty; a += x * X + y * Y; b += x * Y - y * X; n += x * x + y * y; });
+  a /= n; b /= n;
+  fg.setTransform(1, 0, 0, 1, 0, 0); fg.clearRect(0, 0, 112, 112); fg.imageSmoothingQuality = 'high';
+  fg.setTransform(a, b, -b, a, tx - a * mx + b * my, ty - b * mx - a * my); fg.drawImage(v, 0, 0, v.videoWidth, v.videoHeight);
+  const px = new Uint8Array(fg.getImageData(0, 0, 112, 112).data.buffer);
+  const out = (await reader.run({image:new ort.Tensor('uint8', px, [1, 112, 112, 4])})).feature.data;
+  const len = Math.hypot(...out); return Array.from(out, x => x / len);
+}
+const like = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+function match(f) {                                          // 등록한 특징 가운데 가장 비슷한 셋의 평균
+  let best = {name:'', score:-1};
+  for (const q of people) {
+    const top = q.faces.map(g => like(f, g)).sort((x, y) => y - x).slice(0, 3), score = top.reduce((x, y) => x + y, 0) / top.length;
+    if (score > best.score) best = {name:q.name, score};
+  }
+  return best;
+}
+const gapOf = d => Math.hypot(d.eyes[0].x - d.eyes[1].x, d.eyes[0].y - d.eyes[1].y);
+function forget() { person.who = ''; tries = 0; votes = {}; whoBusy = false; }
+let reading = false;
+async function know(v, d) {                                  // 두 번 같은 답이 나와야 믿는다. 아니면 모르는 사람으로 둔다
+  if (!reader || !people.length || enroll || person.who || tries >= 8 || reading) return;
+  if (gapOf(d) < 20) return;                                 // 너무 멀어 흐릿하다
+  reading = whoBusy = true; const mine = votes; tries++;
+  try {
+    const m = match(await readFace(v, d));
+    if (mine === votes && m.score >= SAME && (votes[m.name] = (votes[m.name] || 0) + 1) >= 2) person.who = m.name;
+  } catch (e) { tries = 99; }
+  reading = false; if (mine === votes) whoBusy = !person.who && tries < 5;
+}
+
+/* ── 얼굴 등록 화면 ── */
+let enroll = null;
+const PARTS = [['정면을 봐 주세요.', 3], ['고개를 한쪽으로 살짝 돌려 주세요.', 2], ['이번에는 반대쪽으로 살짝 돌려 주세요.', 2]];
+function listPeople() {
+  $('known').replaceChildren(...people.map(q => {
+    const row = document.createElement('div'), del = document.createElement('button'); row.className = 'row';
+    del.textContent = '지우기'; del.className = 'plain';
+    del.onclick = () => {                                    // 한 번 더 눌러야 지운다
+      if (!del.dataset.sure) { del.dataset.sure = 1; del.textContent = '정말 지우기'; return; }
+      people = people.filter(x => x !== q); savePeople(); delete metAt[q.name]; saveMet(); forget(); listPeople();
+    };
+    row.append(Object.assign(document.createElement('span'), {textContent:q.name}), del); return row;
+  }));
+}
+function sample() { const n = $('nick').value.trim(); $('sample').textContent = n ? `이렇게 불러요: "${n}, 안녕하세요!"` : ''; }
+function openWho() { rest(); listPeople(); sample(); $('ask').hidden = false; $('shoot').hidden = true; $('who').hidden = false; }
+function closeWho() { enroll = null; $('who').hidden = true; $('nick').blur(); }
+async function startShots() {
+  const name = $('nick').value.trim();
+  if (!name) { $('sample').textContent = '이름을 먼저 적어 주세요.'; return $('nick').focus(); }
+  $('nick').blur(); unlock(); $('ask').hidden = true; $('shoot').hidden = false; $('bar').firstChild.style.width = '0';
+  $('tell').textContent = '준비하고 있어요. 처음에는 조금 걸려요.';
+  const mine = enroll = {name, faces:[], part:0, count:0, turn:0, busy:true, at:0};
+  try { await Promise.all([startEyes(), loadReader()]); } catch (e) { if (enroll === mine) { openWho(); enroll = null; $('sample').textContent = '얼굴 비교 도구를 받지 못했어요. 인터넷을 확인해 주세요.'; } return; }
+  if (enroll !== mine) return;
+  if (!seeing) { openWho(); enroll = null; $('sample').textContent = '카메라를 허락해야 등록할 수 있어요.'; return; }
+  mine.busy = false;
+}
+async function takeShot(v, d) {
+  const e = enroll, w = v.videoWidth, h = v.videoHeight, s = Math.min(w, h);
+  if (w) $('shot').getContext('2d').drawImage(v, (w - s) / 2, (h - s) / 2, s, s, 0, 0, 300, 300);
+  if (e.busy) return;
+  const say = t => { $('tell').textContent = t; };
+  if (!d) return say('얼굴이 보이지 않아요.');
+  const gap = gapOf(d), turn = (d.nose.x - (d.eyes[0].x + d.eyes[1].x) / 2) / gap; // 고개를 돌린 정도
+  if (gap < 36) return say('조금 더 가까이 와 주세요.');
+  say(PARTS[e.part][0]);
+  const ok = e.part === 0 ? Math.abs(turn) < .16 : Math.abs(turn) > .2 && Math.abs(turn) < .75 && (e.part === 1 || Math.sign(turn) !== e.turn);
+  if (!ok || Date.now() - e.at < 350) return;
+  e.busy = true;
+  try {
+    const f = await readFace(v, d);
+    if (enroll !== e) return;
+    // 정면 얼굴과 너무 다르면 다른 사람이 끼어든 것
+    if (e.faces.length && Math.max(...e.faces.map(g => like(f, g))) < .4) return say('한 사람만 보이게 해 주세요.');
+    e.faces.push(f.map(x => +x.toFixed(4))); e.at = Date.now(); if (e.part === 1) e.turn = Math.sign(turn);
+    if (++e.count >= PARTS[e.part][1]) { e.part++; e.count = 0; }
+    $('bar').firstChild.style.width = e.faces.length / 7 * 100 + '%';
+    if (e.part < PARTS.length) return;
+  } catch (x) { return say('다시 한번 볼게요.'); } finally { e.busy = false; }
+  people = people.filter(q => q.name !== e.name).concat({name:e.name, faces:e.faces}); // 같은 이름은 새로 바꾼다
+  const kept = savePeople();
+  closeWho(); $('nick').value = '';
+  flash(kept ? `${e.name} 얼굴을 등록했어요.` : '저장하지 못했어요. 이 창을 닫으면 사라져요.');
+  forget(); person.who = planned = e.name; arrived = true; greet = 'name'; stage = 'found'; setStage('smile');
 }
 
 /* ── 카메라와 함께 켜 두는 시험 ── */
@@ -519,13 +678,22 @@ canvas.addEventListener('pointerleave', endPress);
 addEventListener('contextmenu', e => e.preventDefault());
 $('talk').onclick = () => { wake(); keepOn(); say(FACES[mood].say || FACES.hello.say); };
 $('eyes').onclick = () => { wake(); keepOn(); seeing ? stopEyes() : startEyes(); };
+$('reg').onclick = () => { keepOn(); openWho(); };
+$('snap').onclick = startShots;
+$('leave').onclick = closeWho;
+$('stopshot').onclick = () => { enroll = null; openWho(); };
+$('again').onclick = () => {                                  // 처음 만난 것처럼 되돌려 인사를 다시 들어 본다
+  metAt = {}; saveMet(); arrived = false; planned = greet = ''; hits = 0; person.here = false; forget(); stage = 'none'; closeWho(); unlock();
+};
+$('nick').oninput = sample;
+$('nick').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) startShots(); };
 $('test').onclick = () => { wake(); keepOn(); test ? endTest() : startTest(); };
 $('close').onclick = () => { $('result').hidden = true; wake(); };
 addEventListener('keydown', e => {
-  if (e.target.tagName === 'BUTTON') return;
+  if (/BUTTON|INPUT/.test(e.target.tagName)) return;
   if (e.key === ' ' || e.key === 'ArrowRight') { e.preventDefault(); rest(); next(); }
 });
-addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) wake(); });
+addEventListener('focusin', e => { if (e.target.matches(':focus-visible') && !e.target.closest('#who')) wake(); });
 addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (test) test.away++; return; }
