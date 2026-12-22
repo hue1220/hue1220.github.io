@@ -68,20 +68,33 @@ $('sample').onclick=()=>speak('우와, 정말요? 그건 저도 처음 들었어
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null, last='';
 const ERR={'not-allowed':'마이크나 음성 인식을 허락하지 않았어요.','service-not-allowed':'이 앱에서는 받아쓰기를 쓸 수 없어요.','no-speech':'말소리를 듣지 못했어요.','network':'인터넷 연결이 필요해요.','audio-capture':'마이크를 켜지 못했어요.','language-not-supported':'한국어 받아쓰기를 쓸 수 없어요.'};
-function stopListen(){if(rec)try{rec.stop();}catch(e){}}
+const STEP={start:'인식 시작',audiostart:'마이크 켜짐',soundstart:'소리 들림',speechstart:'말소리 들림',result:'글자 받음',error:'오류',end:'끝남'};
+function stopListen(){if(rec)rec.finishSoon();}
 function listen(){
   if(rec){stopListen();return;}
   if(synth)synth.cancel();
-  const r=rec=new SR();r.lang='ko-KR';r.interimResults=true;r.continuous=false;
-  let t0=performance.now(),err='',timer=setTimeout(stopListen,15000);last='';
-  $('heard').textContent='듣고 있어요. 말해 주세요.';$('info').textContent='';$('listen').textContent='그만 듣기';$('echo').disabled=true;
-  const seen=[];
-  r.onresult=e=>{last=[...e.results].map(x=>x[0].transcript).join(' ').trim();if(last){$('heard').textContent=last;if(!seen.length)seen.push(performance.now());}};
-  r.onerror=e=>{err=e.error;};
-  r.onend=()=>{clearTimeout(timer);rec=null;$('listen').textContent='다시 받아쓰기';$('echo').disabled=!last;
-    if(last){$('info').textContent='첫 글자까지 '+((seen[0]-t0)/1000).toFixed(1)+'초, 끝까지 '+((performance.now()-t0)/1000).toFixed(1)+'초';speak(last);}
-    else{$('heard').textContent=ERR[err]||'글자로 바꾸지 못했어요.';$('info').textContent=err?'오류 이름: '+err:'';}};
-  try{r.start();}catch(e){clearTimeout(timer);rec=null;$('listen').textContent='다시 받아쓰기';$('heard').textContent='받아쓰기를 시작하지 못했어요 ('+e.name+').';}
+  const r=new SR(), t0=performance.now(), sec=()=>((performance.now()-t0)/1000).toFixed(1), trail=[], timers=[];
+  let err='',done=false,stopping=false,started=false;
+  rec=r;last='';r.lang='ko-KR';r.interimResults=true;r.continuous=false;
+  const mark=k=>{if(!trail.some(x=>x[0]===k))trail.push([k,STEP[k]+' '+sec()+'초']);$('info').textContent=trail.map(x=>x[1]).join(' · ');};
+  // 브라우저가 끝났다고 알려 주지 않아도 반드시 풀려나게 한다
+  const finish=stuck=>{
+    if(done)return;done=true;timers.forEach(clearTimeout);rec=null;$('listen').textContent='다시 받아쓰기';$('echo').disabled=!last;
+    if(stuck)try{r.abort();}catch(e){}
+    if(last){speak(last);return;}
+    $('heard').textContent=ERR[err]||(err?'글자로 바꾸지 못했어요 ('+err+').':!started?'폰의 받아쓰기가 시작되지 않았어요. 이 앱에서는 안 되는 것 같아요.':stuck?'받아쓰기가 중간에 멈췄어요.':'말소리를 글자로 바꾸지 못했어요.');
+    $('info').textContent='확인용: '+(trail.length?trail.map(x=>x[1]).join(' · '):'폰에서 아무 응답이 없음')+(err?' · '+err:'')+(stuck?' · 응답 없어 멈춤 '+sec()+'초':'');
+  };
+  r.finishSoon=()=>{if(stopping)return finish(true);stopping=true;$('listen').textContent='멈추는 중';try{r.stop();}catch(e){}timers.push(setTimeout(()=>finish(true),1500));};
+  $('heard').textContent='준비하고 있어요.';$('info').textContent='';$('listen').textContent='그만 듣기';$('echo').disabled=true;
+  const hearing=()=>{started=true;if(!last&&!stopping)$('heard').textContent='듣고 있어요. 말해 주세요.';};
+  r.onstart=()=>{hearing();mark('start');};r.onaudiostart=()=>{hearing();mark('audiostart');};
+  r.onsoundstart=()=>mark('soundstart');r.onspeechstart=()=>mark('speechstart');
+  r.onresult=e=>{if(done)return;started=true;mark('result');last=[...e.results].map(x=>x[0].transcript).join(' ').trim();if(last)$('heard').textContent=last;};
+  r.onerror=e=>{err=e.error;mark('error');timers.push(setTimeout(()=>finish(true),1000));};
+  r.onend=()=>{if(!done){mark('end');finish(false);}};
+  timers.push(setTimeout(()=>{if(!started)$('heard').textContent='폰의 허락 창이 떠 있으면 허락해 주세요.';},4000),setTimeout(()=>{if(!started)r.finishSoon();},10000),setTimeout(()=>r.finishSoon(),20000));
+  try{r.start();}catch(e){err=e.name;finish(false);}
 }
 if(SR)$('listen').onclick=listen;else{$('listen').disabled=true;$('heard').textContent='이 브라우저에는 받아쓰기 기능이 없어요.';}
 $('echo').onclick=()=>speak(last);
