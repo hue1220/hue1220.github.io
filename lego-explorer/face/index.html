@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<!-- 같은 주소와 우리 대화 서버(Google Apps Script) 말고는 어디에도 자료를 보낼 수 없다. 서버로는 가족의 말소리만 가고 얼굴 정보는 가지 않는다 -->
-<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://script.google.com https://script.googleusercontent.com">
+<!-- 같은 주소와 우리 대화 서버(Cloudflare, 막히면 Google Apps Script) 말고는 어디에도 자료를 보낼 수 없다. 서버로는 가족의 말소리만 가고 얼굴 정보는 가지 않는다 -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://yuna.hue1220.workers.dev https://script.google.com https://script.googleusercontent.com">
 <meta name="theme-color" content="#000000">
 <!-- 홈 화면에 추가하면 주소창 없이 열린다 -->
 <meta name="mobile-web-app-capable" content="yes">
@@ -785,6 +785,8 @@ function saidYes() { const name = calledAs($('guestname').value.trim()); chat = 
 /* ── 대화 ──────────────────────────────────────────
    등록된 가족과 마주 보는 동안만 마이크를 켠다. 기다리는 동안의 소리는 폰 안에서 크기만 보고 버리고, 말소리가 들렸을 때만 서버로 보낸다.
    손님(가족 호칭이 아닌 사람)과는 정해진 말만 하고 마이크를 켜지 않는다 */
+const FAST = 'https://yuna.hue1220.workers.dev/';           // 빠른 서버. 연결이 안 되면 아래 옛 서버를 쓴다
+let fast = true;
 const SERVER = 'https://script.google.com/macros/s/AKfycbzfmV4nF3wFzbG9ei1OpDbp6HvkwhIXIigIvtESWsriljhKBnNGOBVu61Yf1JPws-Zbog/exec'; // 비밀은 아니다. 가족 암호가 있어야 쓸 수 있다
 const FAMILY = {마스터휴:'master', 갱구당공공:'ggdgg', 퀸:'queen'};
 const familyId = name => { const k = plain(name).replace(/님$/, ''); return Object.keys(FAMILY).includes(k) ? FAMILY[k] : ''; };
@@ -924,7 +926,8 @@ function listen(t) {
       if (!isLoud) t.floor = Math.min(.012, t.floor + (rms - t.floor) * (rms < t.floor ? .1 : .01)); // 말소리에 끌려 기준이 올라가지 않게 천천히 올린다
       loud = isLoud ? loud + 1 : 0;
       if (isLoud) { quietAt = ms; if (spokeAt) voiced++; }
-      if (loud === 3 && !spokeAt) { spokeAt = ms; voiced = 3; setStage('listen'); recheck(t.name); }
+      if (loud === 3 && !spokeAt) { spokeAt = ms; voiced = 3; setStage('listen'); recheck(t.name); if (fast) send(FAST, {action:'warm'}, new AbortController()); // 말하는 동안 서버와 미리 연결해 둔다
+        }
       if (spokeAt) {
         low = Math.min(low, rms);
         if (ms - quietAt > 1100) { if (voiced < 5) note('짧은 소리라 버림'); finish(voiced >= 5 ? 'said' : 'drop'); } // 달그락하는 짧은 소리는 버린다
@@ -938,13 +941,20 @@ function listen(t) {
 }
 const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = no; f.readAsDataURL(blob); });
 async function askServer(body, net = new AbortController()) {
+  if (!fast) return send(SERVER, body, net);
+  const r = await send(FAST, body, net);
+  if (r.ok || net.signal.aborted || !['net', 'setup', 'blocked', 'key', 'server'].includes(r.error) || body.action === 'look') return r;
+  const old = await send(SERVER, body, net);                 // 새 서버만 안 되는 것이면 이번에는 옛 서버로 이어 간다
+  if (old.ok) { fast = false; note('새 서버 안 됨(' + r.error + '), 옛 서버로'); }
+  return old.ok ? old : r;
+}
+async function send(url, body, net) {
   const timer = setTimeout(() => net.abort(), 40000);
   try {
-    const r = await fetch(SERVER, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({...body, password}), signal:net.signal});
+    const r = await fetch(url, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({...body, password}), signal:net.signal});
     return await r.json();
   } catch (e) { return {ok:false, error:e.name === 'AbortError' ? 'slow' : 'net'}; } finally { clearTimeout(timer); }
 }
-// 시작한 말은 끝까지 한다. 멈추는 것은 화면을 톡 눌렀을 때와 다른 앱으로 나갔을 때뿐이다. 아이폰이 말을 끊으면 끊긴 곳부터 이어서 말한다
 // 말이 끝나자마자 들을 수 있게 마지막 문장이 끝날 무렵 마이크를 미리 켠다. 너무 일찍 켜면 목소리가 작아지므로 끝나는 때를 어림한다
 let pace = 150, early = true;                                // pace: 한 글자를 말하는 시간(1배 빠르기, ms). 말할 때마다 배운다
 try { pace = +localStorage.getItem('yunaPace') || pace; early = localStorage.getItem('yunaEarly') !== 'no'; } catch (e) {}
@@ -1042,7 +1052,7 @@ async function converse(name) {
         if (r.look) r.reply = await seeThing(t, r.heard);
         if (t.off) break;
         past.lines = [...past.lines, {role:'user', content:r.heard}, {role:'assistant', content:r.reply}].slice(-8);
-        const all = asked - from; t.took = `대답 ${(all / 1000).toFixed(1)}초(서버 오가기 ${((all - r.hearMs - r.thinkMs) / 1000).toFixed(1)})`;
+        const all = asked - from; t.took = `${fast ? '새' : '옛'} 서버 대답 ${(all / 1000).toFixed(1)}초(서버 오가기 ${((all - r.hearMs - r.thinkMs) / 1000).toFixed(1)})`;
         lastTalk = `대답까지 ${(all / 1000).toFixed(1)}초, 오늘 ${r.left}번 남았어요.`;
         if (person.here && (person.who && person.who !== name || guest)) { note('다른 사람이 와서 답 안 함'); continue; }
         await speakTo(t, r.reply);
@@ -1204,7 +1214,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, listen:on => { if (st
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes();
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 8;
+const VERSION = 9;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
