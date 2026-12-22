@@ -5,6 +5,8 @@
 <title>탐사차 얼굴</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
+<!-- 이 페이지는 같은 주소 말고는 어디에도 자료를 보내거나 받을 수 없다 -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
 <meta name="theme-color" content="#000000">
 <!-- 홈 화면에 추가하면 주소창 없이 열린다 -->
 <meta name="mobile-web-app-capable" content="yes">
@@ -29,7 +31,8 @@ button{position:absolute;bottom:var(--b);font:inherit;color:#fff;background:var(
 button:active{transform:scale(.97)}
 button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 #talk{left:var(--l)}#full{left:calc(var(--l) + 88px)}#test{right:var(--r)}
-#talk,#full,#test{padding:0 13px}
+#talk,#full,#test,#eyes{padding:0 13px}#eyes{right:calc(var(--r) + 122px)}
+@media(orientation:portrait){#eyes{right:var(--r);bottom:calc(var(--b) + 54px)}#turn{bottom:calc(var(--b) + 112px)!important}}
 #result,#how{position:absolute;inset:0;margin:auto;width:min(420px,calc(100% - 32px));height:max-content;background:#fff;color:#0b3337;box-shadow:0 0 0 2px #0d4a50;border-radius:18px;padding:18px 20px}
 #result h2,#how h2{margin:0 0 8px;font-size:19px}
 #result p,#how p{margin:0 0 4px;font-weight:500}
@@ -49,6 +52,7 @@ button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 <div id="turn" class="ui">폰을 가로로 눕히면 얼굴이 커져요.</div>
 <button id="talk" class="ui">말하기</button>
 <button id="full" class="ui">전체 화면</button>
+<button id="eyes" class="ui">눈 맞춤 끄기</button>
 <button id="test" class="ui">카메라 시험</button>
 <div id="result" hidden><h2>시험 결과</h2><div id="lines"></div><button id="close">얼굴로 돌아가기</button></div>
 <div id="how" hidden><h2>아이폰에서 얼굴만 꽉 차게 보기</h2><p>1. 사파리에서 이 주소를 열어요.</p><p>2. 공유 단추를 누르고 "홈 화면에 추가"를 골라요.</p><p>3. 홈 화면에 생긴 "탐사차 얼굴"을 열어요.</p><button id="gotit">알겠어요</button></div>
@@ -71,18 +75,22 @@ const FACES = {
   sleepy:    {name:'졸림',   eye:'open', say:'하암, 조금 졸려요.', h:.9, lid:.5, slant:.08, pupil:.62, gy:1.2},
   sad:       {name:'슬픔',   eye:'open', say:'힝, 조금 속상해요.', h:.9, lid:.2, slant:.3, pupil:1.08, gy:.4}
 };
-const ORDER = Object.keys(FACES);
+const ORDER = Object.keys(FACES);                            // 화면을 눌러 넘기는 여섯 가지
+// 사람을 만났을 때만 쓰는 표정
+FACES.found = {name:'발견', eye:'open', w:1.06, h:1.12, pupil:.86};
+FACES.hello = {name:'인사', eye:'open', say:'안녕하세요!', w:1.03, h:1.06, pupil:1.12};
+const VOICED = Object.keys(FACES).filter(k => FACES[k].say);
 
 const now = {...REST}, goal = {...REST};
 let mood = 'calm', eye = 'open', nextEye = 'open', moodAt = 0;
 let blinkAt = 2, blinkFrom = -9, lookAt = 1.5, look = {x:0, y:0}, time = 0;
 
-function setMood(id) {
+function setMood(id, blink = true) {
   if (!FACES[id]) return;
   mood = id; moodAt = time;
   for (const k in REST) goal[k] = FACES[id][k] ?? REST[k];
   nextEye = FACES[id].eye;
-  blinkFrom = time;               // 눈을 감는 사이에 눈 모양을 바꾼다
+  if (blink || nextEye !== eye) blinkFrom = time;            // 눈을 감는 사이에 눈 모양을 바꾼다
   look = {x:0, y:0}; lookAt = time + 1.5;
   $('name').textContent = FACES[id].name;
   canvas.setAttribute('aria-label', '로봇 얼굴: ' + FACES[id].name);
@@ -94,19 +102,26 @@ const RECORDED = true;                                       // false 로 바꾸
 // 정해진 한마디는 녹음한 목소리(voice/표정.mp3)로, 그 밖의 말은 폰의 목소리로 낸다
 const player = new Audio(); player.preload = 'auto';
 const clips = {};
-if (RECORDED) for (const id of ORDER) fetch(`voice/${id}.mp3`).then(r => r.ok ? r.blob() : null).then(b => { if (b) clips[id] = URL.createObjectURL(b); }).catch(() => {});
+if (RECORDED) for (const id of VOICED) fetch(`voice/${id}.mp3`).then(r => r.ok ? r.blob() : null).then(b => { if (b) clips[id] = URL.createObjectURL(b); }).catch(() => {});
 player.onended = player.onpause = () => { if (speech.ref === player) { speech.on = false; speech.ref = null; } };
-function say(text) {
-  const id = RECORDED && ORDER.find(k => FACES[k].say === text);
+function say(text, auto) {                                   // auto: 스스로 하는 말. 소리가 막혀 있으면 조용히 넘어간다
+  const id = RECORDED && VOICED.find(k => FACES[k].say === text);
   if (window.speechSynthesis) speechSynthesis.cancel();
-  player.pause();
+  player.pause(); player.muted = false;
   if (!id) return sayPhone(text);
   speech.ref = player; speech.on = true;
   player.src = clips[id] || `voice/${id}.mp3`;
   player.play().catch(e => {
     if (speech.ref !== player || e.name === 'AbortError') return; // 다른 말로 넘어간 것
-    speech.on = false; speech.ref = null; sayPhone(text);
+    speech.on = false; speech.ref = null; if (!auto) sayPhone(text);
   });
+}
+// 아이폰은 화면을 한 번 눌러야 소리가 허락된다. 첫 누름에 소리 없이 한 번 틀어 둔다
+let unlocked = false;
+function unlock() {
+  if (unlocked || speech.ref || !clips.hello) return;
+  unlocked = true; player.muted = true; player.src = clips.hello;
+  player.play().then(() => { if (!speech.ref) player.pause(); }).catch(() => { unlocked = false; }).finally(() => { player.muted = false; });
 }
 function sayPhone(text) {
   if (!window.speechSynthesis) { flash('이 브라우저에는 목소리 기능이 없어요.'); return; }
@@ -201,7 +216,7 @@ function drawExtras() {
       g.globalAlpha = Math.sin(k * Math.PI); g.font = `800 ${20 + k * 24}px -apple-system,Arial,sans-serif`;
       g.fillText('Z', 212 + k * 34 + Math.sin(k * 6) * 5, -24 - k * 82);
     }
-  } else if (mood === 'sad' && t > .8) {
+  } else if (mood === 'sad' && stage !== 'left' && t > .8) {
     const k = ((t - .8) / 3.2) % 1, x = -196, y = 40 + k * k * 84, r = 12 * Math.min(1, k * 6);
     g.globalAlpha = k > .8 ? (1 - k) * 5 : 1; g.fillStyle = '#7fd4ff';
     g.beginPath(); g.moveTo(x, y - r * 1.9); g.bezierCurveTo(x + r * 1.5, y, x + r, y + r, x, y + r);
@@ -220,8 +235,44 @@ function draw(p, open) {
   drawEye(-1, p, open); drawEye(1, p, open); drawExtras();
 }
 
+/* ── 사람을 만나는 순서 ─────────────────────────────
+   none(아무도 없음) → found(발견) → smile(알아봄) → hello(인사) → facing(마주 보기) ⇄ listen(듣기) → left(떠남) → none
+   순간이 바뀔 때마다 window 에 'stage' 신호를 보낸다. 나중에 고개 모터는 이 신호에 맞춰 움직이면 된다 */
+const STAGE_FACE = {none:'calm', found:'found', smile:'happy', hello:'hello', facing:'calm', listen:'curious', left:'sad'};
+const HELLO_AGAIN = 60;                                      // 이 시간(초) 안에 다시 오면 또 인사하지 않는다
+const person = {here:false, x:0, y:0, side:0, up:0, dist:0};  // x·y 는 눈동자 방향(-1~1), side·up 은 카메라에서 본 각도, dist 는 mm
+let stage = 'none', stageAt = 0, leftAt = -1e9, glanceAt = 0, glance = 0;
+function setStage(s) {
+  if (s === stage) return;
+  if (s === 'left') {
+    leftAt = time;
+    if (Math.abs(person.x) > .2) person.x = Math.sign(person.x) * Math.max(Math.abs(person.x), .8); // 떠난 쪽을 본다
+  }
+  stage = s; stageAt = time; glance = 0; glanceAt = time + 6 + Math.random() * 6;
+  setMood(STAGE_FACE[s], s !== 'found');
+  if (s === 'hello') say(FACES.hello.say, true);
+  dispatchEvent(new CustomEvent('stage', {detail:{stage:s, ...person}}));
+}
+function meet() {
+  const t = time - stageAt, here = person.here;
+  if (stage === 'none') { if (here) setStage(time - leftAt > HELLO_AGAIN ? 'found' : 'facing'); }
+  else if (stage === 'found') { if (!here) setStage('none'); else if (t > .7) setStage('smile'); }
+  else if (stage === 'left') {
+    if (here) setStage('facing');
+    else if (t > 2.2) setStage('none');
+    else if (t > 1.3 && mood === 'sad') setMood('calm');
+  }
+  else if (!here) setStage('left');
+  else if (stage === 'smile') { if (t > 1.1) setStage('hello'); }
+  else if (stage === 'hello') { if (t > 1.4 && (!speech.on || t > 4)) setStage('facing'); }
+  else if (stage === 'facing' && time > glanceAt) {          // 계속 뚫어지게 보지 않게 0.5초쯤 눈을 돌렸다 온다
+    glance = glance ? 0 : Math.random() < .5 ? -.6 : .6;
+    glanceAt = time + (glance ? .5 : 6 + Math.random() * 6);
+  }
+}
+
 function step(dt) {
-  time += dt;
+  time += dt; meet();
   // 깜빡임: 0.09초 감고 0.13초 뜬다
   const slow = mood === 'sleepy' ? 3.2 : 1, b = (time - blinkFrom) / slow;
   let open = b < .09 ? 1 - b / .09 : b < .22 ? (b - .09) / .13 : 1;
@@ -229,15 +280,20 @@ function step(dt) {
   if (eye === 'arc' && nextEye === 'arc' && b >= .22) open = 1;
   if (time > blinkAt) {
     if (mood !== 'happy' && b > .4) blinkFrom = time;
-    blinkAt = time + (Math.random() < .15 ? .32 : 2.4 + Math.random() * 3.4);
+    blinkAt = time + (person.here ? 3 + Math.random() * 2 : Math.random() < .15 ? .32 : 2.4 + Math.random() * 3.4);
   }
   if (time > lookAt) {                                       // 가끔 다른 곳을 살짝 본다
     look = Math.random() < .5 ? {x:0, y:0} : {x:(Math.random() - .5) * .9, y:(Math.random() - .5) * .5};
     lookAt = time + 1.2 + Math.random() * 2.8;
   }
   const want = {...goal, gx:goal.gx + look.x, gy:goal.gy + look.y};
+  const facing = person.here || stage === 'left';
+  if (facing) {                                              // 눈꺼풀이 내려온 표정은 보이는 자리 안에서만 위아래로 움직인다
+    want.gx = Math.max(-1, Math.min(1, person.x + glance));
+    want.gy = goal.lid ? goal.gy + person.y * .2 : person.y;
+  }
   for (const k in now) {
-    const fast = k === 'gx' || k === 'gy' ? 18 : 11;
+    const fast = k === 'gx' || k === 'gy' ? (facing ? 12 : 18) : 11;
     now[k] += (want[k] - now[k]) * (1 - Math.exp(-dt * fast));
   }
   draw(now, open);
@@ -264,7 +320,128 @@ async function keepOn() {
   try { lock = await navigator.wakeLock.request('screen'); lock.onrelease = () => { lock = null; }; } catch (e) { lock = null; }
 }
 
-/* ── 카메라와 함께 켜 두는 시험. 사진은 저장하거나 보내지 않는다 ── */
+/* ── 카메라. 사진은 저장하거나 보내지 않는다 ── */
+let cam = null, camWait = null;
+const alive = () => cam && cam.getVideoTracks()[0].readyState === 'live';
+function openCam() {
+  if (alive()) return Promise.resolve();
+  return camWait ||= (async () => {
+    let stream = null;
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:15}}, audio:false});
+      $('v').srcObject = stream; await $('v').play(); cam = stream;
+    } catch (e) {
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      $('v').srcObject = null; throw e;
+    } finally { camWait = null; }
+  })();
+}
+function closeCam() {                                        // 쓰는 곳이 없을 때만 끈다
+  if (!cam || test || seeing) return;
+  cam.getTracks().forEach(t => t.stop()); cam = null; $('v').srcObject = null;
+}
+const camError = e => flash(e.name === 'NotAllowedError' ? '카메라를 허락해 주세요.' : '카메라를 켜지 못했어요. (' + (e.name || '기능 없음') + ')');
+
+/* ── 눈 맞추기. 얼굴의 위치만 찾고 누구인지는 모른다. 계산은 모두 폰 안에서 한다 ── */
+const MM = .16;                                              // 화면 한 점의 실제 크기(mm). 아이폰 12 미니 .154, 16 .166
+const EYES = 63;                                             // 어른의 두 눈 사이(mm). 아이는 조금 좁아 실제보다 멀게 잡힌다
+const LENS = .74;                                            // 앞면 카메라가 보는 넓이. 사진 긴 쪽에 곱하면 초점거리(대략값)
+// 카메라는 화면 가운데가 아니라 끝에 있다. 화면 가운데에서 카메라까지의 거리(mm, 오른쪽·아래가 +)
+function camSpot(angle, sw, sh) {
+  const x = sh > sw || angle ? 9 : 0, y = -(angle ? Math.max(sw, sh) : sh) * MM / 2 + 5; // 폰을 세웠을 때의 자리
+  return angle === 90 ? [y, -x] : angle === 270 ? [-y, x] : angle === 180 ? [-x, -y] : [x, y];
+}
+// 사진 속 두 눈의 위치(점)로 눈동자가 볼 방향을 구한다
+function aim(a, b, faceW, w, h, spot) {
+  const f = LENS * Math.max(w, h), gap = Math.max(Math.hypot(a.x - b.x, a.y - b.y), faceW * .42); // 고개를 돌리면 눈 사이가 좁아 보인다
+  const z = Math.max(150, Math.min(3000, f * EYES / gap));
+  const cx = -((a.x + b.x) / 2 - w / 2) / f, cy = ((a.y + b.y) / 2 - h / 2) / f; // 카메라는 거울처럼 뒤집혀 보지 않는다
+  const to = v => Math.max(-1, Math.min(1, Math.atan(v / z) / .7)), deg = v => Math.round(Math.atan(v) * 573) / 10;
+  return {x:to(cx * z + spot[0]), y:to(cy * z + spot[1]), side:deg(cx), up:-deg(cy), dist:Math.round(z)};
+}
+let seeing = false, finder = null, finderWait = null, hits = 0, seenAt = 0, seeTimer = 0, seeTime = -1, box0 = null;
+const eyeShot = document.createElement('canvas'), eg = eyeShot.getContext('2d', {willReadFrequently:true});
+function loadFinder() {
+  return finderWait ||= (async () => {
+    const {FaceDetector} = await import('./see/vision_bundle.mjs');
+    finder = await FaceDetector.createFromOptions(
+      {wasmLoaderPath:'see/vision_wasm_internal.js', wasmBinaryPath:'see/vision_wasm_internal.wasm'},
+      {baseOptions:{modelAssetPath:'see/face.tflite', delegate:'CPU'}, runningMode:'IMAGE', minDetectionConfidence:.45});
+  })().catch(e => { finderWait = null; throw e; });
+}
+async function startEyes() {
+  if (seeing) return;
+  seeing = true; $('eyes').textContent = '눈 맞춤 끄기';
+  try { await openCam(); } catch (e) { stopEyes(); return camError(e); }
+  try { await loadFinder(); } catch (e) { stopEyes(); return flash('얼굴 찾기를 켜지 못했어요.'); }
+  clearTimeout(seeTimer); if (seeing) see(); else closeCam();
+}
+function stopEyes() {
+  seeing = false; hits = 0; person.here = false; clearTimeout(seeTimer);
+  $('eyes').textContent = '눈 맞춤 켜기'; closeCam();
+}
+// 사진의 한 네모(점)를 떼어 얼굴을 찾고, 위치를 사진 전체 기준으로 돌려준다
+function findIn(v, x, y, w, h) {
+  const k = 320 / Math.max(w, h);
+  eyeShot.width = Math.round(w * k); eyeShot.height = Math.round(h * k);
+  eg.drawImage(v, x, y, w, h, 0, 0, eyeShot.width, eyeShot.height);
+  const sure = person.here ? .45 : .6;                       // 처음 찾을 때는 더 확실해야 한다
+  return finder.detect(eyeShot).detections.filter(d => d.categories[0].score >= sure).map(d => {
+    const b = d.boundingBox, e = i => ({x:x + d.keypoints[i].x * w, y:y + d.keypoints[i].y * h});
+    return {x:x + b.originX / k, y:y + b.originY / k, w:b.width / k, h:b.height / k, eyes:[e(0), e(1)]};
+  });
+}
+let tile = 0;
+function findFace(v) {
+  const w = v.videoWidth, h = v.videoHeight, s = Math.min(Math.max(w, h) / 2, w, h);
+  let d = pick(findIn(v, 0, 0, w, h));
+  if (d) return d;
+  // 1m 넘게 떨어진 얼굴은 작아서 놓친다. 반만 한 네모로 확대해 다시 본다
+  if (box0) {
+    const at = (c, max) => Math.max(0, Math.min(max - s, c - s / 2));
+    return pick(findIn(v, at(box0.x + box0.w / 2, w), at(box0.y + box0.h / 2, h), s, s));
+  }
+  const wide = w >= h, nx = wide ? 3 : 2, ny = wide ? 2 : 3;  // 여섯 칸을 한 번에 두 칸씩
+  for (let i = 0; i < 2 && !d; i++) {
+    const t = tile++ % (nx * ny);
+    d = pick(findIn(v, (w - s) * (t % nx) / (nx - 1), (h - s) * Math.floor(t / nx) / (ny - 1), s, s));
+  }
+  return d;
+}
+function see() {
+  if (!seeing) return;
+  const v = $('v'), from = performance.now();
+  let found = null;
+  try {
+    if (!document.hidden && v.readyState >= 2 && v.currentTime !== seeTime) {
+      seeTime = v.currentTime;
+      found = findFace(v);
+      if (test) { test.looks++; test.lookMs += performance.now() - from; if (found) test.faces++; }
+    }
+  } catch (e) { found = null; }
+  const ms = Date.now();
+  if (found) {
+    const angle = ((window.orientation ?? screen.orientation?.angle ?? 0) + 360) % 360;
+    const to = aim(...found.eyes, found.w, v.videoWidth, v.videoHeight, camSpot(angle, innerWidth, innerHeight));
+    const mix = person.here ? .5 : 1;                        // 떨림을 줄인다
+    for (const n in to) person[n] += (to[n] - person[n]) * mix;
+    box0 = found; seenAt = ms;
+    if (++hits >= 3) person.here = true;                     // 세 번 이어서 보여야 사람으로 친다
+  } else if (ms - seenAt > 1200) { person.here = false; hits = 0; box0 = null; }
+  else if (!person.here) hits = 0;
+  // 사람이 있으면 1초에 10번쯤, 없으면 4번쯤 본다
+  seeTimer = setTimeout(see, Math.max(hits ? 100 : 250, (performance.now() - from) * 3));
+}
+function pick(list) {                                        // 가장 가까운(큰) 사람. 보던 사람은 조금 더 쳐 준다
+  let best = null, top = 0;
+  for (const d of list) {
+    const same = box0 && Math.hypot(d.x - box0.x, d.y - box0.y) < box0.w, size = d.w * (same ? 1.3 : 1);
+    if (size > top) { top = size; best = d; }
+  }
+  return best;
+}
+
+/* ── 카메라와 함께 켜 두는 시험 ── */
 let test = null, starting = false;
 const small = document.createElement('canvas'); small.width = 64; small.height = 48;
 const sg = small.getContext('2d', {willReadFrequently:true});
@@ -272,18 +449,9 @@ const clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStar
 async function startTest() {
   if (starting) return;
   starting = true;
-  let stream = null;
-  try {
-    stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'user', width:{ideal:640}, height:{ideal:480}, frameRate:{ideal:15}}, audio:false});
-    $('v').srcObject = stream; await $('v').play();
-  } catch (e) {
-    if (stream) stream.getTracks().forEach(t => t.stop());
-    $('v').srcObject = null;
-    flash(e.name === 'NotAllowedError' ? '카메라를 허락해 주세요.' : '카메라를 켜지 못했어요. (' + (e.name || '기능 없음') + ')');
-    return;
-  } finally { starting = false; }
+  try { await openCam(); } catch (e) { return camError(e); } finally { starting = false; }
   clearTimeout(flashTimer);
-  test = {stream, from:Date.now(), seen:0, stops:0, away:0, bad:0, lastTime:-1, frames0:frames, moodAt:Date.now(), timer:setInterval(look3, 333)};
+  test = {from:Date.now(), seen:0, stops:0, away:0, bad:0, looks:0, lookMs:0, faces:0, lastTime:-1, frames0:frames, moodAt:Date.now(), timer:setInterval(look3, 333)};
   $('test').textContent = '시험 끝내기';
 }
 function look3() {
@@ -299,17 +467,19 @@ function look3() {
   test.bad = ok ? 0 : test.bad + 1;
   if (test.bad === 6) test.stops++;                          // 2초 동안 새 장면이 없으면 멈춘 것
   if (test.bad && test.bad % 6 === 0) v.play().catch(() => {});
-  if (Date.now() - test.moodAt > 10000) { test.moodAt = Date.now(); if (!speech.on) next(); }
+  if (Date.now() - test.moodAt > 10000) { test.moodAt = Date.now(); if (!speech.on && stage === 'none') next(); }
   $('state').textContent = clock((Date.now() - test.from) / 1000) + (test.bad >= 6 ? ' 카메라 멈춤' : ' 카메라 보는 중');
 }
 function endTest() {
   const t = test, sec = (Date.now() - t.from) / 1000; test = null;
-  clearInterval(t.timer); t.stream.getTracks().forEach(x => x.stop()); $('v').srcObject = null;
+  clearInterval(t.timer); closeCam();
   $('state').textContent = ''; $('test').textContent = '카메라 시험';
   $('lines').replaceChildren(...[
     `켜 둔 시간: ${clock(sec)}`,
     `카메라가 본 장면: ${t.seen}장`,
     `카메라가 멈춘 횟수: ${t.stops}번`,
+    `사람 얼굴을 찾은 장면: ${t.faces}장`,
+    `얼굴 찾는 데 걸린 시간: 한 번에 ${Math.round(t.lookMs / Math.max(t.looks, 1))}밀리초`,
     `다른 화면으로 나간 횟수: ${t.away}번`,
     `얼굴 움직임: 1초에 ${Math.round((frames - t.frames0) / Math.max(sec, 1))}번`
   ].map(s => Object.assign(document.createElement('p'), {textContent:s})));
@@ -342,12 +512,13 @@ canvas.addEventListener('pointerdown', e => {
 });
 canvas.addEventListener('pointerup', () => {
   if (!pressTimer) return;                                   // 길게 누른 뒤 손을 뗀 것
-  endPress(); rest(); keepOn(); next(); if (test) test.moodAt = Date.now();
+  endPress(); rest(); keepOn(); unlock(); next(); if (test) test.moodAt = Date.now();
 });
 canvas.addEventListener('pointercancel', endPress);
 canvas.addEventListener('pointerleave', endPress);
 addEventListener('contextmenu', e => e.preventDefault());
-$('talk').onclick = () => { wake(); keepOn(); say(FACES[mood].say); };
+$('talk').onclick = () => { wake(); keepOn(); say(FACES[mood].say || FACES.hello.say); };
+$('eyes').onclick = () => { wake(); keepOn(); seeing ? stopEyes() : startEyes(); };
 $('test').onclick = () => { wake(); keepOn(); test ? endTest() : startTest(); };
 $('close').onclick = () => { $('result').hidden = true; wake(); };
 addEventListener('keydown', e => {
@@ -358,14 +529,18 @@ addEventListener('focusin', e => { if (e.target.matches(':focus-visible')) wake(
 addEventListener('resize', resize);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { if (test) test.away++; return; }
-  keepOn(); if (test) $('v').play().catch(() => {});
+  keepOn();
+  if (cam && !alive()) openCam().catch(camError);            // 다른 앱에 다녀오면 카메라가 꺼져 있을 수 있다
+  else if (cam) $('v').play().catch(() => {});
 });
 if (window.speechSynthesis) speechSynthesis.getVoices();
 
 // 나중에 허브 연결 앱에서 표정과 말을 부를 때 쓴다
-window.robotFace = {set:setMood, say, moods:ORDER};
+// robotFace.person: 지금 보이는 사람의 방향과 거리. addEventListener('stage', e => e.detail.stage) 로 순간을 받는다
+// robotFace.listen(true/false): 사람 말을 듣는 동안의 궁금한 눈. 대화 기능을 붙일 때 부른다
+window.robotFace = {set:setMood, say, moods:ORDER, person, listen:on => { if (stage === (on ? 'facing' : 'listen')) setStage(on ? 'listen' : 'facing'); }};
 
-resize(); setMood('calm'); wake(); requestAnimationFrame(loop);
+resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes();
 </script>
 </body>
 </html>
