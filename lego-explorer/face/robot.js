@@ -1,5 +1,5 @@
 'use strict';
-/* 유나와 탐사차 잇기. index.html 다음에 불러 쓴다.
+/* 두기와 탐사차 잇기. index.html 다음에 불러 쓴다.
    하는 일: "탐사차" 단추와 창, 허브 연결(Bluetooth), 고개와 바퀴 움직이기,
    그리고 "음료병 찾아봐"라고 하면 둘러보고 다가가기(robotFace.seek).
    허브에는 phone-link/hub_yuna.py 가 들어 있어야 한다. 카메라 장면은 폰 안에서만 살피고,
@@ -114,7 +114,7 @@ async function connect() {
     if (me !== turnNo) return;
     if (got !== 'ok') {
       await send([0], true).catch(() => {}); drop();
-      return say1(got === 'motor' ? '고개 모터를 못 찾았어요. 좌우는 C, 끄덕임은 D에 꽂혔는지 봐 주세요.' : '허브에 유나 탐사차 코드(hub_yuna.py)를 넣어 주세요.');
+      return say1(got === 'motor' ? '고개 모터를 못 찾았어요. 좌우는 C, 끄덕임은 D에 꽂혔는지 봐 주세요.' : '허브에 두기 탐사차 코드(hub_yuna.py)를 넣어 주세요.');
     }
     heartbeat = setInterval(beat, 300); tell('K'); tell('C' + flips);
     const away = Math.abs(saved.pan) > 3 || Math.abs(saved.nod) > 3;
