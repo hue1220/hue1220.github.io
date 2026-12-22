@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>유나와 대화 시험</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- 말소리는 우리 서버(Google Apps Script)로만 갈 수 있다 -->
+<meta http-equiv="Content-Security-Policy" content="connect-src https://script.google.com https://script.googleusercontent.com">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+body{margin:0;background:#000;color:#fff;font:17px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;word-break:keep-all;
+padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+main{max-width:460px;margin:auto;display:grid;gap:14px}
+h1{font-size:24px;margin:0}p{margin:0}.soft{color:#b9b9b9;font-size:15px}
+button,input,select{font:inherit;border:0;border-radius:14px;min-height:50px;padding:8px 14px;width:100%}
+button{font-weight:700;background:#ffd23f;color:#111}button.b{background:#333;color:#fff}button:disabled{opacity:.4}
+input,select{background:#1c1c1c;color:#fff}label{display:grid;gap:4px}
+:focus-visible{outline:3px solid #fff;outline-offset:2px}
+#talk{min-height:72px;font-size:20px}
+#say{font-size:20px;min-height:3em}
+#meter{height:14px;border-radius:7px;background:#2a2a2a;overflow:hidden}#level{height:100%;background:#ffd23f;transform:scaleX(0);transform-origin:left}
+#log{display:grid;gap:8px}
+#log p{border-radius:14px;padding:10px 14px;background:#333;justify-self:end;max-width:88%}#log p.y{background:#ffd23f;color:#111;justify-self:start}
+</style>
+</head>
+<body>
+<main>
+<h1>유나와 대화 시험</h1>
+<form id="setup" hidden>
+<label>가족 암호<input id="pw" type="password" autocomplete="current-password" required></label>
+<p class="soft" style="margin:8px 0 12px">암호는 이 폰에만 저장해요.</p>
+<button id="join">연결 확인</button>
+</form>
+<section id="room" hidden style="display:grid;gap:14px">
+<label>누가 말하나요?<select id="who"><option value="master">마스터 휴님</option><option value="ggdgg">갱구당공공님</option><option value="queen">퀸님</option></select></label>
+<button id="talk">대화 시작</button>
+<div id="meter" aria-hidden="true"><div id="level"></div></div>
+</section>
+<p id="say" role="status" aria-live="polite"></p>
+<div id="log"></div>
+<p class="soft" id="info"></p>
+<p class="soft">대화하는 동안 말소리와 글이 Google 서버를 거쳐 Groq로 가요. 이 페이지는 소리와 대화를 저장하지 않고, 닫으면 지워져요.</p>
+<button class="b" id="leave" hidden>이 폰에서 암호 지우기</button>
+</main>
+<script>
+const SERVER='https://script.google.com/macros/s/AKfycbzfmV4nF3wFzbG9ei1OpDbp6HvkwhIXIigIvtESWsriljhKBnNGOBVu61Yf1JPws-Zbog/exec';   // Google Apps Script 웹 앱 주소. 비밀은 아니다(암호가 있어야 쓸 수 있다)
+const $=id=>document.getElementById(id), wait=ms=>new Promise(r=>setTimeout(r,ms)), say=t=>$('say').textContent=t;
+const WHY={password:'가족 암호가 맞지 않아요.',locked:'암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.',setup:'서버에 가족 암호가 없거나 8글자보다 짧아요.',limit:'오늘 대화 횟수를 다 썼어요. 내일 또 이야기해요!',long:'말이 너무 길었어요. 조금 짧게 말해 주세요.',key:'서버에 넣은 Groq 키가 맞지 않아요.',blocked:'Groq가 사용을 막았어요.',busy:'Groq가 지금 바빠요. 잠시 뒤에 다시 해 주세요.',groq:'Groq에서 오류가 났어요. 잠시 뒤에 다시 해 주세요.',net:'서버에 닿지 못했어요. 와이파이를 확인해 주세요.',slow:'대답이 너무 오래 걸려서 멈췄어요.'};
+const why=e=>WHY[e]||'문제가 생겼어요 ('+e+').';
+let password='';try{password=localStorage.getItem('yunaPassword')||'';}catch(e){}
+
+async function ask(body){
+  const stop=new AbortController(), t=setTimeout(()=>stop.abort(),40000);
+  try{const r=await fetch(SERVER,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({...body,password}),signal:stop.signal});return await r.json();}
+  catch(e){return {ok:false,error:e.name==='AbortError'?'slow':'net'};}
+  finally{clearTimeout(t);}
+}
+function view(){const inside=!!password&&!!SERVER;$('setup').hidden=inside||!SERVER;$('room').hidden=!inside;$('leave').hidden=!inside;
+  say(!SERVER?'아직 서버를 연결하지 않았어요.':inside?'단추를 누르고 말을 걸어 주세요.':'처음 한 번만 가족 암호를 넣어 주세요.');}
+$('setup').onsubmit=async e=>{e.preventDefault();password=$('pw').value.trim();$('join').disabled=true;say('확인하고 있어요.');
+  const r=await ask({action:'check'});$('join').disabled=false;
+  if(!r.ok){password='';say(why(r.error));return;}
+  try{localStorage.setItem('yunaPassword',password);}catch(e){}$('pw').value='';view();$('info').textContent='오늘 '+r.left+'번 더 대화할 수 있어요.';};
+$('leave').onclick=()=>{end();password='';try{localStorage.removeItem('yunaPassword');}catch(e){}$('log').textContent='';past=[];view();};
+
+/* 유나 목소리 */
+const synth=window.speechSynthesis;if(synth)synth.getVoices();
+function speak(text){return new Promise(done=>{
+  if(!synth)return done(false);
+  const ko=synth.getVoices().filter(v=>/^ko/i.test(v.lang)), v=ko.find(v=>/유나|yuna/i.test(v.name+' '+v.voiceURI))||ko[0], u=speak.now=new SpeechSynthesisUtterance(text);
+  u.lang='ko-KR';if(v)u.voice=v;u.pitch=1.5;u.rate=1.1;
+  let began=false;u.onstart=()=>{began=true;};u.onend=()=>done(true);u.onerror=()=>done(false);
+  setTimeout(()=>{if(!began&&!synth.speaking)done(false);},3000);setTimeout(()=>done(began),4000+text.length*350);   // 끝났다는 신호가 안 와도 이어 간다
+  synth.speak(u);});}
+
+/* 듣기: 말이 시작되고 1.2초 조용해지면 끝낸다 */
+let talk=null, past=[];
+function listen(t){return new Promise(done=>{
+  const parts=[], rec=new MediaRecorder(t.mic), t0=performance.now();let floor=.01,loud=0,spoke=false,quietAt=0,over=false;
+  rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
+  rec.onstop=()=>done(spoke&&!t.off?new Blob(parts,{type:rec.mimeType||'audio/mp4'}):null);
+  const finish=()=>{if(over)return;over=true;clearInterval(tick);$('level').style.transform='scaleX(0)';if(rec.state!=='inactive')rec.stop();else done(null);};
+  t.stopListen=finish;
+  const buf=new Float32Array(t.an.fftSize), tick=setInterval(()=>{
+    t.an.getFloatTimeDomainData(buf);let s=0;for(const v of buf)s+=v*v;const rms=Math.sqrt(s/buf.length), now=performance.now();
+    $('level').style.transform='scaleX('+Math.min(1,rms*8)+')';
+    const isLoud=rms>Math.max(.015,floor*2.5);
+    if(!isLoud)floor+=(rms-floor)*.05;
+    loud=isLoud?loud+1:0;if(loud>=3)spoke=true;
+    if(isLoud)quietAt=now;
+    if(spoke&&now-quietAt>1200||now-t0>(spoke?20000:15000))finish();
+  },50);
+  rec.start();});}
+const b64=blob=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(blob);});
+function add(text,cls){const p=document.createElement('p');p.textContent=text;if(cls)p.className=cls;$('log').append(p);while($('log').children.length>12)$('log').firstChild.remove();}
+function end(message){const t=talk;if(!t)return;talk=null;t.off=true;if(t.stopListen)t.stopListen();if(synth)synth.cancel();if(t.mic)t.mic.getTracks().forEach(x=>x.stop());if(t.ctx)t.ctx.close();
+  $('talk').textContent='대화 시작';say(message||'대화를 마쳤어요. 또 불러 주세요!');}
+async function start(){
+  const t=talk={off:false};$('talk').textContent='대화 끝내기';say('마이크를 켜고 있어요.');
+  if(synth){synth.cancel();const u=new SpeechSynthesisUtterance(' ');u.volume=0;synth.speak(u);}      // 누른 순간에 목소리를 열어 둔다
+  t.ctx=new (window.AudioContext||window.webkitAudioContext)();t.ctx.resume();
+  try{t.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}
+  catch(e){return end(e.name==='NotAllowedError'?'마이크를 허락해 주세요.':'마이크를 켜지 못했어요 ('+e.name+').');}
+  if(t.off){t.mic.getTracks().forEach(x=>x.stop());return;}
+  await t.ctx.resume();t.an=t.ctx.createAnalyser();t.an.fftSize=1024;t.ctx.createMediaStreamSource(t.mic).connect(t.an);
+  let missed=0;
+  while(!t.off){
+    say('듣고 있어요. 말해 주세요.');
+    const sound=await listen(t);if(t.off)return;
+    if(!sound)return end('조용해서 대화를 마쳤어요. 또 불러 주세요!');
+    say('생각하고 있어요.');const t0=performance.now();
+    const r=await ask({action:'talk',who:$('who').value,type:sound.type,audio:await b64(sound),history:past.slice(-8)});if(t.off)return;
+    if(!r.ok){
+      if(r.error==='quiet'&&++missed<3){say('잘 못 들었어요. 다시 말해 주세요.');await speak('잘 못 들었어요. 다시 말해 주세요.');continue;}
+      return end(r.error==='quiet'?'말소리가 잘 안 들려서 대화를 마쳤어요.':why(r.error));
+    }
+    missed=0;add(r.heard);add(r.reply,'y');past.push({role:'user',content:r.heard},{role:'assistant',content:r.reply});past=past.slice(-8);
+    $('info').textContent='대답까지 '+((performance.now()-t0)/1000).toFixed(1)+'초 (듣기 '+(r.hearMs/1000).toFixed(1)+', 생각 '+(r.thinkMs/1000).toFixed(1)+') · 오늘 '+r.left+'번 남음';
+    say('말하고 있어요.');const spoken=await speak(r.reply);if(t.off)return;
+    if(!spoken)$('info').textContent+=' · 목소리가 나오지 않음';
+    await wait(300);
+  }
+}
+$('talk').onclick=()=>talk?end():start().catch(e=>end('대화가 멈췄어요 ('+e.name+').'));
+$('who').onchange=()=>{past=[];$('log').textContent='';};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)end();});
+view();
+</script>
+</body>
+</html>
