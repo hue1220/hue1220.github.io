@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>유나 소리 크기 시험</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'self' 'unsafe-inline' blob: data:">
+<style>
+body{margin:0;padding:20px;background:#101a1c;color:#eef5f5;font:500 18px/1.5 -apple-system,"Apple SD Gothic Neo",sans-serif;word-break:keep-all}
+h1{font-size:22px;margin:0 0 8px}p{margin:0 0 12px}
+#n{font-size:110px;font-weight:800;text-align:center;line-height:1.2;min-height:132px;color:#ffd45e}
+button{font:inherit;width:100%;min-height:52px;margin:0 0 10px;border:0;border-radius:14px;background:#0d6a73;color:#fff}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}.row button{margin:0;background:#24393c}
+button:disabled{opacity:.45}#log{white-space:pre-line;font-size:14px;color:#a9c4c4;margin-top:14px}
+</style></head><body>
+<h1>유나 소리 크기 시험</h1>
+<p>폰 소리를 키우고 "차례로 듣기"를 눌러 주세요. 같은 말을 네 번 들려줘요. <b>몇 번이 크고 깨끗하게 들렸는지</b> 알려 주세요. 듣는 동안 말하지 말아 주세요. 소리는 어디로도 보내지 않아요.</p>
+<div id="n">?</div>
+<button id="all">차례로 듣기</button>
+<div class="row"><button data-n="1">1번 다시</button><button data-n="2">2번 다시</button><button data-n="3">3번 다시</button><button data-n="4">4번 다시</button></div>
+<div id="log"></div>
+<script>
+// 마이크를 켠 채로도 크게 말할 수 있는 길을 찾는 시험
+// 1: 마이크 끄고 폰 목소리(지금 방식)  2: 마이크 켠 채 소리 파일(Web Audio)  3: 마이크 켠 채 소리 파일(통화 소리처럼 스트림으로)  4: 마이크를 잠시 막아 둔 채 폰 목소리
+const $ = id => document.getElementById(id), wait = ms => new Promise(ok => setTimeout(ok, ms));
+const FILES = ['surprised', 'curious'].map(x => `../face/voice/${x}.mp3`), TEXT = '우와, 깜짝이야! 어? 저건 뭘까요?';
+let ctx, mic, an, clips = [], speaker;
+const route = t => { try { if (navigator.audioSession) navigator.audioSession.type = t; } catch (e) {} };
+const log = t => { $('log').textContent += t + '\n'; };
+async function openMic() {
+  if (mic?.getAudioTracks()[0].readyState === 'live') return 0;
+  route('auto'); const t = performance.now();
+  mic = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}});
+  const src = ctx.createMediaStreamSource(mic); an = ctx.createAnalyser(); an.fftSize = 1024; src.connect(an);
+  if (ctx.state !== 'running') await ctx.resume();
+  await wait(300); return performance.now() - t - 300;
+}
+function closeMic() { mic?.getTracks().forEach(t => t.stop()); mic = null; route('playback'); }
+function level() { const b = new Float32Array(1024); an.getFloatTimeDomainData(b); return Math.sqrt(b.reduce((a, x) => a + x * x, 0) / 1024) * 1000; }
+async function meter(work) {                                 // 소리를 내는 동안 마이크에 들어온 크기. 작을수록 말하는 중에 끼어들기가 쉽다
+  const got = []; const t = setInterval(() => got.push(level()), 50); await work(); clearInterval(t);
+  return got.length ? `평균 ${(got.reduce((a, x) => a + x, 0) / got.length).toFixed(1)}, 최고 ${Math.max(...got).toFixed(1)}` : '없음';
+}
+async function playTo(out) { for (const c of clips) { const s = ctx.createBufferSource(); s.buffer = c; s.connect(out); const end = new Promise(ok => { s.onended = ok; setTimeout(ok, c.duration * 1000 + 1500); }); s.start(); await end; } }
+const phone = () => new Promise(ok => {
+  const u = window.lastU = new SpeechSynthesisUtterance(TEXT), all = speechSynthesis.getVoices().filter(v => /^ko/.test(v.lang));
+  u.lang = 'ko-KR'; u.rate = .9; const v = all.find(v => /민수|minsu/i.test(v.name + v.voiceURI)) || all[0]; if (v) u.voice = v;
+  u.onend = u.onerror = ok; setTimeout(ok, 12000); speechSynthesis.speak(u);
+});
+const RUN = {
+  1: async () => { closeMic(); await wait(400); await phone(); const t = await openMic(); return `다시 마이크 켜기 ${(t / 1000).toFixed(2)}초`; },
+  2: async () => { await openMic(); return '마이크에 들어온 소리 ' + await meter(() => playTo(ctx.destination)); },
+  3: async () => {
+    await openMic(); const d = ctx.createMediaStreamDestination(); speaker.srcObject = d.stream; await speaker.play();
+    const r = await meter(() => playTo(d)); speaker.pause(); speaker.srcObject = null; return '마이크에 들어온 소리 ' + r;
+  },
+  4: async () => {
+    await openMic(); const t = mic.getAudioTracks()[0]; t.enabled = false; route('playback'); await wait(300); await phone();
+    const from = performance.now(); route('auto'); t.enabled = true; let live = 0;
+    while (performance.now() - from < 3000) { await wait(20); if (level() > 0) { live = performance.now() - from; break; } }
+    return live ? `다시 듣기까지 ${(live / 1000).toFixed(2)}초` : `다시 듣기 안 됨 (마이크 ${t.readyState}${t.muted ? ', 막힘' : ''})`;
+  }
+};
+async function run(list) {
+  for (const b of document.querySelectorAll('button')) b.disabled = true;
+  try {
+    ctx ||= new (window.AudioContext || window.webkitAudioContext)(); await ctx.resume();
+    if (!speaker) { speaker = new Audio(); speaker.playsInline = true; }
+    if (!clips.length) clips = await Promise.all(FILES.map(async f => ctx.decodeAudioData(await (await fetch(f)).arrayBuffer())));
+    for (const n of list) {
+      $('n').textContent = n; await wait(700);
+      try { log(`${n}번: ${await RUN[n]()}`); } catch (e) { log(`${n}번: 안 됨 (${e.name})`); }
+      await wait(800);
+    }
+  } catch (e) { log('시작하지 못함: ' + e.name + ' ' + e.message); }
+  closeMic(); $('n').textContent = '끝'; for (const b of document.querySelectorAll('button')) b.disabled = false;
+}
+$('all').onclick = () => { $('log').textContent = ''; log((navigator.userAgent.match(/OS [\d_]+/) || ['기기 모름'])[0].replace(/_/g, '.') + ' · 한국어 목소리: ' + (speechSynthesis.getVoices().filter(v => /^ko/.test(v.lang)).map(v => v.name).join(', ') || '없음')); run([1, 2, 3, 4]); };
+for (const b of document.querySelectorAll('[data-n]')) b.onclick = () => run([+b.dataset.n]);
+speechSynthesis.getVoices();
+</script></body></html>
