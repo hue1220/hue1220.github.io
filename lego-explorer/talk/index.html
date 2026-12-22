@@ -7,7 +7,7 @@
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <!-- 말소리는 우리 서버(Google Apps Script)로만 갈 수 있다 -->
-<meta http-equiv="Content-Security-Policy" content="connect-src https://script.google.com https://script.googleusercontent.com">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://script.google.com https://script.googleusercontent.com">
 <style>
 *{box-sizing:border-box}[hidden]{display:none!important}
 body{margin:0;background:#000;color:#fff;font:17px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;word-break:keep-all;
@@ -45,6 +45,7 @@ input[type=range]{padding:0;min-height:36px;background:none;accent-color:#ffd23f
 <p class="soft" id="info"></p>
 <p class="soft">대화하는 동안 말소리와 글이 Google 서버를 거쳐 Groq로 가요. 이 페이지는 소리와 대화를 저장하지 않고, 닫으면 지워져요.</p>
 <button class="b" id="leave" hidden>이 폰에서 암호 지우기</button>
+<p class="soft" id="ver" style="text-align:center"></p>
 </main>
 <script>
 const SERVER='https://script.google.com/macros/s/AKfycbzfmV4nF3wFzbG9ei1OpDbp6HvkwhIXIigIvtESWsriljhKBnNGOBVu61Yf1JPws-Zbog/exec';   // Google Apps Script 웹 앱 주소. 비밀은 아니다(암호가 있어야 쓸 수 있다)
@@ -157,6 +158,11 @@ $('talk').onclick=()=>talk?end():start().catch(e=>end('대화가 멈췄어요 ('
 $('who').onchange=()=>{past=[];$('log').textContent='';};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)end();});
 view();
+/* 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION을 올린다 */
+const VERSION=3;$('ver').textContent=VERSION+'판';
+fetch(location.pathname,{cache:'reload'}).then(r=>r.ok?r.text():'').then(t=>{const v=+(t.match(/const VERSION=(\d+)/)||[])[1];
+  let tried='';try{tried=sessionStorage.getItem('yunaNew');}catch(e){return;}
+  if(v>VERSION&&tried!==String(v)&&!talk&&!$('pw').value){sessionStorage.setItem('yunaNew',v);location.reload();}}).catch(()=>{});
 </script>
 </body>
 </html>
