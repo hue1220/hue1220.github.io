@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>탐사차 연결 시험</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<style>
+:root{--bg:#0f5f66;--deep:#0a4449;--ink:#fff;--soft:#c4e4e4;--card:#fff;--dark:#0b3337;--sun:#ffd23f;--stop:#d92d20}
+*{box-sizing:border-box;min-width:0}
+/* Bluefy는 연결 뒤 화면을 밀면 끊긴다는 후기가 있어 화면이 밀리지 않게 고정 */
+html,body{margin:0;height:100%;overflow:hidden;position:fixed;inset:0;overscroll-behavior:none}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:manipulation;
+display:flex;flex-direction:column;padding:max(8px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));gap:8px}
+button{font:inherit;font-weight:700;border:0;border-radius:14px;min-height:46px;padding:6px 12px;background:var(--card);color:var(--dark);touch-action:manipulation}
+button:active{transform:scale(.97)}
+button:disabled{opacity:.38}
+button:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+[hidden]{display:none!important}
+nav{display:flex;gap:4px;background:var(--deep);border-radius:16px;padding:4px;flex:none}
+nav button{flex:1;background:none;color:var(--soft);min-height:44px}
+nav [aria-selected=true]{background:var(--card);color:var(--dark)}
+main{flex:1;min-height:0;display:flex;flex-direction:column;gap:8px}
+.view{flex:1;min-height:0;display:grid;gap:8px;grid-template-rows:minmax(0,1fr) auto}
+.stage{position:relative;display:flex;flex-direction:column;min-height:0}
+#robot{flex:1;min-height:0;width:100%}
+#angles{text-align:center;font-weight:700;font-size:18px;font-variant-numeric:tabular-nums}
+#say{word-break:keep-all;text-align:center;color:var(--soft);min-height:2.8em;margin:0;display:flex;align-items:center;justify-content:center}
+#say.bad{color:var(--sun)}
+.panel{display:grid;gap:8px;align-content:end}
+.primary{background:var(--sun);min-height:54px;font-size:18px}
+.pad{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pad button{min-height:52px}
+.stop{background:var(--stop);color:#fff;min-height:54px;font-size:19px}
+.row{display:flex;gap:8px}.row button{flex:1}
+.quiet{background:var(--deep);color:#fff}
+video{width:100%;height:100%;object-fit:cover;border-radius:16px;background:var(--deep);transform:scaleX(-1)}
+ul{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+li{display:flex;justify-content:space-between;gap:12px;background:var(--deep);border-radius:12px;padding:9px 12px}
+li b{text-align:right}
+#logbox{position:fixed;inset:0;background:var(--deep);padding:max(14px,env(safe-area-inset-top)) 14px max(14px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:8px;z-index:2}
+#log{flex:1;min-height:0;overflow:auto;margin:0;font-size:13px;white-space:pre-wrap;-webkit-user-select:text;user-select:text;touch-action:pan-y}
+@media(orientation:landscape){
+.view{grid-template-rows:minmax(0,1fr);grid-template-columns:minmax(0,1fr) minmax(0,1.25fr)}
+.panel{align-content:center;gap:6px}nav button{min-height:36px}button,.pad button{min-height:42px}.stop,.primary{min-height:44px}
+li{padding:6px 12px}}
+</style>
+</head>
+<body>
+<nav role="tablist">
+<button id="tabHead" role="tab" aria-selected="true">고개 움직이기</button>
+<button id="tabPhone" role="tab" aria-selected="false">폰 확인</button>
+</nav>
+<main>
+<section class="view" id="viewHead">
+<div class="stage">
+<svg id="robot" viewBox="0 0 320 210" aria-hidden="true">
+<ellipse cx="160" cy="196" rx="112" ry="9" fill="#0a4449"/>
+<rect x="66" y="150" width="188" height="42" rx="21" fill="#0b3337"/>
+<g fill="#5d7d80"><circle cx="90" cy="171" r="12"/><circle cx="125" cy="171" r="9"/><circle cx="160" cy="171" r="9"/><circle cx="195" cy="171" r="9"/><circle cx="230" cy="171" r="12"/></g>
+<rect x="92" y="124" width="136" height="32" rx="8" fill="#fff"/><rect x="138" y="108" width="44" height="20" rx="5" fill="#9fb8ba"/>
+<g id="head"><rect x="78" y="22" width="164" height="90" rx="16" fill="#0b3337"/><rect x="86" y="30" width="148" height="74" rx="9" fill="#d9f5f3"/>
+<g id="face"><g fill="#0b3337"><ellipse cx="132" cy="62" rx="10" ry="14"/><ellipse cx="188" cy="62" rx="10" ry="14"/></g><g fill="#fff"><circle cx="135" cy="57" r="4"/><circle cx="191" cy="57" r="4"/></g>
+<path d="M148 82q12 10 24 0" fill="none" stroke="#0b3337" stroke-width="4" stroke-linecap="round"/><g fill="#ff9d8a"><circle cx="112" cy="80" r="7"/><circle cx="208" cy="80" r="7"/></g></g></g>
+</svg>
+<div id="angles">좌우 –　위아래 –</div>
+<p id="say" role="status" aria-live="polite">허브를 켜고 "허브 연결"을 눌러 주세요.</p>
+</div>
+<div class="panel">
+<div class="panel" id="pConnect"><button class="primary" id="connect">허브 연결</button></div>
+<div class="panel" id="pReady" hidden><button class="primary" id="zero">네, 정면이에요. 시작!</button><button id="resume">아니요, 지난 위치에서 이어서</button><button class="quiet" id="cancel">연결 끊기</button></div>
+<div class="panel" id="pMove" hidden>
+<div class="pad">
+<span></span><button id="up">▲ 위</button><span></span>
+<button id="right">◀ 오른쪽</button><button id="front">정면</button><button id="left">왼쪽 ▶</button>
+<span></span><button id="down">▼ 아래</button><span></span>
+</div>
+<button class="stop" id="stop">멈춤</button>
+<button class="quiet" id="bye">연결 끊기</button>
+</div>
+</div>
+</section>
+<section class="view" id="viewPhone" hidden>
+<div class="stage"><video id="video" playsinline muted autoplay></video></div>
+<div class="panel">
+<ul><li>블루투스 기능 <b id="cBt"></b></li><li>카메라 <b id="cCam">아직 확인 전</b></li><li>한국어 목소리 <b id="cTts">아직 확인 전</b></li></ul>
+<div class="row"><button id="cam">카메라 켜기</button><button id="talk">목소리 듣기</button></div>
+<button class="quiet" id="showLog">기록 보기</button>
+</div>
+</section>
+</main>
+<div id="logbox" hidden><b>기록 (문제가 생기면 이 화면을 캡처해 주세요)</b><pre id="log"></pre><button id="hideLog">닫기</button></div>
+<script>
+{
+const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef';
+const CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
+const CMD_STOP = 0, CMD_START = 1, CMD_STDIN = 6, EV_STATUS = 0, EV_STDOUT = 1, RUNNING = 1 << 6;
+const STEP = 15, PAN_MAX = 70, NOD_MAX = 45;   // 허브 코드의 한계와 같게
+
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const logLines = [];
+let device, control, queue = [], busy = false, text = '', running = false;
+let session = 0, helloCame = null, beat = 0, lastSeen = 0, started = false, leaving = false;
+let target = {pan: 0, nod: 0}, saved = {pan: 0, nod: 0}, stream;
+
+const log = m => {
+  logLines.push(new Date().toTimeString().slice(0, 8) + ' ' + m);
+  if (logLines.length > 200) logLines.shift();
+  $('log').textContent = logLines.join('\n');
+};
+const say = (m, bad) => { $('say').textContent = m; $('say').className = bad ? 'bad' : ''; log(m); };
+const show = name => { for (const p of ['pConnect', 'pReady', 'pMove']) $(p).hidden = p !== name; };
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+function draw(pan, nod) {
+  // 마주 보는 그림이라 로봇의 왼쪽(+)은 화면 오른쪽
+  $('face').setAttribute('transform', `translate(${pan * .24} ${-nod * .3})`);
+  $('head').setAttribute('transform', `translate(${pan * .3} ${-nod * .16})`);
+  const side = pan > 0 ? '왼쪽 ' : pan < 0 ? '오른쪽 ' : '';
+  $('angles').textContent = `좌우 ${side}${Math.abs(pan)}°　위 ${nod}°`;
+}
+
+// 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다
+function send(bytes, urgent) {
+  return new Promise((ok, no) => {
+    const job = {bytes: new Uint8Array(bytes), ok, no};
+    urgent ? queue.unshift(job) : queue.push(job);
+    pump();
+  });
+}
+async function pump() {
+  if (busy) return;
+  busy = true;
+  while (queue.length) {
+    const {bytes, ok, no} = queue.shift();
+    try {
+      if (!control) throw new Error('연결 없음');
+      await (control.writeValueWithResponse ? control.writeValueWithResponse(bytes) : control.writeValue(bytes));
+      ok();
+    } catch (e) { no(e); }
+  }
+  busy = false;
+}
+const tell = (line, urgent) => send([CMD_STDIN, ...new TextEncoder().encode(line + '\n')], urgent)
+  .catch(e => log('보내기 실패 ' + line + ': ' + e.message));
+
+function onEvent(e) {
+  const v = e.target.value;
+  if (!v.byteLength) return;
+  const kind = v.getUint8(0);
+  if (kind === EV_STATUS) {
+    const was = running;
+    running = !!(v.getUint32(1, true) & RUNNING);
+    if (was !== running) log(running ? '허브 프로그램 시작됨' : '허브 프로그램 끝남');
+    if (was && !running && started) { started = false; lost('허브 프로그램이 멈췄어요. 다시 연결해 주세요.'); }
+  } else if (kind === EV_STDOUT) {
+    text += new TextDecoder().decode(new Uint8Array(v.buffer, v.byteOffset + 1, v.byteLength - 1));
+    const lines = text.split(/\r?\n/);
+    text = lines.pop();
+    lines.forEach(onLine);
+  }
+}
+function onLine(line) {
+  lastSeen = Date.now();
+  const p = line.split(',');
+  if (p[0] === 'H' && p[1] === '1') {
+    saved = {pan: +p[2], nod: +p[3]};
+    helloCame && helloCame(true);
+  } else if (p[0] === 'S') {
+    draw(+p[1], +p[2]);
+  } else if (p[0] === 'E') {
+    if (p[1] === 'M') { say('고개 모터를 못 찾았어요. 좌우는 C, 끄덕임은 D에 꽂혔는지 봐 주세요.', true); helloCame && helloCame('motor'); }
+    else {
+      say((p[1] === 'P' ? '좌우' : '위아래') + ' 모터가 걸려서 멈췄어요. 닿는 곳이 없는지 봐 주세요.', true);
+      resync = true;
+    }
+  } else if (line) log('허브: ' + line);
+}
+let resync = false;
+
+async function connect() {
+  if (!navigator.bluetooth) return say('이 브라우저는 블루투스를 못 써요. Bluefy 앱에서 이 주소를 열어 주세요.', true);
+  const me = ++session;
+  $('connect').disabled = true;
+  leaving = false; started = false; running = false; text = ''; queue = [];
+  try {
+    say('목록에서 레고 허브를 골라 주세요.');
+    device = await navigator.bluetooth.requestDevice({filters: [{services: [SERVICE]}], optionalServices: [SERVICE]});
+    device.addEventListener('gattserverdisconnected', onGone);
+    say('연결하는 중이에요.');
+    const server = await device.gatt.connect();
+    control = await (await server.getPrimaryService(SERVICE)).getCharacteristic(CONTROL);
+    control.addEventListener('characteristicvaluechanged', onEvent);
+    await control.startNotifications();
+    await sleep(500);
+    if (me !== session) return;
+    say('허브 프로그램을 켜는 중이에요.');
+    const hello = new Promise(r => { helloCame = r; });
+    if (running) await tell('?');
+    else await send([CMD_START]);
+    const got = await Promise.race([hello, sleep(4000)]);
+    helloCame = null;
+    if (me !== session) return;
+    if (got === 'motor') return drop();
+    if (!got) {
+      await send([CMD_STOP], true).catch(() => {});
+      drop();
+      return say('허브에 다른 프로그램이 들어 있는 것 같아 멈췄어요. PC에서 연결용 코드를 넣어 주세요.', true);
+    }
+    beat = setInterval(heartbeat, 500);
+    tell('K');
+    const away = Math.abs(saved.pan) > 3 || Math.abs(saved.nod) > 3;
+    $('resume').hidden = !away;
+    say(away ? `연결됐어요! 지난번엔 ${saved.pan < 0 ? '오른쪽' : '왼쪽'} ${Math.abs(saved.pan)}°, 위 ${saved.nod}°에서 멈췄어요. 지금 고개가 정면인가요?` : '연결됐어요! 고개와 폰이 정면을 보고 있나요?');
+    show('pReady');
+    navigator.wakeLock && navigator.wakeLock.request('screen').catch(() => {});
+  } catch (e) {
+    helloCame = null;
+    drop();
+    log(e.name + ': ' + e.message);
+    say(e.name === 'NotFoundError' ? '허브를 고르지 않았어요. 허브가 켜져 있고 PC와 연결이 끊겨 있는지 봐 주세요.' : '연결하지 못했어요. 허브를 껐다 켜고 다시 해 주세요.', true);
+  } finally { $('connect').disabled = false; }
+}
+function heartbeat() {
+  // 앞 신호가 아직 밀려 있으면 새로 쌓지 않는다
+  if (!queue.length) tell('K');
+  if (started && Date.now() - lastSeen > 3000) { started = false; lost('허브 소식이 끊겼어요. 허브는 스스로 멈춰요. 다시 연결해 주세요.'); }
+}
+function drop() {
+  clearInterval(beat);
+  started = false;
+  const d = device;
+  control = null; queue = []; device = null;
+  if (d) { d.removeEventListener('gattserverdisconnected', onGone); try { d.gatt.disconnect(); } catch (e) {} }
+  show('pConnect');
+}
+function lost(message) { drop(); if (!leaving) say(message, true); }
+function onGone() { helloCame && helloCame(false); lost('연결이 끊겼어요. 허브는 2초 안에 스스로 멈춰요.'); }
+
+function begin(how) {
+  const r = how === 'R';
+  target = r ? {pan: clamp(saved.pan, -PAN_MAX, PAN_MAX), nod: clamp(saved.nod, 0, NOD_MAX)} : {pan: 0, nod: 0};
+  tell(how);
+  started = true; lastSeen = Date.now(); resync = false;
+  draw(target.pan, target.nod);
+  show('pMove');
+  say('방향은 로봇이 보는 쪽 기준이에요. 한 번에 15°씩 움직여요.');
+}
+function move(axis, delta) {
+  if (resync) { // 걸린 뒤에는 실제 각도부터 다시 센다
+    const m = $('angles').dataset; target = {pan: +m.pan, nod: +m.nod}; resync = false;
+  }
+  target[axis] = axis === 'pan' ? clamp(target.pan + delta, -PAN_MAX, PAN_MAX) : clamp(target.nod + delta, 0, NOD_MAX);
+  $('say').className = ''; $('say').textContent = '방향은 로봇이 보는 쪽 기준이에요. 한 번에 15°씩 움직여요.';
+  tell((axis === 'pan' ? 'P' : 'N') + target[axis]);
+}
+const drawOnly = draw;
+draw = (pan, nod) => { $('angles').dataset.pan = pan; $('angles').dataset.nod = nod; drawOnly(pan, nod); };
+
+function leave() { leaving = true; tell('X', true).finally(() => { drop(); say('연결을 끊었어요.'); }); }
+
+$('connect').onclick = connect;
+$('zero').onclick = () => begin('Z');
+$('resume').onclick = () => begin('R');
+$('cancel').onclick = $('bye').onclick = leave;
+$('up').onclick = () => move('nod', STEP);
+$('down').onclick = () => move('nod', -STEP);
+$('left').onclick = () => move('pan', STEP);
+$('right').onclick = () => move('pan', -STEP);
+$('front').onclick = () => { target = {pan: 0, nod: 0}; resync = false; tell('F'); };
+$('stop').onclick = () => { queue = queue.filter(j => j.bytes[0] !== CMD_STDIN); tell('X', true); resync = true; say('멈췄어요.'); };
+
+function tab(phone) {
+  $('viewHead').hidden = phone; $('viewPhone').hidden = !phone;
+  $('tabHead').setAttribute('aria-selected', !phone); $('tabPhone').setAttribute('aria-selected', phone);
+}
+$('tabHead').onclick = () => tab(false);
+$('tabPhone').onclick = () => tab(true);
+$('showLog').onclick = () => { $('logbox').hidden = false; };
+$('hideLog').onclick = () => { $('logbox').hidden = true; };
+
+$('cBt').textContent = navigator.bluetooth ? '있음 ✓' : '없음 (Bluefy에서 열기)';
+$('cam').onclick = async () => {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; $('video').srcObject = null; $('cam').textContent = '카메라 켜기'; return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'user'}, audio: false});
+    $('video').srcObject = stream;
+    await $('video').play();
+    $('cCam').textContent = '됨 ✓'; $('cam').textContent = '카메라 끄기';
+  } catch (e) { $('cCam').textContent = '안 됨 (' + (e.name || '기능 없음') + ')'; log('카메라: ' + e); }
+};
+$('talk').onclick = () => {
+  if (!window.speechSynthesis) { $('cTts').textContent = '안 됨 (기능 없음)'; return; }
+  const u = new SpeechSynthesisUtterance('안녕하세요! 저는 레고 탐사차예요.');
+  u.lang = 'ko-KR';
+  const voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith('ko'));
+  if (voice) u.voice = voice;
+  $('cTts').textContent = '말하는 중';
+  u.onend = () => { $('cTts').textContent = '말하기 끝 ✓'; };
+  u.onerror = e => { $('cTts').textContent = '안 됨 (' + e.error + ')'; };
+  speechSynthesis.cancel(); speechSynthesis.speak(u);
+};
+log('준비됨. ' + navigator.userAgent);
+}
+</script>
+</body>
+</html>
