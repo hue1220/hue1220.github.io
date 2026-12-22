@@ -766,9 +766,9 @@ const busy = () => document.hidden || !seeing || !$('who').hidden || !!chat || !
 function nowDoing() {                                         // 화면 맨 아래 작은 글씨. 어디에서 멈췄는지 보고 고치려고 둔다
   const who = person.who, names = people.map(q => q.name).join(', ');
   if (ear) {
-    if (!ear.mic) return who + ' · 마이크 켜는 중';
     if (stage === 'think') return who + ' · 생각 중';
     if (stage === 'talk') return who + ' · 말하는 중(톡 누르면 멈춤)';
+    if (!ear.mic) return who + ' · 마이크 켜는 중';
     return ear.hearing ? `${who || ear.name} · ${stage === 'listen' ? '말소리 들림' : '듣는 중'} · 소리 ${Math.min(99, Math.round(ear.level * 1000))} / 기준 ${Math.round(ear.need * 1000)}` : who + ' · 들을 준비 중';
   }
   if (!seeing || !cam) return '카메라 꺼짐';
@@ -815,7 +815,7 @@ async function openEar(t, fresh) {                           // 유나가 말하
   if (fresh) closeEar(t);
   for (let i = 0; i < 8 && t.mic && !ok(); i++) await wait(100);
   if (!ok()) {
-    closeEar(t);
+    closeEar(t); route('auto');
     t.mic = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}});
     if (t.off) return closeEar(t);
   }
@@ -827,7 +827,9 @@ async function openEar(t, fresh) {                           // 유나가 말하
     t.an = sound.createAnalyser(); t.an.fftSize = 1024; t.from = sound.createMediaStreamSource(t.mic); t.from.connect(t.an);
   }
 }
-function closeEar(t) { t.mic?.getTracks().forEach(x => x.stop()); t.from?.disconnect(); t.mic = t.from = t.an = t.on = null; }
+function closeEar(t) { t.mic?.getTracks().forEach(x => x.stop()); t.from?.disconnect(); t.mic = t.from = t.an = t.on = null; route('playback'); }
+// 아이폰은 마이크가 켜져 있으면 유나 목소리를 아주 작게 낸다. 그래서 생각하고 말하는 동안은 마이크를 끄고 소리 내기로 바꾼다
+function route(type) { try { if (navigator.audioSession) navigator.audioSession.type = type; } catch (e) {} }
 async function chime() {                                     // 띵. 이제 말해도 된다는 소리
   try {
     const o = sound.createOscillator(), v = sound.createGain(), n = sound.currentTime;
@@ -900,8 +902,8 @@ async function converse(name) {
   if (past.name !== name || Date.now() - past.at > SHORT_AFTER) past = {name, at:Date.now(), lines:[]};
   let cue = true, dead = 0, missed = 0, troubles = 0;
   try {
-    await openEar(t);
     while (await settle(t)) {
+      if (!t.mic) { await openEar(t); if (t.off) break; }
       if (cue) { cue = false; await chime(); if (t.off) break; }
       const got = await listen(t);
       if (t.off) break;
@@ -910,6 +912,7 @@ async function converse(name) {
       if (!got.sound || !await still(t, 3000)) continue;     // 누구인지 확실하지 않으면 보내지 않는다
       setStage('think');
       const from = performance.now(), audio = await b64(got.sound);
+      closeEar(t);
       if (t.off) break;
       const r = await askServer({action:'talk', who:familyId(name), type:got.sound.type, audio, history:past.lines}, t.net = new AbortController());
       if (t.off) break;
@@ -927,7 +930,7 @@ async function converse(name) {
       else if (['busy', 'groq', 'net', 'slow', 'server'].includes(r.error) && ++troubles < 3) await speakTo(t, '앗, 잠깐 문제가 생겼어요. 다시 말해 주세요.');
       else { restFor(r.error); if (r.error === 'limit') await speakTo(t, WHY.limit); break; }
       if (t.off) break;
-      await wait(200); await openEar(t);
+      await wait(200);
     }
   } catch (e) { if (!t.off) { restFor(e.name === 'NotAllowedError' ? 'mic' : 'ear'); lastTalk = e.name + ': ' + e.message; } }
   t.off = true; closeEar(t); ear = null;
@@ -1080,7 +1083,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, listen:on => { if (st
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes();
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 2;
+const VERSION = 3;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
