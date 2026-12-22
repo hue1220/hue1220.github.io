@@ -1410,7 +1410,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, lookFor, seek:null, l
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 18;
+const VERSION = 19;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
@@ -1418,6 +1418,6 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
   sessionStorage.setItem('yunaFaceNew', v); location.reload();
 }).catch(() => {});
 </script>
-<script src="robot.js?v=1"></script>
+<script src="robot.js?v=2"></script>
 </body>
 </html>
