@@ -95,7 +95,8 @@ const ORDER = Object.keys(FACES);                            // 화면을 눌러
 FACES.found = {name:'발견', eye:'open', w:1.06, h:1.12, pupil:.86};
 FACES.hello = {name:'인사', eye:'open', say:'안녕하세요!', w:1.03, h:1.06, pupil:1.12};
 // 녹음해 둔 말: voice/이름.mp3. 여기 없는 말은 폰의 목소리로 한다
-const LINES = {master:'마스터 휴님, 안녕하세요!', ggdgg:'갱구당공공님, 안녕하세요!', queen:'퀸님, 안녕하세요!'};
+const LINES = {master:'마스터 휴님, 안녕하세요!', ggdgg:'갱구당공공님, 안녕하세요!', queen:'퀸님, 안녕하세요!',
+  guest:'안녕하세요! 처음 뵙겠습니다. 저는 레고 탐사차예요!'};
 const plain = t => t.replace(/\s/g, '');                      // 띄어쓰기가 달라도 같은 말로 본다
 for (const k in FACES) if (FACES[k].say) LINES[k] = FACES[k].say;
 const VOICED = Object.keys(LINES);
@@ -256,9 +257,9 @@ function draw(p, open) {
 }
 
 /* ── 사람을 만나는 순서 ─────────────────────────────
-   none(아무도 없음) → found(발견) → smile(알아봄) → hello(인사) → facing(마주 보기) ⇄ listen(듣기) → left(떠남) → none
+   none(아무도 없음) → found(발견) → (wonder: 누구인지 갸웃) → smile(알아봄) → hello(인사) → facing(마주 보기) ⇄ listen(듣기) → left(떠남) → none
    순간이 바뀔 때마다 window 에 'stage' 신호를 보낸다. 나중에 고개 모터는 이 신호에 맞춰 움직이면 된다 */
-const STAGE_FACE = {none:'calm', found:'found', smile:'happy', hello:'hello', facing:'calm', listen:'curious', left:'sad'};
+const STAGE_FACE = {none:'calm', found:'found', wonder:'curious', smile:'happy', hello:'hello', facing:'calm', listen:'curious', left:'sad'};
 const person = {here:false, who:'', x:0, y:0, side:0, up:0, dist:0};  // x·y 는 눈동자 방향(-1~1), side·up 은 카메라에서 본 각도, dist 는 mm
 // 볼 때마다 부르면 성가시다. 그날 처음이거나 2시간 만이면 호칭으로, 10분 만이면 짧게, 그 안이면 말없이 바라본다
 const SHORT_AFTER = 10 * 60e3, NAME_AFTER = 120 * 60e3, MET = 'robotFace.met';
@@ -270,7 +271,15 @@ function greetingFor(name) {
   if (gap < SHORT_AFTER) return '';
   return name && (gap > NAME_AFTER || new Date(last).toDateString() !== new Date().toDateString()) ? 'name' : 'short';
 }
-let greet = '', arrived = false, planned = '', whoBusy = false; // greet: 이번에 할 인사 name·short·없음
+let greet = '', arrived = false, planned = '', whoBusy = false; // greet: 이번에 할 인사 name·short·guest·없음
+// 손님: 같은 손님에게 또 인사하지 않으려고 특징을 10분만 기억한다. 켜져 있는 동안의 메모리에만 있고 저장하지 않는다
+let guests = [], guest = null, guestFace = null, said = false;
+function meetGuest() {
+  const f = guestFace; guestFace = null;
+  guest = guests.find(q => like(q.face, f) >= SAME);
+  if (guest) { if (greet === 'short') greet = ''; }
+  else { guests.push(guest = {face:f, at:0}); greet = said ? '' : 'guest'; }
+}
 let stage = 'none', stageAt = 0, glanceAt = 0, glance = 0;
 function setStage(s) {
   if (s === stage) return;
@@ -280,7 +289,8 @@ function setStage(s) {
   stage = s; stageAt = time; glance = 0; glanceAt = time + 6 + Math.random() * 6;
   setMood(STAGE_FACE[s], s !== 'found');
   if (s === 'hello') {
-    say(greet === 'name' && person.who ? person.who + ', ' + FACES.hello.say : FACES.hello.say, true); greet = '';
+    say(greet === 'name' && person.who ? person.who + ', ' + FACES.hello.say : greet === 'guest' ? LINES.guest : FACES.hello.say, true);
+    greet = ''; said = true;
   }
   dispatchEvent(new CustomEvent('stage', {detail:{stage:s, ...person}}));
 }
@@ -293,22 +303,27 @@ function meet() {
       const g = greetingFor(planned = person.who);
       if (g === 'name' || greet) greet = g;                  // 이미 조용히 마주 보는 중이면 호칭 인사만 새로 한다
     }
-    if (stage !== 'none' && stage !== 'found' && stage !== 'smile' && !greet) {
+    if (guestFace) meetGuest();
+    if (guest) guest.at = Date.now();
+    if (!['none', 'found', 'wonder', 'smile'].includes(stage) && !greet) {
       metAt[''] = Date.now(); if (person.who) metAt[person.who] = Date.now();
       if (Date.now() - metSaved > 10000) saveMet();
     }
-  } else if (arrived) { arrived = false; planned = greet = ''; saveMet(); }
+  } else if (arrived) { arrived = said = false; planned = greet = ''; saveMet(); }
+  if (guests.length) guests = guests.filter(q => q === guest || Date.now() - q.at < SHORT_AFTER);
   if (stage === 'none') { if (here) setStage(greet ? 'found' : Math.random() < .3 ? 'smile' : 'facing'); }
-  else if (stage === 'found') { if (!here) setStage('none'); else if (t > .7) setStage('smile'); }
+  else if (stage === 'found') { if (!here) setStage('none'); else if (t > .7) setStage(whoBusy && !person.who ? 'wonder' : 'smile'); }
   else if (stage === 'left') {
     if (here) setStage('facing');
     else if (t > 2.2) setStage('none');
     else if (t > 1.3 && mood === 'sad') setMood('calm');
   }
   else if (!here) setStage('left');
+  else if (stage === 'wonder') { if (t > .8 && person.who || t > 2 && !whoBusy || t > 4) setStage('smile'); }
   else if (stage === 'smile') { if (t > 1.1 && !greet) setStage('facing'); else if (t > 1.1 && (!whoBusy || t > 2.8)) setStage('hello'); } // 누구인지 알아보는 중이면 조금 더 웃으며 기다린다
   else if (stage === 'hello') { if (t > 1.4 && (!speech.on || t > 4)) setStage('facing'); }
   else if (stage === 'facing' && greet === 'name') setStage('hello');  // 다른 가족으로 바뀌었거나 늦게 알아본 것
+  else if (stage === 'facing' && greet === 'guest') setStage('wonder');
   else if (stage === 'facing' && time > glanceAt) {          // 계속 뚫어지게 보지 않게 0.5초쯤 눈을 돌렸다 온다
     glance = glance ? 0 : Math.random() < .5 ? -.6 : .6;
     glanceAt = time + (glance ? .5 : 6 + Math.random() * 6);
@@ -436,22 +451,24 @@ function findIn(v, x, y, w, h) {
     return {x:x + b.originX / k, y:y + b.originY / k, w:b.width / k, h:b.height / k, eyes:[e(0), e(1)], nose:e(2), mouth:e(3)};
   });
 }
-let tile = 0;
+let tile = 0, crowd = [];
 function findFace(v) {
   const w = v.videoWidth, h = v.videoHeight, s = Math.min(Math.max(w, h) / 2, w, h);
-  let d = pick(findIn(v, 0, 0, w, h));
-  if (d) return d;
+  crowd = findIn(v, 0, 0, w, h);
+  let d = pick(crowd);
+  if (d && !(person.who && box0 && !near(d, box0))) return d; // 보던 가족이 작아서 안 잡힌 것이면 그 자리를 확대해 본다
   // 1m 넘게 떨어진 얼굴은 작아서 놓친다. 반만 한 네모로 확대해 다시 본다
   if (box0) {
     const at = (c, max) => Math.max(0, Math.min(max - s, c - s / 2));
-    return pick(findIn(v, at(box0.x + box0.w / 2, w), at(box0.y + box0.h / 2, h), s, s));
+    return pick(findIn(v, at(box0.x + box0.w / 2, w), at(box0.y + box0.h / 2, h), s, s)) || d;
   }
-  const wide = w >= h, nx = wide ? 3 : 2, ny = wide ? 2 : 3;  // 여섯 칸을 한 번에 두 칸씩
-  for (let i = 0; i < 2 && !d; i++) {
-    const t = tile++ % (nx * ny);
-    d = pick(findIn(v, (w - s) * (t % nx) / (nx - 1), (h - s) * Math.floor(t / nx) / (ny - 1), s, s));
-  }
+  for (let i = 0; i < 2 && !d; i++) d = pick(findTile(v, tile++)); // 여섯 칸을 한 번에 두 칸씩
   return d;
+}
+function findTile(v, i) {
+  const w = v.videoWidth, h = v.videoHeight, s = Math.min(Math.max(w, h) / 2, w, h);
+  const wide = w >= h, nx = wide ? 3 : 2, ny = wide ? 2 : 3, t = i % 6;
+  return findIn(v, (w - s) * (t % nx) / (nx - 1), (h - s) * Math.floor(t / nx) / (ny - 1), s, s);
 }
 function see() {
   if (!seeing) return;
@@ -483,7 +500,7 @@ const near = (a, b) => Math.hypot(a.x - b.x, a.y - b.y) < b.w;
 function pick(list) {                                        // 가장 가까운(큰) 사람. 보던 사람은 조금 더 쳐 준다
   let best = null, top = 0;
   for (const d of list) {
-    const same = box0 && near(d, box0), size = d.w * (same ? 1.3 : 1);
+    const same = box0 && near(d, box0), size = d.w * (same ? (person.who ? 3 : 1.3) : 1); // 가족을 보고 있으면 손님이 앞에 와도 가족을 본다
     if (size > top) { top = size; best = d; }
   }
   return best;
@@ -497,7 +514,8 @@ try { people = JSON.parse(localStorage.getItem(STORE)) || []; } catch (e) { peop
 function savePeople() {
   try { localStorage.setItem(STORE, JSON.stringify(people)); navigator.storage?.persist?.().catch(() => {}); return true; } catch (e) { return false; }
 }
-let reader = null, readerWait = null, tries = 0, votes = {};
+const STRANGE = .35;                                         // 여러 번 봐도 이보다 낮으면 처음 보는 사람. 그 사이면 함부로 정하지 않는다
+let reader = null, readerWait = null, tries = 0, votes = {}, closest = -1, triedAt = 0;
 function loadReader() {
   return readerWait ||= (async () => {
     if (!window.ort) await new Promise((ok, no) => document.head.append(Object.assign(document.createElement('script'), {src:'who/ort.wasm.min.js', onload:ok, onerror:no})));
@@ -530,17 +548,25 @@ function match(f) {                                          // 등록한 특징
   return best;
 }
 const gapOf = d => Math.hypot(d.eyes[0].x - d.eyes[1].x, d.eyes[0].y - d.eyes[1].y);
-function forget() { person.who = ''; tries = 0; votes = {}; whoBusy = false; }
+function forget() { person.who = ''; tries = 0; votes = {}; whoBusy = false; closest = -1; guest = guestFace = null; }
 let reading = false;
 async function know(v, d) {                                  // 두 번 같은 답이 나와야 믿는다. 아니면 모르는 사람으로 둔다
-  if (!reader || !people.length || enroll || person.who || tries >= 8 || reading) return;
+  if (!reader || !people.length || enroll || person.who || tries >= 8 || reading || Date.now() - triedAt < 300) return;
   if (gapOf(d) < 20) return;                                 // 너무 멀어 흐릿하다
-  reading = whoBusy = true; const mine = votes; tries++;
+  const other = q => !near(q, d) && gapOf(q) >= 20;
+  let others = crowd.filter(other);                          // 옆에 가족이 있는지도 번갈아 본다. 뒤에 있어 작으면 확대해서 찾는다
+  if (!others.length && tries % 2) for (let i = 0; i < 3; i++) others.push(...findTile(v, (tries >> 1) % 2 * 3 + i).filter(other));
+  const look = others.length && tries % 2 ? others[(tries >> 1) % others.length] : d;
+  reading = whoBusy = true; const mine = votes; tries++; triedAt = Date.now();
   try {
-    const m = match(await readFace(v, d));
-    if (mine === votes && m.score >= SAME && (votes[m.name] = (votes[m.name] || 0) + 1) >= 2) person.who = m.name;
+    const f = await readFace(v, look), m = match(f);
+    if (mine === votes) {
+      if (look === d) closest = Math.max(closest, m.score);
+      if (m.score >= SAME && (votes[m.name] = (votes[m.name] || 0) + 1) >= 2) { person.who = m.name; box0 = look; }
+      else if (tries >= 8 && closest < STRANGE) { if (look === d) guestFace = f; else tries = 7; } // 손님의 특징으로 정해야 한다
+    }
   } catch (e) { tries = 99; }
-  reading = false; if (mine === votes) whoBusy = !person.who && tries < 5;
+  reading = false; if (mine === votes) whoBusy = !person.who && tries < 8;
 }
 
 /* ── 얼굴 등록 화면 ── */
@@ -683,7 +709,7 @@ $('snap').onclick = startShots;
 $('leave').onclick = closeWho;
 $('stopshot').onclick = () => { enroll = null; openWho(); };
 $('again').onclick = () => {                                  // 처음 만난 것처럼 되돌려 인사를 다시 들어 본다
-  metAt = {}; saveMet(); arrived = false; planned = greet = ''; hits = 0; person.here = false; forget(); stage = 'none'; closeWho(); unlock();
+  metAt = {}; guests = []; saveMet(); arrived = said = false; planned = greet = ''; hits = 0; person.here = false; forget(); stage = 'none'; closeWho(); unlock();
 };
 $('nick').oninput = sample;
 $('nick').onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) startShots(); };
