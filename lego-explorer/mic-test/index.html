@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>두기 귀 시험</title>
+<title>유나 귀 시험</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <!-- 소리가 밖으로 나가지 않도록 다른 주소와의 통신을 막는다 -->
@@ -27,7 +27,7 @@ li b{text-align:right}
 </head>
 <body>
 <main>
-<h1>두기 귀 시험</h1>
+<h1>유나 귀 시험</h1>
 <p id="say" role="status" aria-live="polite">단추를 누르고 마이크를 허락해 주세요. 그다음 4초 동안 말해 주세요.</p>
 <div id="meter" aria-hidden="true"><div id="level"></div></div>
 <button id="go">시험 시작</button>
@@ -58,18 +58,18 @@ async function test(){
     const an=ctx.createAnalyser();an.fftSize=1024;ctx.createMediaStreamSource(mic).connect(an);
     const d=new Uint8Array(an.fftSize);let peak=0;
     (function draw(){if(!run)return;an.getByteTimeDomainData(d);let m=0;for(const v of d)m=Math.max(m,Math.abs(v-128)/128);peak=Math.max(peak,m);$('level').style.transform='scaleX('+Math.min(1,m*2)+')';requestAnimationFrame(draw);})();
-    say('지금 말해 주세요. "두기야, 안녕!"');
+    say('지금 말해 주세요. "유나야, 안녕!"');
     let rec,parts=[],stopped;
     try{rec=new MediaRecorder(mic);rec.ondataavailable=e=>parts.push(e.data);stopped=new Promise(r=>rec.onstop=r);rec.start();}catch(e){put('rec','녹음 기능 없음');}
     await wait(4000);
     put('heard',peak>.03?'됨 ('+Math.round(peak*100)+')':'너무 작음 ('+Math.round(peak*100)+')');
     if(rec&&rec.state==='recording'){rec.stop();await stopped;
       try{const b=await ctx.decodeAudioData(await new Blob(parts).arrayBuffer());say('방금 하신 말을 다시 들려 드려요.');await play(ctx,b);put('rec','됨');}catch(e){put('rec',why(e));}}
-    try{const b=await ctx.decodeAudioData(await (await fetch('hello.mp3')).arrayBuffer());say('마이크를 켠 채로 두기가 인사해요.');await play(ctx,b);put('voice','됨');}catch(e){put('voice',why(e));}
+    try{const b=await ctx.decodeAudioData(await (await fetch('hello.mp3')).arrayBuffer());say('마이크를 켠 채로 유나가 인사해요.');await play(ctx,b);put('voice','됨');}catch(e){put('voice',why(e));}
     say('이제 카메라도 함께 켜 볼게요. 허락해 주세요.');
     try{cam=await navigator.mediaDevices.getUserMedia({video:{facingMode:'user'}});await wait(800);
       const t=mic.getAudioTracks()[0];put('cam',t.readyState==='live'&&!t.muted?'됨':'마이크가 꺼짐');}catch(e){put('cam',why(e));}
-    say('끝났어요. 내 말과 두기 인사가 또렷하게 들렸는지와 함께 이 화면을 찍어 보내 주세요.');
+    say('끝났어요. 내 말과 유나 인사가 또렷하게 들렸는지와 함께 이 화면을 찍어 보내 주세요.');
   }catch(e){say('시험이 멈췄어요: '+why(e)+'. 이 화면을 찍어 보내 주세요.');}
   finally{run=false;$('level').style.transform='scaleX(0)';for(const s of [mic,cam])if(s)s.getTracks().forEach(t=>t.stop());if(ctx)ctx.close();$('go').disabled=false;$('go').textContent='다시 시험하기';}
 }

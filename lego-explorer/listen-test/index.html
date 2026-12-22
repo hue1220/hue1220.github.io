@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>유나 받아쓰기 시험</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data:">
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#000;color:#fff;font:17px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;word-break:keep-all;
+padding:max(20px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+main{max-width:460px;margin:auto;display:grid;gap:14px}
+h1{font-size:24px;margin:0}h2{font-size:20px;margin:18px 0 0}p{margin:0}
+.soft{color:#b9b9b9;font-size:15px}
+button{font:inherit;font-weight:700;border:0;border-radius:14px;min-height:50px;padding:8px 14px;width:100%}
+button{background:#ffd23f;color:#111}button.b{background:#333;color:#fff}button:disabled{opacity:.4}
+button:focus-visible,input:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.card{background:#1c1c1c;border-radius:14px;padding:12px 14px;display:grid;gap:10px}
+label{display:grid;gap:4px}label span{display:flex;justify-content:space-between}
+input[type=range]{width:100%;height:32px;accent-color:#ffd23f}
+#heard{min-height:3em;font-size:20px}
+</style>
+</head>
+<body>
+<main>
+<h1>유나 받아쓰기 시험</h1>
+
+<p>단추를 누르고 말하면 폰이 글자로 바꾸고, 유나가 들은 말을 따라 말해요.</p>
+<p><b>누르면 말소리가 애플로 갈 수 있어요.</b> 이 페이지는 소리도 글도 저장하지 않아요.</p>
+<button id="listen">받아쓰기 시작</button>
+<div class="card"><p id="heard" aria-live="polite">여기에 글자가 나와요.</p><p class="soft" id="info"></p></div>
+<button class="b" id="echo" disabled>유나로 다시 듣기</button>
+<p class="soft" id="note" role="status"></p>
+<div class="card"><p class="soft">이렇게 말해 보세요. 1m쯤 떨어져서도 해 보세요.</p><p>유나야, 오늘 날씨 어때?<br>공룡은 왜 사라졌어?<br>레고로 뭘 만들면 좋을까?</p></div>
+<h2>유나 목소리 맞추기</h2>
+<p id="found" class="soft" role="status">목소리를 찾고 있어요.</p>
+<label><span>높이 <b id="pv"></b></span><input id="pitch" type="range" min="0.8" max="2" step="0.1" value="1.5"></label>
+<label><span>빠르기 <b id="rv"></b></span><input id="rate" type="range" min="0.7" max="1.5" step="0.1" value="1.1"></label>
+<button class="b" id="sample">유나 목소리 듣기</button>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const synth=window.speechSynthesis;
+let yunaVoice=null;
+const good=v=>/고품질|프리미엄|향상|enhanced|premium/i.test(v.name+' '+v.voiceURI), yuna=v=>/유나|yuna/i.test(v.name+' '+v.voiceURI);
+function load(){
+  if(!synth){$('found').textContent='이 브라우저에는 말하기 기능이 없어요.';return;}
+  const ko=synth.getVoices().filter(v=>/^ko/i.test(v.lang)), y=ko.filter(yuna);
+  yunaVoice=y.find(good)||y[0]||null;
+  $('found').textContent=y.some(good)?'유나 고품질로 말해요.':y.length?'기본 유나로 말해요. 고품질은 목록에 없어요.':ko.length?'유나가 목록에 없어서 폰의 기본 한국어 목소리로 말해요.':'한국어 목소리를 찾지 못했어요.';
+}
+if(synth){load();if(synth.addEventListener)synth.addEventListener('voiceschanged',load);let n=0;const t=setInterval(()=>{load();if(++n>12)clearInterval(t);},500);}else load();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)load();});
+const show=()=>{$('pv').textContent=(+$('pitch').value).toFixed(1)+'배';$('rv').textContent=(+$('rate').value).toFixed(1)+'배';};
+$('pitch').oninput=$('rate').oninput=show;show();
+const note=t=>$('note').textContent=t;
+let current;
+function speak(text){
+  stopListen();if(!synth)return note('이 브라우저에는 말하기 기능이 없어요.');
+  synth.cancel();const u=current=new SpeechSynthesisUtterance(text);
+  u.lang='ko-KR';if(yunaVoice)u.voice=yunaVoice;u.pitch=+$('pitch').value;u.rate=+$('rate').value;
+  note('');u.onerror=e=>{if(u===current&&e.error!=='canceled'&&e.error!=='interrupted')note('소리를 내지 못했어요 ('+e.error+').');};
+  synth.speak(u);
+}
+$('sample').onclick=()=>speak('우와, 정말요? 그건 저도 처음 들었어요. 더 이야기해 주세요!');
+/* 받아쓰기 */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null, last='';
+const ERR={'not-allowed':'마이크나 음성 인식을 허락하지 않았어요.','service-not-allowed':'이 앱에서는 받아쓰기를 쓸 수 없어요.','no-speech':'말소리를 듣지 못했어요.','network':'인터넷 연결이 필요해요.','audio-capture':'마이크를 켜지 못했어요.','language-not-supported':'한국어 받아쓰기를 쓸 수 없어요.'};
+function stopListen(){if(rec)try{rec.stop();}catch(e){}}
+function listen(){
+  if(rec){stopListen();return;}
+  if(synth)synth.cancel();
+  const r=rec=new SR();r.lang='ko-KR';r.interimResults=true;r.continuous=false;
+  let t0=performance.now(),err='',timer=setTimeout(stopListen,15000);last='';
+  $('heard').textContent='듣고 있어요. 말해 주세요.';$('info').textContent='';$('listen').textContent='그만 듣기';$('echo').disabled=true;
+  const seen=[];
+  r.onresult=e=>{last=[...e.results].map(x=>x[0].transcript).join(' ').trim();if(last){$('heard').textContent=last;if(!seen.length)seen.push(performance.now());}};
+  r.onerror=e=>{err=e.error;};
+  r.onend=()=>{clearTimeout(timer);rec=null;$('listen').textContent='다시 받아쓰기';$('echo').disabled=!last;
+    if(last){$('info').textContent='첫 글자까지 '+((seen[0]-t0)/1000).toFixed(1)+'초, 끝까지 '+((performance.now()-t0)/1000).toFixed(1)+'초';speak(last);}
+    else{$('heard').textContent=ERR[err]||'글자로 바꾸지 못했어요.';$('info').textContent=err?'오류 이름: '+err:'';}};
+  try{r.start();}catch(e){clearTimeout(timer);rec=null;$('listen').textContent='다시 받아쓰기';$('heard').textContent='받아쓰기를 시작하지 못했어요 ('+e.name+').';}
+}
+if(SR)$('listen').onclick=listen;else{$('listen').disabled=true;$('heard').textContent='이 브라우저에는 받아쓰기 기능이 없어요.';}
+$('echo').onclick=()=>speak(last);
+</script>
+</body>
+</html>
