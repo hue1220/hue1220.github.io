@@ -69,7 +69,7 @@ canvas#c{transition:transform .4s}
 <button id="eyes" class="ui">눈 맞춤 끄기</button>
 <button id="test" class="ui">카메라 시험</button>
 <div id="result" hidden><h2>시험 결과</h2><div id="lines"></div><button id="close">얼굴로 돌아가기</button></div>
-<div id="how" hidden><h2>아이폰에서 얼굴만 꽉 차게 보기</h2><p>1. 사파리에서 이 주소를 열어요.</p><p>2. 공유 단추를 누르고 "홈 화면에 추가"를 골라요.</p><p>3. 홈 화면에 생긴 "두기"를 열어요.</p><button id="gotit">알겠어요</button></div>
+<div id="how" hidden><h2>아이폰에서 얼굴만 꽉 차게 보기</h2><div id="howblue" hidden><p>1. Bluefy 오른쪽 아래 ≡ 메뉴를 눌러요.</p><p>2. 전체 화면 모드(full screen mode)를 켜요.</p></div><div id="howhome"><p>1. 사파리에서 이 주소를 열어요.</p><p>2. 공유 단추를 누르고 "홈 화면에 추가"를 골라요.</p><p>3. 홈 화면에 생긴 "두기"를 열어요.</p><p>탐사차에 끼울 때는 Bluefy로 켜요.</p></div><button id="gotit">알겠어요</button></div>
 <div id="who" hidden>
 <div id="ask"><h2>얼굴 등록</h2><div id="known"></div>
 <label for="nick">로봇이 부를 이름</label><input id="nick" maxlength="20" autocomplete="off" placeholder="예: 아빠"><p id="sample"></p>
@@ -1427,7 +1427,7 @@ function endTest() {
 const root = document.documentElement;
 const isFull = () => !!(document.fullscreenElement || document.webkitFullscreenElement);
 const fromHome = navigator.standalone === true || matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches;
-const showHow = () => { $('how').hidden = false; };
+const showHow = () => { $('howblue').hidden = !navigator.bluetooth; $('howhome').hidden = !!navigator.bluetooth; $('how').hidden = false; }; // 아이폰에서 블루투스가 되는 브라우저는 Bluefy다. 전체 화면은 그 앱의 메뉴로만 켜진다
 if (fromHome) $('full').hidden = true;
 async function toggleFull() {
   if (isFull()) return (document.exitFullscreen || document.webkitExitFullscreen).call(document);
@@ -1501,7 +1501,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, lookFor, seek:null, l
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 22;
+const VERSION = 23;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
