@@ -1353,7 +1353,7 @@ function selfAnswer(text, left) {
   if (/찾아/.test(s)) return null;
   // 등록한 사람, 식구
   const named = HOME.find(n => short.includes(plain(n).replace(/님$/, '')));
-  if (named && /(알아|알지|아니|기억|등록|누구)/.test(short) && !/(내가|나는|난|나)누/.test(short) && short.length < 22) {
+  if (named && /(알아|알지|기억|등록)/.test(short) && !/(뭐|뭘|무엇|무슨|어떤|왜|어디|언제|얼마|누구)/.test(short) && short.length < 22) { // 어떤 사람인지는 식구 이야기를 아는 서버가 답한다
     const known = people.some(q => plain(q.name).replace(/님$/, '') === plain(named).replace(/님$/, ''));
     return as('people', known ? {reply:`그럼요! ${named}은 우리 식구잖아요. 얼굴도 기억해요!`, mood:'happy'} : {reply:`${named}은 우리 식구잖아요! 그런데 이 폰에는 아직 얼굴 등록이 안 됐어요.`, mood:'curious'});
   }
@@ -1632,7 +1632,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 27;
+const VERSION = 28;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
