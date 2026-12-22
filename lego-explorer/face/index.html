@@ -79,8 +79,9 @@ canvas#c{transition:transform .4s}
 <div id="talkset" hidden><h2>유나와 대화</h2><p id="talkinfo" aria-live="polite"></p>
 <form id="pwform"><label for="pw">가족 암호</label><input id="pw" type="password" autocomplete="current-password"><button id="join">연결 확인</button></form>
 <label for="rate">말 빠르기 <b id="rv"></b></label><input id="rate" type="range" min="0.5" max="1.2" step="0.05">
+<button id="micmode" class="plain" type="button"></button>
 <div class="row"><button id="talkclose">닫기</button><button id="pwclear" class="plain">암호 지우기</button></div>
-<p class="small">가족과 마주 볼 때만 마이크를 켜요. 말소리가 들리면 그 소리만 우리 서버를 거쳐 Groq로 가고, 등록한 얼굴 정보는 보내지 않아요. 보이는 물건을 물을 때만 사진 한 장을 보내고, 다른 사람이 함께 보이면 보내지 않아요. 암호는 이 폰에만 저장해요.</p><p id="ver" class="small"></p></div>
+<p class="small">가족과 마주 볼 때만 마이크를 켜요. 말소리가 들리면 그 소리만 우리 서버를 거쳐 Groq로 가고, 등록한 얼굴 정보는 보내지 않아요. 보이는 것을 물을 때만 사진 한 장을 보내요. 함께 있는 사람도 찍힐 수 있어요. 암호는 이 폰에만 저장해요.</p><p id="ver" class="small"></p></div>
 <div id="askname" hidden><h2>이름이 뭐예요?</h2><input id="guestname" maxlength="16" autocomplete="off" aria-label="이름" placeholder="이름을 적어 주세요"><p id="callme"></p>
 <div class="row"><button id="toask">다음</button><button id="nothanks" class="plain">괜찮아요</button></div></div>
 <div id="askok" hidden><h2>얼굴을 등록해도 될까요?</h2><p id="promise"></p>
@@ -208,7 +209,8 @@ function sayPhone(text, auto, late) {
     silent = speechSynthesis.speaking || speechSynthesis.pending ? 0 : silent + 1; if (mine() && speechSynthesis.speaking) speech.began = true;
     if (!mine()) stop();
     else if (silent > 8) stop('소리 없음');
-    else if (Date.now() - from > 6000 + text.length * 400 / rate) stop('시간 넘김');
+    else if (Date.now() - from > 1500 + text.length * pace * 1.5 / rate) { speechSynthesis.cancel(); stop('시간 넘김'); }
+    if (mine() && speechSynthesis.paused) speechSynthesis.resume(); // 아이폰이 멈춰 둔 말을 잇는다
   }, 250);
   if (late) setTimeout(() => { if (mine()) speechSynthesis.speak(u); }, 200); else speechSynthesis.speak(u);
 }
@@ -348,8 +350,9 @@ function setStage(s) {
 function meet() {
   if (chat) return waitAnswer();                             // 손님에게 등록을 묻는 중
   if (enroll) return;                                        // 얼굴을 찍는 동안은 쉬어 간다
-  const t = time - stageAt, here = person.here;
-  if (here) {
+  const t = time - stageAt, here = person.here || !!ear && !ear.off && sure(ear, 12000);
+  if (here && !person.here) ;                                // 가족의 얼굴이 잠깐 가려진 것
+  else if (here) {
     if (!arrived) { arrived = true; greet = greetingFor(''); }
     if (person.who && person.who !== planned) {
       const g = greetingFor(planned = person.who);
@@ -377,7 +380,7 @@ function meet() {
   else if (stage === 'wonder') { if (t > .8 && person.who || t > 2 && !whoBusy || t > 4) setStage('smile'); }
   else if (stage === 'smile') { if (speech.on && t < 6) return; if (t > 1.1 && !greet) setStage('facing'); else if (t > 1.1 && (!whoBusy || t > 2.8)) setStage('hello'); } // 누구인지 알아보는 중이면 조금 더 웃으며 기다린다
   else if (stage === 'hello') { if (t > 1.4 && (!speech.on || t > 8)) { setStage('facing'); if ((greeted === 'guest' || greeted === 'stranger') && guest && mayAsk()) ask('askname'); greeted = ''; } }
-  else if (stage === 'facing' && greet && ear?.mic) return;  // 마이크를 끄고 나서 인사한다. 켜져 있으면 목소리가 작다
+  else if (stage === 'facing' && greet && ear?.mic && !keep) return;  // 마이크를 끄고 나서 인사한다. 켜져 있으면 목소리가 작다
   else if (stage === 'facing' && greet && greet !== 'short') setStage('hello');  // 다른 사람으로 바뀌었거나 늦게 알아본 것
   else if (stage === 'facing' && time > glanceAt) {          // 계속 뚫어지게 보지 않게 0.5초쯤 눈을 돌렸다 온다
     glance = glance ? 0 : Math.random() < .5 ? -.6 : .6;
@@ -642,19 +645,21 @@ async function lookAround(v, w) {
       else side = {face:f, n:1, at:Date.now(), x:eyesTo(d, w)};
       if (side && side.n >= 3 && stage === 'facing' && !greet) { guests.push({face:side.face, at:Date.now()}); greet = 'beside'; }
     } else if (sameAs(people.find(p => p.name === name), f) >= DIFFERENT) strange = 0;
-    else if (++strange >= 3) { note('다른 사람 ' + same.toFixed(2)); forget(); } // 세 번 이어서 다르면 다른 사람이 온 것
+    else if (++strange >= 3) { note('다른 사람 ' + same.toFixed(2)); differAt = Date.now(); forget(); } // 세 번 이어서 다르면 다른 사람이 온 것
   } catch (e) {} finally { reading = false; }
 }
 const eyesTo = (d, w) => Math.max(-1, Math.min(1, -((d.eyes[0].x + d.eyes[1].x) / 2 - w / 2) / w * 2)); // 카메라는 거울이 아니라 좌우가 반대다
-async function recheck(name) {                               // 말을 시작한 사람이 아직 그 가족인지 다시 본다. 자리를 바꿔 앉았을 수 있다
-  const q = people.find(p => p.name === name), d = box0;
-  if (!reader || reading || !q || !d || gapOf(d) < 20) return;
-  reading = true;
-  try {
-    const f = await readFace($('v'), d);
-    if (person.who === name && sameAs(q, f) < DIFFERENT) { note('다른 얼굴 ' + same.toFixed(2)); forget(); }
-  } catch (e) {}
-  reading = false;
+async function recheck(name) {                               // 말을 시작한 사람이 아직 그 가족인지 다시 본다. 물건에 가려 잘못 볼 수 있어 세 번 이어서 달라야 한다
+  const q = people.find(p => p.name === name);
+  for (let i = 0; q && reader && i < 3; i++) {
+    const d = box0;
+    if (reading || person.who !== name || !d || gapOf(d) < 20) return;
+    reading = true;
+    let f = null; try { f = await readFace($('v'), d); } catch (e) {} finally { reading = false; }
+    if (!f || person.who !== name || sameAs(q, f) >= DIFFERENT) return;
+    if (i === 2) { note('다른 얼굴 ' + same.toFixed(2)); differAt = Date.now(); forget(); }
+    await wait(250);
+  }
 }
 async function know(v, d) {                                  // 두 번 같은 답이 나와야 믿는다. 아니면 모르는 사람으로 둔다
   // 가족 같기도 하고 아닌 것 같기도 해서 정하지 못했으면 잠시 뒤 다시 본다
@@ -671,7 +676,7 @@ async function know(v, d) {                                  // 두 번 같은 �
     if (mine === votes) {
       if (look === d) closest = Math.max(closest, m.score);
       if (m.score >= SAME && (votes[m.name] = (votes[m.name] || 0) + 1) >= 2) { person.who = m.name; box0 = look; }
-      else if (tries >= 8 && closest < STRANGE) { if (look === d) guestFace = f; else tries = 7; } // 손님의 특징으로 정해야 한다
+      else if (tries >= 8 && closest < (Date.now() - familyAt < 30000 ? DIFFERENT : STRANGE)) { if (look === d) guestFace = f; else tries = 7; } // 손님의 특징으로 정해야 한다
     }
   } catch (e) { tries = 99; }
   reading = false; if (mine === votes) whoBusy = !person.who && tries < 8;
@@ -808,6 +813,11 @@ function arm() {
 }
 function needTap() { armed = false; unlocked = false; }
 
+// 마이크를 켜 둔 채 말하면 말이 끝나자마자 들을 수 있다. 아이폰은 메아리 없애기를 쓸 때 다른 소리를 줄이므로 그것을 끈다.
+// 그래도 목소리가 작은 폰이면 대화 창에서 '말할 때 마이크 끄기'로 바꾼다
+let keep = true;
+try { keep = localStorage.getItem('yunaMic') !== 'close'; } catch (e) {}
+const quietMic = t => { if (!keep) closeEar(t); };
 let ear = null;                                              // 지금 하는 대화. 없으면 마이크도 꺼져 있다
 let past = {name:'', at:0, lines:[]};                        // 나눈 말. 메모리에만 있고 사람이 바뀌거나 10분이 지나면 잊는다
 let pause = {until:0, why:''}, lastTalk = '', askedPw = false;
@@ -841,6 +851,7 @@ function nowDoing() {                                         // 화면 맨 아�
 function tend() {                                            // 대화를 시작할 때인지, 멈출 때인지 살핀다
   const line = document.hidden || test ? '' : [nowDoing() + ' · ' + VERSION + '판', ...notes.length ? [notes.join(' | ')] : [], ...ear?.heard ? ['들은 말: ' + ear.heard.slice(0, 40)] : []].join('\n');
   if ($('now').textContent !== line) $('now').textContent = line;
+  if (person.here && familyId(person.who)) { familyAt = Date.now(); if (ear?.name === person.who) ear.sureAt = familyAt; }
   if (ear) { if (busy()) endTalk(); return; }
   const family = person.here && familyId(person.who), ready = family && !busy() && stage === 'facing' && !greet && !greeted && !speech.on;
   if (!flashTimer && !test) $('state').textContent = !armed && !busy() && password && people.some(q => familyId(q.name)) ? '화면을 한 번 톡 눌러 주세요.' : '';
@@ -853,6 +864,9 @@ function endTalk() {
   t.off = true; t.net?.abort(); t.stopListen?.();
   if (stage === 'talk') hush();
 }
+// 얼굴이 가려지거나 잠깐 놓쳐도, 조금 전까지 그 가족이 확실했고 다른 사람으로 보인 적이 없으면 그 가족으로 본다
+let familyAt = 0, differAt = 0;                              // 가족이 확실했던 때, 다른 사람으로 보인 때
+const sure = (t, ms) => person.here && person.who === t.name || !person.who && !guest && !guestFace && t.sureAt > differAt && Date.now() - t.sureAt < ms && !(tries >= 3 && closest < DIFFERENT);
 // 다음 말을 들어도 되는지. true: 들어도 된다, false: 대화를 끝낸다. 인사하는 중이거나 얼굴을 놓쳤으면 조금 기다린다
 // 왜 끊겼는지, 왜 답하지 못했는지 맨 아래에 남긴다
 let notes = [];
@@ -861,11 +875,11 @@ async function settle(t) {
   if (stage !== 'facing' && LIVE.includes(stage)) setStage('facing');
   for (const from = Date.now(); ; await wait(50)) {
     if (t.off || stage === 'none' || person.who && person.who !== t.name || guest || guestFace || Date.now() - from > 10000) return false;
-    if (person.here && person.who === t.name && stage === 'facing' && !greet && !greeted && !speech.on) return true;
+    if (sure(t, 12000) && stage === 'facing' && !greet && !greeted && !speech.on) return true;
   }
 }
 async function still(t, ms) {                                // 그 가족이 앞에 있는 것이 확실할 때만 true
-  for (const from = Date.now(); !t.off && Date.now() - from < ms; await wait(100)) if (person.here && person.who === t.name && !reading) return true;
+  for (const from = Date.now(); !t.off && Date.now() - from < ms; await wait(100)) if (sure(t, 20000) && !reading) return true;
   return false;
 }
 async function openEar(t, fresh) {                           // 유나가 말하고 나면 아이폰이 마이크나 소리 장치를 멈춰 둘 수 있어서 들을 때마다 살핀다
@@ -874,8 +888,9 @@ async function openEar(t, fresh) {                           // 유나가 말하
   for (let i = 0; i < 8 && t.mic && !ok(); i++) await wait(100);
   if (!ok()) {
     closeEar(t); route('auto'); const from = performance.now();
-    t.mic = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true, noiseSuppression:true}});
+    t.mic = await navigator.mediaDevices.getUserMedia({audio:keep ? {echoCancellation:false, noiseSuppression:false, autoGainControl:true} : {echoCancellation:true, noiseSuppression:true}});
     t.opened = performance.now() - from;
+    if (keep && t.mic.getAudioTracks()[0].getSettings?.().echoCancellation) { keep = false; note('메아리 없애기를 끌 수 없음'); }
     if (t.off) return closeEar(t);
   }
   const start = () => Promise.race([sound.resume().catch(() => {}), wait(500)]);
@@ -914,14 +929,14 @@ function listen(t) {
     t.stopListen = finish;
     const tick = setInterval(() => {
       const ms = performance.now();
-      if (t.off || !person.here && !spokeAt || !LIVE.includes(stage) && !spokeAt || person.who && person.who !== t.name || guest || guestFace) return finish('drop');
+      if (t.off || !sure(t, 12000) && !spokeAt || !LIVE.includes(stage) && !spokeAt || person.who && person.who !== t.name || guest || guestFace) return finish('drop');
       if (t.on.state !== 'running') return finish('dead');
       t.an.getFloatTimeDomainData(buf);
       const rms = Math.sqrt(buf.reduce((a, x) => a + x * x, 0) / buf.length);
       if (rms) flat = 0; else if (ms - (flat ||= ms) > 1000) return finish('dead'); // 완전한 0은 조용한 것이 아니라 마이크가 멈춘 것
       if (ms - from < skip) return;
       if (greet && !spokeAt) return finish('drop');          // 새로 온 사람에게 먼저 인사한다
-      t.level = rms; t.need = Math.max(.008, t.floor * 2.5) * t.strict;
+      t.level = rms; t.need = Math.max(keep ? .006 : .008, t.floor * 2.5) * t.strict;
       const isLoud = rms > t.need;
       if (!isLoud) t.floor = Math.min(.012, t.floor + (rms - t.floor) * (rms < t.floor ? .1 : .01)); // 말소리에 끌려 기준이 올라가지 않게 천천히 올린다
       loud = isLoud ? loud + 1 : 0;
@@ -955,41 +970,30 @@ async function send(url, body, net) {
     return await r.json();
   } catch (e) { return {ok:false, error:e.name === 'AbortError' ? 'slow' : 'net'}; } finally { clearTimeout(timer); }
 }
-// 말이 끝나자마자 들을 수 있게 마지막 문장이 끝날 무렵 마이크를 미리 켠다. 너무 일찍 켜면 목소리가 작아지므로 끝나는 때를 어림한다
-let pace = 150, early = true;                                // pace: 한 글자를 말하는 시간(1배 빠르기, ms). 말할 때마다 배운다
-try { pace = +localStorage.getItem('yunaPace') || pace; early = localStorage.getItem('yunaEarly') !== 'no'; } catch (e) {}
-function openSoon(t, part) {
-  const left = part.length * pace / rate - Math.min(1000, Math.max(300, t.opened || 600)) - 100;
-  if (!early || left < 300) return {done:async () => {}};
-  let going = null; const timer = setTimeout(() => { if (!t.off && !t.mic) going = openEar(t).catch(() => closeEar(t)); }, left);
-  return {done:() => { clearTimeout(timer); return going; }, get began() { return !!going; }};
-}
+let pace = 150;                                              // 한 글자를 말하는 시간(1배 빠르기, ms). 말할 때마다 배워서 말이 멈췄는지 가린다
+try { pace = +localStorage.getItem('yunaPace') || pace; } catch (e) {}
 function learnPace(part, ms) {
   if (part.length < 8) return;
   pace = pace * .6 + Math.min(300, Math.max(80, ms * rate / part.length)) * .4;
   try { localStorage.setItem('yunaPace', Math.round(pace)); } catch (e) {}
 }
-async function speakTo(t, text, more) {                      // more: 이어서 할 말이 더 있어 듣지 않는다
+async function speakTo(t, text) {
   setStage('talk'); t.cut = false;
   const parts = text.match(/[^.!?]+[.!?]*\s*/g) || [text];
   for (let i = 0, again = 0; i < parts.length && !t.off && !t.cut; ) {
     const part = parts[i].trim(), from = Date.now();
     if (!part) { i++; continue; }
-    say(part, true); const mine = speech.ref, soon = more || parts.slice(i + 1).some(x => x.trim()) ? null : openSoon(t, part);
+    say(part, true); const mine = speech.ref;
     while (mine && speech.ref === mine && !t.off) await wait(40);
-    const ms = Date.now() - from; t.ended = performance.now(); await soon?.done();
+    const ms = Date.now() - from; t.ended = performance.now();
     if (t.off || t.cut) break;
     const tooSoon = ms < part.length * 60 / rate - 200; // 다 말했다고 보기에는 너무 빨리 끝남
     if (speech.end === '끝' && !tooSoon) { learnPace(part, ms); i++; again = 0; continue; }
     if (!speech.began && ++again < 4) { note('소리 안 남: ' + speech.end); await wait(300 * again); continue; } // 소리 장치가 바뀌는 사이에는 못 낼 수 있어 다시 해 본다
     if (!speech.began) { needTap(); note('소리 막힘'); flash('소리가 막혀 있어요. 화면을 한 번 톡 눌러 주세요.'); t.off = true; break; }
-    if (soon?.began) {                                       // 마이크를 켜서 끊긴 것이면 다음부터는 미리 켜지 않는다
-      early = false; try { localStorage.setItem('yunaEarly', 'no'); } catch (e) {}
-      note('마이크를 켜다 말이 끊김'); closeEar(t);
-    }
     note(`말 끊김: ${tooSoon ? '일찍 끝남' : speech.end} ${(ms / 1000).toFixed(1)}초`);
     if (++again > 2) { i++; again = 0; continue; }
-    parts[i] = part.slice(speech.at); await wait(150);
+    parts[i] = part.slice(speech.at); await wait(250);
   }
   if (t.cut) note('톡 눌러 멈춤');
   t.cut = false;
@@ -1001,44 +1005,41 @@ function hearRate(s) {
   if (/천천히\s*(좀\s*)?(말|얘기|이야기)|말(이|하는\s*(게|것이))?\s*(너무\s*|좀\s*)*빨|말이?\s*(너무\s*|좀\s*)*빠르/.test(s)) setRate(rate - .1);
   else if (/빨리\s*(좀\s*)?말해|말(이|하는\s*(게|것이))?\s*(너무\s*|좀\s*)*(느려|느리)/.test(s)) setRate(rate + .1);
 }
-// 보이는 것을 물었을 때만 그 순간의 사진 한 장을 보낸다. 가족이 아닌 사람이 함께 보이면 보내지 않고, 사진은 어디에도 남기지 않는다
+// 가족이 보이는 것을 물었을 때만 그 순간의 사진 한 장을 보낸다. 누가 함께 보이든 찍고(사용자 결정), 사진은 우리 쪽 어디에도 남기지 않는다
 const photo = document.createElement('canvas');
 async function seeThing(t, heard) {
   const v = $('v'), w = v.videoWidth, h = v.videoHeight;
-  if (!await still(t, 2000) || !w || Date.now() - frameAt > 1000) return '지금은 잘 안 보여요. 저를 보면서 다시 물어봐 주세요.';
-  findFace(v); let faces = [...crowd];                       // 찍는 순간에 누가 있는지 다시 본다. 작은 얼굴은 확대해서 찾는다
-  for (let i = 0; i < 6; i++) faces.push(...findTile(v, i));
-  if (faces.some(q => !near(q, box0) && !near(box0, q))) return '지금은 다른 분도 보여서 사진을 찍지 않을게요. 한 분만 보일 때 다시 물어봐 주세요.';
+  if (!await still(t, 1500) || !w || Date.now() - frameAt > 1000) return '지금은 잘 안 보여요. 저를 보면서 다시 물어봐 주세요.';
   const k = Math.min(1, 768 / Math.max(w, h)); photo.width = Math.round(w * k); photo.height = Math.round(h * k);
   photo.getContext('2d').drawImage(v, 0, 0, photo.width, photo.height);
   const image = photo.toDataURL('image/jpeg', .8).split(',')[1]; photo.width = photo.height = 1;
   const answer = askServer({action:'look', who:familyId(t.name), heard, image, history:past.lines}, t.net = new AbortController());
-  await speakTo(t, '잠깐만요, 한번 볼게요!', true);
+  await speakTo(t, '잠깐만요, 한번 볼게요!');
   if (t.off) return '';
   setStage('think');
   const r = await answer;
   return r.ok ? r.reply : r.error === 'looks' ? '오늘은 사진을 많이 봤어요. 내일 또 보여 주세요!' : '앗, 잘 못 봤어요. 다시 보여 주세요.';
 }
 async function converse(name) {
-  const t = ear = {off:false, name, mic:null, floor:.004, strict:1, cue:true};
+  const t = ear = {off:false, name, mic:null, floor:.004, strict:1, cue:true, sureAt:Date.now()};
   if (past.name !== name || Date.now() - past.at > SHORT_AFTER) past = {name, at:Date.now(), lines:[]};
   let dead = 0, missed = 0, troubles = 0;
   try {
     while (await settle(t)) {
-      if (!t.mic) { await openEar(t); if (t.off) break; }
+      await openEar(t); if (t.off) break;
       const got = await listen(t);
       if (t.off) break;
       if (got.dead) { note('마이크 멈춤'); if (++dead > 3) { restFor('ear'); break; } await openEar(t, true); continue; }
       dead = 0;
-      if (greet) { closeEar(t); continue; }
+      if (greet) { quietMic(t); continue; }
       if (!got.sound) continue;
       if (!await still(t, 3000)) {                           // 누구인지 확실하지 않으면 보내지 않는다
         if (t.off || guest || guestFace || person.who && person.who !== name) { note('다른 사람이라 안 보냄'); continue; }
-        note('얼굴을 못 봐서 안 보냄'); closeEar(t); t.cue = true; await speakTo(t, '얼굴이 잘 안 보여요. 저를 보고 다시 말해 주세요.'); continue;
+        note('얼굴을 못 봐서 안 보냄'); quietMic(t); t.cue = true; await speakTo(t, '얼굴이 잘 안 보여요. 저를 보고 다시 말해 주세요.'); continue;
       }
       setStage('think');
       const from = performance.now(), audio = await b64(got.sound);
-      closeEar(t);
+      quietMic(t);
       if (t.off) break;
       const send = () => askServer({action:'talk', who:familyId(name), type:got.sound.type, audio, eyes:true, history:past.lines}, t.net = new AbortController());
       let r = await send();
@@ -1070,13 +1071,16 @@ async function converse(name) {
 
 /* ── 대화 설정 창 ── */
 function openTalk() {
-  rest(); show('talkset'); $('pwform').hidden = !!password; $('pwclear').hidden = !password;
+  rest(); show('talkset'); micMode(); $('pwform').hidden = !!password; $('pwclear').hidden = !password;
   $('talkinfo').textContent = !password ? '처음 한 번만 가족 암호를 넣어 주세요.'
     : !people.some(q => familyId(q.name)) ? '얼굴 등록에서 "마스터 휴님"처럼 호칭으로 등록한 가족과 대화할 수 있어요.'
     : Date.now() < pause.until ? why(pause.why) : '준비됐어요. 마주 보고 "띵" 소리가 나면 말해 주세요. ' + lastTalk;
 }
 $('talk').onclick = openTalk;
 $('talkclose').onclick = closeWho;
+const micMode = () => { $('micmode').textContent = keep ? '지금: 바로 듣기 (목소리가 작으면 누르세요)' : '지금: 큰 목소리 (빨리 들으려면 누르세요)'; };
+$('micmode').onclick = () => { keep = !keep; try { localStorage.setItem('yunaMic', keep ? 'keep' : 'close'); } catch (e) {} micMode(); };
+micMode();
 $('pwclear').onclick = () => { password = ''; past.lines = []; try { localStorage.removeItem('yunaPassword'); } catch (e) {} openTalk(); };
 $('pwform').onsubmit = async e => {
   e.preventDefault(); password = $('pw').value.trim(); if (!password) return;
@@ -1214,7 +1218,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, listen:on => { if (st
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes();
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 9;
+const VERSION = 10;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
