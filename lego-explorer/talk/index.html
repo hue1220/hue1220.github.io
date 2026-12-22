@@ -17,6 +17,7 @@ h1{font-size:24px;margin:0}p{margin:0}.soft{color:#b9b9b9;font-size:15px}
 button,input,select{font:inherit;border:0;border-radius:14px;min-height:50px;padding:8px 14px;width:100%}
 button{font-weight:700;background:#ffd23f;color:#111}button.b{background:#333;color:#fff}button:disabled{opacity:.4}
 input,select{background:#1c1c1c;color:#fff}label{display:grid;gap:4px}
+input[type=range]{padding:0;min-height:36px;background:none;accent-color:#ffd23f}#talk.hear{background:#4ade80}
 :focus-visible{outline:3px solid #fff;outline-offset:2px}
 #talk{min-height:72px;font-size:20px}
 #say{font-size:20px;min-height:3em}
@@ -36,6 +37,7 @@ input,select{background:#1c1c1c;color:#fff}label{display:grid;gap:4px}
 <section id="room" hidden style="display:grid;gap:14px">
 <label>누가 말하나요?<select id="who"><option value="master">마스터 휴님</option><option value="ggdgg">갱구당공공님</option><option value="queen">퀸님</option></select></label>
 <button id="talk">대화 시작</button>
+<label><span style="display:flex;justify-content:space-between">유나 말 빠르기 <b id="rv"></b></span><input id="rate" type="range" min="0.5" max="1.2" step="0.05"></label>
 <div id="meter" aria-hidden="true"><div id="level"></div></div>
 </section>
 <p id="say" role="status" aria-live="polite"></p>
@@ -66,61 +68,89 @@ $('setup').onsubmit=async e=>{e.preventDefault();password=$('pw').value.trim();$
 $('leave').onclick=()=>{end();password='';try{localStorage.removeItem('yunaPassword');}catch(e){}$('log').textContent='';past=[];view();};
 
 /* 유나 목소리 */
+let rate=.9;try{rate=+localStorage.getItem('yunaRate')||.9;}catch(e){}
+function setRate(v){rate=Math.round(Math.min(1.2,Math.max(.5,v))*100)/100;$('rate').value=rate;$('rv').textContent=rate.toFixed(2)+'배';try{localStorage.setItem('yunaRate',rate);}catch(e){}}
+setRate(rate);$('rate').oninput=()=>setRate(+$('rate').value);$('rate').onchange=()=>{if(!talk)speak('이 정도 빠르기면 어때요?');};
+// "말이 너무 빨라", "천천히 말해" 라고 하면 스스로 맞춘다
+function hearRate(t){if(/천천히\s*(좀\s*)?(말|얘기|이야기)|말(이|하는\s*(게|것이))?\s*(너무\s*|좀\s*)*빨|말이?\s*(너무\s*|좀\s*)*빠르/.test(t))setRate(rate-.1);else if(/빨리\s*(좀\s*)?말해|말(이|하는\s*(게|것이))?\s*(너무\s*|좀\s*)*(느려|느리)/.test(t))setRate(rate+.1);}
 const synth=window.speechSynthesis;if(synth)synth.getVoices();
 function speak(text){return new Promise(done=>{
   if(!synth)return done(false);
   const ko=synth.getVoices().filter(v=>/^ko/i.test(v.lang)), v=ko.find(v=>/유나|yuna/i.test(v.name+' '+v.voiceURI))||ko[0], u=speak.now=new SpeechSynthesisUtterance(text);
-  u.lang='ko-KR';if(v)u.voice=v;u.pitch=1.5;u.rate=1.1;
+  u.lang='ko-KR';if(v)u.voice=v;u.pitch=1.5;u.rate=rate;
   let began=false;u.onstart=()=>{began=true;};u.onend=()=>done(true);u.onerror=()=>done(false);
-  setTimeout(()=>{if(!began&&!synth.speaking)done(false);},3000);setTimeout(()=>done(began),4000+text.length*350);   // 끝났다는 신호가 안 와도 이어 간다
+  setTimeout(()=>{if(!began&&!synth.speaking)done(false);},3000);setTimeout(()=>done(began),4000+text.length*350/rate);   // 끝났다는 신호가 안 와도 이어 간다
   synth.speak(u);});}
 
 /* 듣기: 말이 시작되고 1.2초 조용해지면 끝낸다 */
 let talk=null, past=[];
+// 유나가 말하고 나면 아이폰이 마이크나 소리 장치를 멈춰 둘 수 있어서, 들을 때마다 살아 있는지 보고 다시 연다
+async function openEar(t,fresh){
+  const alive=()=>t.mic&&t.mic.getAudioTracks().some(x=>x.readyState==='live'&&!x.muted);
+  if(fresh&&t.mic){t.mic.getTracks().forEach(x=>x.stop());t.mic=null;}
+  for(let i=0;i<8&&t.mic&&!alive();i++)await wait(100);      // 잠깐 멈춘 것이면 스스로 돌아온다
+  if(!alive()){if(t.mic)t.mic.getTracks().forEach(x=>x.stop());t.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});t.an=null;
+    if(t.off){t.mic.getTracks().forEach(x=>x.stop());return;}}
+  if(t.ctx.state!=='running')await Promise.race([t.ctx.resume().catch(()=>{}),wait(500)]);
+  if(t.ctx.state!=='running'||fresh){const old=t.ctx;t.ctx=new (window.AudioContext||window.webkitAudioContext)();t.an=null;old.close().catch(()=>{});await Promise.race([t.ctx.resume().catch(()=>{}),wait(500)]);}
+  if(!t.an){t.an=t.ctx.createAnalyser();t.an.fftSize=1024;t.ctx.createMediaStreamSource(t.mic).connect(t.an);}
+}
+async function chime(t){try{const o=t.ctx.createOscillator(),g=t.ctx.createGain(),n=t.ctx.currentTime;o.frequency.value=880;g.gain.setValueAtTime(.0001,n);g.gain.linearRampToValueAtTime(.12,n+.02);g.gain.linearRampToValueAtTime(.0001,n+.15);o.connect(g).connect(t.ctx.destination);o.start(n);o.stop(n+.16);}catch(e){}await wait(250);}
 function listen(t){return new Promise(done=>{
-  const parts=[], rec=new MediaRecorder(t.mic), t0=performance.now();let floor=.01,loud=0,spoke=false,quietAt=0,over=false;
+  const parts=[], rec=new MediaRecorder(t.mic), t0=performance.now();let floor=.004,loud=0,spoke=false,quietAt=0,over=false,peak=0,flat=0;
   rec.ondataavailable=e=>{if(e.data.size)parts.push(e.data);};
-  rec.onstop=()=>done(spoke&&!t.off?new Blob(parts,{type:rec.mimeType||'audio/mp4'}):null);
-  const finish=()=>{if(over)return;over=true;clearInterval(tick);$('level').style.transform='scaleX(0)';if(rec.state!=='inactive')rec.stop();else done(null);};
+  rec.onerror=()=>finish('dead');
+  const out=()=>done({sound:spoke&&!t.off&&parts.length?new Blob(parts,{type:rec.mimeType||'audio/mp4'}):null,dead:dead,peak});
+  let dead=false;rec.onstop=out;
+  const finish=x=>{if(over)return;over=true;dead=x==='dead';clearInterval(tick);$('level').style.transform='scaleX(0)';if(rec.state!=='inactive')rec.stop();else out();};
   t.stopListen=finish;
   const buf=new Float32Array(t.an.fftSize), tick=setInterval(()=>{
     t.an.getFloatTimeDomainData(buf);let s=0;for(const v of buf)s+=v*v;const rms=Math.sqrt(s/buf.length), now=performance.now();
-    $('level').style.transform='scaleX('+Math.min(1,rms*8)+')';
-    const isLoud=rms>Math.max(.015,floor*2.5);
-    if(!isLoud)floor+=(rms-floor)*.05;
+    peak=Math.max(peak,rms);$('level').style.transform='scaleX('+Math.min(1,rms*8)+')';
+    // 소리가 완전히 0이면 조용한 것이 아니라 마이크가 멈춘 것이다
+    if(rms===0){if(!flat)flat=now;if(now-flat>1000)return finish('dead');}else flat=0;
+    const isLoud=rms>Math.max(.008,floor*2.5);
+    if(!isLoud)floor=Math.min(.02,floor+(rms-floor)*.05);
     loud=isLoud?loud+1:0;if(loud>=3)spoke=true;
     if(isLoud)quietAt=now;
-    if(spoke&&now-quietAt>1200||now-t0>(spoke?20000:15000))finish();
+    if(spoke&&now-quietAt>1200||now-t0>20000)finish();
   },50);
   rec.start();});}
 const b64=blob=>new Promise((ok,no)=>{const f=new FileReader();f.onload=()=>ok(f.result.split(',')[1]);f.onerror=no;f.readAsDataURL(blob);});
 function add(text,cls){const p=document.createElement('p');p.textContent=text;if(cls)p.className=cls;$('log').append(p);while($('log').children.length>12)$('log').firstChild.remove();}
-function end(message){const t=talk;if(!t)return;talk=null;t.off=true;if(t.stopListen)t.stopListen();if(synth)synth.cancel();if(t.mic)t.mic.getTracks().forEach(x=>x.stop());if(t.ctx)t.ctx.close();
+function end(message){const t=talk;if(!t)return;talk=null;t.off=true;$('talk').classList.remove('hear');if(t.stopListen)t.stopListen();if(synth)synth.cancel();if(t.mic)t.mic.getTracks().forEach(x=>x.stop());if(t.ctx)t.ctx.close().catch(()=>{});
   $('talk').textContent='대화 시작';say(message||'대화를 마쳤어요. 또 불러 주세요!');}
 async function start(){
   const t=talk={off:false};$('talk').textContent='대화 끝내기';say('마이크를 켜고 있어요.');
   if(synth){synth.cancel();const u=new SpeechSynthesisUtterance(' ');u.volume=0;synth.speak(u);}      // 누른 순간에 목소리를 열어 둔다
   t.ctx=new (window.AudioContext||window.webkitAudioContext)();t.ctx.resume();
-  try{t.mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});}
+  try{await openEar(t);}
   catch(e){return end(e.name==='NotAllowedError'?'마이크를 허락해 주세요.':'마이크를 켜지 못했어요 ('+e.name+').');}
-  if(t.off){t.mic.getTracks().forEach(x=>x.stop());return;}
-  await t.ctx.resume();t.an=t.ctx.createAnalyser();t.an.fftSize=1024;t.ctx.createMediaStreamSource(t.mic).connect(t.an);
-  let missed=0;
+  if(t.off)return;
+  let missed=0,revived=0,troubles=0;
   while(!t.off){
-    say('듣고 있어요. 말해 주세요.');
-    const sound=await listen(t);if(t.off)return;
-    if(!sound)return end('조용해서 대화를 마쳤어요. 또 불러 주세요!');
+    await chime(t);if(t.off)return;
+    say('듣고 있어요. 말해 주세요.');$('talk').classList.add('hear');
+    const got=await listen(t);$('talk').classList.remove('hear');if(t.off)return;
+    if(got.dead){
+      if(++revived>3)return end('마이크가 자꾸 멈춰서 대화를 마쳤어요. 다시 시작해 주세요.');
+      say('마이크를 다시 켜고 있어요.');await openEar(t,true);continue;
+    }
+    if(!got.sound){$('info').textContent='확인용: 20초 동안 말소리를 못 들음 · 가장 큰 소리 '+got.peak.toFixed(3);return end('20초 동안 말소리가 안 들려서 대화를 마쳤어요.');}
+    const sound=got.sound;
     say('생각하고 있어요.');const t0=performance.now();
     const r=await ask({action:'talk',who:$('who').value,type:sound.type,audio:await b64(sound),history:past.slice(-8)});if(t.off)return;
     if(!r.ok){
-      if(r.error==='quiet'&&++missed<3){say('잘 못 들었어요. 다시 말해 주세요.');await speak('잘 못 들었어요. 다시 말해 주세요.');continue;}
+      if(r.error==='quiet'&&++missed<3){say('잘 못 들었어요. 다시 말해 주세요.');await speak('잘 못 들었어요. 다시 말해 주세요.');await openEar(t);continue;}
+      if(['busy','groq','net','slow','server'].includes(r.error)&&++troubles<3){say(why(r.error));await speak('앗, 잠깐 문제가 생겼어요. 다시 말해 주세요.');await openEar(t);continue;}
+      $('info').textContent='확인용: '+r.error;
       return end(r.error==='quiet'?'말소리가 잘 안 들려서 대화를 마쳤어요.':why(r.error));
     }
-    missed=0;add(r.heard);add(r.reply,'y');past.push({role:'user',content:r.heard},{role:'assistant',content:r.reply});past=past.slice(-8);
+    missed=revived=troubles=0;hearRate(r.heard);add(r.heard);add(r.reply,'y');past.push({role:'user',content:r.heard},{role:'assistant',content:r.reply});past=past.slice(-8);
     $('info').textContent='대답까지 '+((performance.now()-t0)/1000).toFixed(1)+'초 (듣기 '+(r.hearMs/1000).toFixed(1)+', 생각 '+(r.thinkMs/1000).toFixed(1)+') · 오늘 '+r.left+'번 남음';
-    say('말하고 있어요.');const spoken=await speak(r.reply);if(t.off)return;
+    say('유나가 말하고 있어요. 띵 소리가 나면 말해 주세요.');const spoken=await speak(r.reply);if(t.off)return;
     if(!spoken)$('info').textContent+=' · 목소리가 나오지 않음';
-    await wait(300);
+    await wait(200);await openEar(t);
   }
 }
 $('talk').onclick=()=>talk?end():start().catch(e=>end('대화가 멈췄어요 ('+e.name+').'));
