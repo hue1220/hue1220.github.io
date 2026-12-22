@@ -80,7 +80,7 @@ canvas#c{transition:transform .4s}
 <form id="pwform"><label for="pw">가족 암호</label><input id="pw" type="password" autocomplete="current-password"><button id="join">연결 확인</button></form>
 <label for="rate">말 빠르기 <b id="rv"></b></label><input id="rate" type="range" min="0.5" max="1.2" step="0.05">
 <div class="row"><button id="talkclose">닫기</button><button id="pwclear" class="plain">암호 지우기</button></div>
-<p class="small">가족과 마주 볼 때만 마이크를 켜요. 말소리가 들리면 그 소리만 우리 서버를 거쳐 Groq로 가고, 등록한 얼굴 정보는 보내지 않아요. 보이는 것을 물을 때만 사진 한 장을 보내요. 함께 있는 사람도 찍힐 수 있어요. 암호는 이 폰에만 저장해요.</p><p id="ver" class="small"></p></div>
+<p class="small">가족과 마주 볼 때만 마이크를 켜요. 말소리가 들리면 그 소리만 우리 서버를 거쳐 Groq로 가고, 등록한 얼굴 정보는 보내지 않아요. 보이는 것을 물을 때만 사진 한 장을, 찾아 달라고 하면 30초쯤 여러 장을 보내요. 함께 있는 사람도 찍힐 수 있어요. 암호는 이 폰에만 저장해요.</p><p id="ver" class="small"></p></div>
 <div id="askname" hidden><h2>이름이 뭐예요?</h2><input id="guestname" maxlength="16" autocomplete="off" aria-label="이름" placeholder="이름을 적어 주세요"><p id="callme"></p>
 <div class="row"><button id="toask">다음</button><button id="nothanks" class="plain">괜찮아요</button></div></div>
 <div id="askok" hidden><h2>얼굴을 등록해도 될까요?</h2><p id="promise"></p>
@@ -1004,15 +1004,54 @@ function hearRate(s) {
   if (/천천히\s*(좀\s*)?(말|얘기|이야기)|말(이|하는\s*(게|것이))?\s*(너무\s*|좀\s*)*빨|말이?\s*(너무\s*|좀\s*)*빠르/.test(s)) setRate(rate - .1);
   else if (/빨리\s*(좀\s*)?말해|말(이|하는\s*(게|것이))?\s*(너무\s*|좀\s*)*(느려|느리)/.test(s)) setRate(rate + .1);
 }
-// 가족이 보이는 것을 물었을 때만 그 순간의 사진 한 장을 보낸다. 누가 함께 보이든 찍고(사용자 결정), 사진은 우리 쪽 어디에도 남기지 않는다
+// 가족이 보이는 것을 물었을 때만 그 순간의 사진 한 장을 보낸다(찾아 달라고 하면 여러 장). 누가 함께 보이든 찍고(사용자 결정), 사진은 우리 쪽 어디에도 남기지 않는다
 const photo = document.createElement('canvas');
 const speaker = t => person.here && guest && !person.who ? '' : familyId(t.name); // 손님만 보이면 가족 호칭으로 부르지 않게 비워 보낸다
+const camOk = () => $('v').videoWidth && Date.now() - frameAt < 1000;
+async function snap() {                                      // 0.4초 동안 세 번 찍어 가장 덜 흔들린 것을 고른다
+  const v = $('v'), w = v.videoWidth, h = v.videoHeight, k = Math.min(1, 768 / Math.max(w, h)), g = photo.getContext('2d', {willReadFrequently:true});
+  let best = -1, image = '';
+  for (let i = 0; i < 3; i++) {
+    if (i) await wait(200);
+    photo.width = Math.round(w * k); photo.height = Math.round(h * k); g.drawImage(v, 0, 0, photo.width, photo.height);
+    const px = g.getImageData(0, 0, photo.width, photo.height).data, row = photo.width * 4;
+    let sharp = 0; for (let n = row * 2 + 9; n < px.length - row * 2; n += 28) sharp += Math.abs(2 * px[n] - px[n - 8] - px[n + 8]) + Math.abs(2 * px[n] - px[n - row * 2] - px[n + row * 2]);
+    if (sharp > best) { best = sharp; image = photo.toDataURL('image/jpeg', .85).split(',')[1]; }
+  }
+  photo.width = photo.height = 1;
+  return image;
+}
+// "음료병 찾아봐": 한 번 보고 포기하지 않고 30초쯤 5초마다 한 장씩 보며 찾는다. 무료 한도가 1분에 10장이라 많아야 6장이다
+const FIND = /찾아|어디\s*(에\s*)?(있|뒀|둔)/, NOT_THERE = /없음|없어요|없습니다|없네요|안 보|보이지 않|못 찾/;
+let findMs = 30000, findGap = 5000;
+async function findThing(t, heard) {
+  const from = Date.now(), ask = `"${heard.slice(0, 200)}" 라는 부탁을 받고 둘러보며 찾는 중이야. 사진 구석구석과 뒤쪽까지 보고, 부탁받은 물건이나 그런 종류의 물건이 있으면 "여기 있어요!"로 시작해서 어떤 것인지, 무엇 옆에 있는지 한 문장으로 말해. 왼쪽이나 오른쪽이라는 말은 쓰지 마. 없으면 다른 말 없이 "없음"이라고만 답해.`;
+  let shots = 0, bad = 0, hinted = false;
+  t.net = new AbortController();
+  const look = async () => { shots++; note(`찾는 중 ${shots}번째 사진`); return askServer({action:'look', who:speaker(t), heard:ask, image:await snap(), history:[]}, t.net); };
+  let next = Date.now() + findGap, answer = camOk() ? look() : null;
+  await speakTo(t, '네, 찾아볼게요! 저를 천천히 돌려 주세요.');
+  while (!t.off) {
+    if (stage !== 'think') setStage('think');
+    if (answer) {
+      const r = await answer; answer = null;
+      if (t.off) return '';
+      if (r.ok && !NOT_THERE.test(r.reply)) return r.reply;
+      if (r.error === 'looks') return '오늘은 사진을 많이 봐서 더 찾을 수 없어요. 내일 다시 찾아볼게요!';
+      if (r.error === 'busy') { note('사진 한도라 잠깐 쉼'); next = Math.max(next, Date.now() + 8000); }
+      else if (!r.ok && ++bad > 2) return '앗, 잘 못 봤어요. 다시 찾아보라고 말해 주세요.';
+    }
+    if (Math.max(next, Date.now()) - from > findMs) return '아직 못 찾았어요. 조금 더 가까이 비춰 주고, 다시 찾아보라고 말해 주세요!';
+    if (!hinted && Date.now() - from > findMs * .45) { hinted = true; await speakTo(t, '아직 안 보여요. 조금 더 돌려 주세요.'); continue; }
+    if (Date.now() < next || !camOk()) { await wait(100); continue; }
+    next = Date.now() + findGap; answer = look();
+  }
+  return '';
+}
 async function seeThing(t, heard) {
-  const v = $('v'), w = v.videoWidth, h = v.videoHeight;
-  if (!await still(t, 1500) || !w || Date.now() - frameAt > 1000) return '지금은 잘 안 보여요. 저를 보면서 다시 물어봐 주세요.';
-  const k = Math.min(1, 768 / Math.max(w, h)); photo.width = Math.round(w * k); photo.height = Math.round(h * k);
-  photo.getContext('2d').drawImage(v, 0, 0, photo.width, photo.height);
-  const image = photo.toDataURL('image/jpeg', .8).split(',')[1]; photo.width = photo.height = 1;
+  if (!await still(t, 1500) || !camOk()) return '지금은 잘 안 보여요. 저를 보면서 다시 물어봐 주세요.';
+  if (FIND.test(heard)) return findThing(t, heard);
+  const image = await snap();
   const answer = askServer({action:'look', who:speaker(t), heard, image, history:past.lines}, t.net = new AbortController());
   await speakTo(t, '잠깐만요, 한번 볼게요!');
   if (t.off) return '';
@@ -1050,7 +1089,7 @@ async function converse(name) {
       if (r.ok) {
         missed = troubles = 0; t.strict = 1; t.talked = true; if (held(t)) t.sureAt = Date.now(); hearRate(r.heard); past.at = Date.now();
         const asked = performance.now();
-        if (r.look) r.reply = await seeThing(t, r.heard);
+        if (r.look || /찾아\s*(봐|보)/.test(r.heard)) r.reply = await seeThing(t, r.heard);
         if (t.off) break;
         past.lines = [...past.lines, {role:'user', content:r.heard}, {role:'assistant', content:r.reply}].slice(-8);
         const all = asked - from; t.took = `${fast ? '새' : '옛'} 서버 대답 ${(all / 1000).toFixed(1)}초(서버 오가기 ${((all - r.hearMs - r.thinkMs) / 1000).toFixed(1)})`;
@@ -1215,7 +1254,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, listen:on => { if (st
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes();
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 13;
+const VERSION = 14;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
