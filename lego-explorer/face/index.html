@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<title>두기</title>
+<title>유나</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
 <!-- 이 페이지는 같은 주소 말고는 어디에도 자료를 보내거나 받을 수 없다 -->
@@ -12,7 +12,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<meta name="apple-mobile-web-app-title" content="두기">
+<meta name="apple-mobile-web-app-title" content="유나">
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <style>
@@ -66,7 +66,7 @@ canvas#c{transition:transform .4s}
 <button id="eyes" class="ui">눈 맞춤 끄기</button>
 <button id="test" class="ui">카메라 시험</button>
 <div id="result" hidden><h2>시험 결과</h2><div id="lines"></div><button id="close">얼굴로 돌아가기</button></div>
-<div id="how" hidden><h2>아이폰에서 얼굴만 꽉 차게 보기</h2><p>1. 사파리에서 이 주소를 열어요.</p><p>2. 공유 단추를 누르고 "홈 화면에 추가"를 골라요.</p><p>3. 홈 화면에 생긴 "두기"를 열어요.</p><button id="gotit">알겠어요</button></div>
+<div id="how" hidden><h2>아이폰에서 얼굴만 꽉 차게 보기</h2><p>1. 사파리에서 이 주소를 열어요.</p><p>2. 공유 단추를 누르고 "홈 화면에 추가"를 골라요.</p><p>3. 홈 화면에 생긴 "유나"를 열어요.</p><button id="gotit">알겠어요</button></div>
 <div id="who" hidden>
 <div id="ask"><h2>얼굴 등록</h2><div id="known"></div>
 <label for="nick">로봇이 부를 이름</label><input id="nick" maxlength="20" autocomplete="off" placeholder="예: 아빠"><p id="sample"></p>
@@ -90,7 +90,7 @@ const BG = '#000', LIGHT = '#fffdf0', GLOW = '#ffc814', PUPIL = '#000';
    uneven 짝눈, tilt 얼굴 기울기, gx·gy 보는 방향 */
 const REST = {w:1, h:1, pupil:1, lid:0, slant:0, uneven:0, tilt:0, gx:0, gy:0};
 const FACES = {
-  calm:      {name:'평소',   eye:'open', say:'안녕하세요! 저는 레고 탐사차 두기예요.'},
+  calm:      {name:'평소',   eye:'open', say:'안녕하세요! 저는 레고 탐사차 유나예요.'},
   happy:     {name:'기쁨',   eye:'arc',  say:'만나서 정말 반가워요!'},
   surprised: {name:'놀람',   eye:'open', say:'우와, 깜짝이야!', w:1.1, h:1.2, pupil:.66},
   curious:   {name:'궁금함', eye:'open', say:'어? 저건 뭘까요?', uneven:1, tilt:.16, pupil:1.05, gx:.5, gy:-.3},
@@ -103,7 +103,7 @@ FACES.found = {name:'발견', eye:'open', w:1.06, h:1.12, pupil:.86};
 FACES.hello = {name:'인사', eye:'open', say:'안녕하세요!', w:1.03, h:1.06, pupil:1.12};
 // 녹음해 둔 말: voice/이름.mp3. 여기 없는 말은 폰의 목소리로 한다
 const LINES = {master:'마스터 휴님, 안녕하세요!', ggdgg:'갱구당공공님, 안녕하세요!', queen:'퀸님, 안녕하세요!',
-  guest:'안녕하세요! 처음 뵙겠습니다. 저는 레고 탐사차 두기예요.',
+  guest:'안녕하세요! 처음 뵙겠습니다. 저는 레고 탐사차 유나예요.',
   askname:'이름이 뭐예요? 화면에 적어 주세요!', askok:'반가워요! 얼굴을 등록해도 될까요?', no:'네, 괜찮아요! 만나서 반가워요.',
   front:'고마워요! 먼저 정면을 봐 주세요.', left:'좋아요! 이제 고개를 왼쪽으로 살짝 돌려 주세요.',
   right:'잘했어요! 이번에는 오른쪽으로 살짝 돌려 주세요.', done:'다 됐어요! 이제 기억할게요.'};
@@ -128,7 +128,9 @@ function setMood(id, blink = true) {
 
 /* ── 말하기 ── */
 const speech = {on:false, ref:null};
-const RECORDED = true;                                       // false 로 바꾸면 모두 폰의 목소리로 말한다
+// 지금은 모든 말을 아이폰의 유나 목소리로 한다. true 로 바꾸면 voice/ 에 보관한 4번 녹음을 쓴다(소개 두 개는 옛 이름 '두기'로 녹음되어 있어 다시 녹음해야 한다)
+const RECORDED = false;
+const PITCH = 1.5, RATE = 1.1;                               // 유나 목소리의 높이와 빠르기
 // 정해진 한마디는 녹음한 목소리(voice/표정.mp3)로, 그 밖의 말은 폰의 목소리로 낸다
 const player = new Audio(); player.preload = 'auto';
 const clips = {};
@@ -136,9 +138,9 @@ if (RECORDED) for (const id of VOICED) fetch(`voice/${id}.mp3`).then(r => r.ok ?
 player.onended = player.onpause = () => { if (speech.ref === player) { speech.on = false; speech.ref = null; } };
 function say(text, auto) {                                   // auto: 스스로 하는 말. 소리가 막혀 있으면 조용히 넘어간다
   const id = RECORDED && VOICED.find(k => plain(LINES[k]) === plain(text));
-  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
   player.pause(); player.muted = false;
-  if (!id) return sayPhone(text);
+  if (!id) return sayPhone(text, auto);
   speech.ref = player; speech.on = true;
   player.src = clips[id] || `voice/${id}.mp3`;
   player.play().catch(e => {
@@ -149,33 +151,38 @@ function say(text, auto) {                                   // auto: 스스로 
 // 아이폰은 화면을 한 번 눌러야 소리가 허락된다. 첫 누름에 소리 없이 한 번 틀어 둔다
 let unlocked = false;
 function unlock() {
-  if (unlocked || speech.ref || !clips.hello) return;
-  unlocked = true; player.muted = true; player.src = clips.hello;
-  if (window.speechSynthesis) speechSynthesis.speak(new SpeechSynthesisUtterance('')); // 폰 목소리도 함께 허락받는다
+  if (unlocked || speech.ref) return;
+  unlocked = true;
+  if (window.speechSynthesis) speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(' '), {volume:0, lang:'ko-KR'}));
+  if (!clips.hello) return;
+  player.muted = true; player.src = clips.hello;
   player.play().then(() => { if (!speech.ref) player.pause(); }).catch(() => { unlocked = false; }).finally(() => { player.muted = false; });
 }
-function sayPhone(text) {
-  if (!window.speechSynthesis) { flash('이 브라우저에는 목소리 기능이 없어요.'); return; }
-  speechSynthesis.cancel();
+// 유나를 고른다. 고품질을 내려받아 두었으면 그것부터, 유나가 없으면 다른 한국어 목소리
+function yuna() {
+  const id = v => (v.name + ' ' + v.voiceURI).toLowerCase();
+  const rank = v => (/yuna|유나/.test(id(v)) ? 10 : 0) + (/premium|프리미엄/.test(id(v)) ? 2 : /enhanced|고품질|향상/.test(id(v)) ? 1 : 0);
+  return speechSynthesis.getVoices().filter(v => v.lang.replace('_', '-').startsWith('ko')).sort((a, b) => rank(b) - rank(a))[0];
+}
+function sayPhone(text, auto) {
+  if (!window.speechSynthesis) { if (!auto) flash('이 브라우저에는 목소리 기능이 없어요.'); return; }
   const u = new SpeechSynthesisUtterance(text);
-  speech.ref = u;                                            // 붙잡아 두지 않으면 끝 신호가 안 올 수 있다
-  u.lang = 'ko-KR'; u.pitch = 1.35;
-  const voice = speechSynthesis.getVoices().find(v => v.lang.replace('_', '-').startsWith('ko'));
+  speech.ref = u; speech.on = true;                          // 붙잡아 두지 않으면 끝 신호가 안 올 수 있다
+  u.lang = 'ko-KR'; u.pitch = PITCH; u.rate = RATE;
+  const voice = yuna();
   if (voice) u.voice = voice;
-  const mine = () => speech.ref === u;
-  const start = () => { if (mine()) speech.on = true; };
+  const mine = () => speech.ref === u, from = Date.now();
   const stop = () => {
-    if (!mine()) return;
-    speech.on = false; speech.ref = null; clearInterval(watch);
+    clearInterval(watch);
+    if (mine()) { speech.on = false; speech.ref = null; }
   };
-  u.onstart = start;
   u.onend = stop;
-  u.onerror = e => { if (mine() && e.error !== 'canceled' && e.error !== 'interrupted') flash('목소리를 내지 못했어요. (' + e.error + ')'); stop(); };
-  // 시작·끝 신호를 안 주는 브라우저 대비
+  u.onerror = e => { if (mine() && !auto && e.error !== 'canceled' && e.error !== 'interrupted') flash('목소리를 내지 못했어요. (' + e.error + ')'); stop(); };
+  // 끝 신호를 안 주거나 소리가 막힌 브라우저에서 계속 기다리지 않게 한다
   let silent = 0;
   const watch = setInterval(() => {
-    if (!mine()) return clearInterval(watch);
-    if (speechSynthesis.speaking) { silent = 0; start(); } else if (++silent > 8) stop();
+    silent = speechSynthesis.speaking ? 0 : silent + 1;
+    if (!mine() || silent > 8 || Date.now() - from > 4000 + text.length * 350) stop();
   }, 250);
   speechSynthesis.speak(u);
 }
@@ -607,7 +614,7 @@ function snap() {
   if (!name) { $('sample').textContent = '이름을 먼저 적어 주세요.'; return $('nick').focus(); }
   unlock(); startShots(name, false);
 }
-async function startShots(name, guided) {                    // guided: 두기가 손님에게 물어서 하는 등록
+async function startShots(name, guided) {                    // guided: 유나가 손님에게 물어서 하는 등록
   $('nick').blur(); show('shoot'); $('bar').firstChild.style.width = '0';
   $('tell').textContent = '준비하고 있어요. 처음에는 조금 걸려요.';
   const mine = enroll = {name, guided, faces:[], part:0, count:0, busy:true, at:0, seen:Date.now()};
