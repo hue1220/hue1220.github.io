@@ -5,7 +5,7 @@
 <title>탐사차 얼굴</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="robots" content="noindex">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#000000">
 <!-- 홈 화면에 추가하면 주소창 없이 열린다 -->
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
@@ -14,10 +14,11 @@
 <link rel="manifest" href="manifest.json">
 <link rel="apple-touch-icon" href="icon-180.png">
 <style>
-:root{--bg:#fff;--deep:#0d4a50;--soft:#3d6468;--l:max(16px,env(safe-area-inset-left));--r:max(16px,env(safe-area-inset-right));--t:max(12px,env(safe-area-inset-top));--b:max(14px,env(safe-area-inset-bottom))}
+:root{--bg:#000;--ink:#fff;--deep:#0d4a50;--soft:#a9d6d6;--l:max(16px,env(safe-area-inset-left));--r:max(16px,env(safe-area-inset-right));--t:max(12px,env(safe-area-inset-top));--b:max(14px,env(safe-area-inset-bottom))}
+:root.white{--bg:#fff;--ink:#0b3337;--soft:#3d6468}
 *{box-sizing:border-box}
 html,body{margin:0;position:fixed;inset:0;overflow:hidden;overscroll-behavior:none;background:var(--bg)}
-body{color:#0b3337;font:600 16px/1.35 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;word-break:keep-all}
+body{color:var(--ink);font:600 16px/1.35 -apple-system,"Apple SD Gothic Neo","Malgun Gothic","Noto Sans KR","Noto Sans CJK KR",sans-serif;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;word-break:keep-all}
 canvas{position:absolute;inset:0;width:100%;height:100%}
 /* 카메라 영상은 보이지 않게 뒤에서만 쓴다. display:none 이면 아이폰이 멈춘다 */
 video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-events:none}
@@ -56,7 +57,13 @@ button:focus-visible{outline:3px solid #f0a000;outline-offset:2px}
 'use strict';
 const $ = id => document.getElementById(id);
 const canvas = $('c'), g = canvas.getContext('2d');
-const BG = '#fff', TEAL = '#1fc3c0', INK = '#062a30', BROW = '#000';
+// 바탕색: 기본은 검은색. 주소 끝에 ?bg=white 를 붙이면 흰 바탕. 기본을 바꾸려면 아래 줄의 조건만 고친다
+const WHITE = new URLSearchParams(location.search).get('bg') === 'white';
+document.documentElement.classList.toggle('white', WHITE);
+const TEAL = '#1fc3c0', INK = '#062a30';
+const {BG, EDGE, SMILE, BROW} = WHITE
+  ? {BG:'#fff', EDGE:INK, SMILE:INK, BROW:'#000'}
+  : {BG:'#000', EDGE:null, SMILE:'#fff', BROW:'#fff'};
 
 /* ── 표정 ──────────────────────────────────────────
    eye: open(둥근 눈) / arc(웃는 눈)
@@ -90,7 +97,24 @@ function setMood(id) {
 
 /* ── 말하기 ── */
 const speech = {on:false, ref:null};
+// 정해진 한마디는 녹음한 남자아이 목소리(voice/표정.mp3)로, 그 밖의 말은 폰의 목소리로 낸다
+const player = new Audio(); player.preload = 'auto';
+const clips = {};
+for (const id of ORDER) fetch(`voice/${id}.mp3`).then(r => r.ok ? r.blob() : null).then(b => { if (b) clips[id] = URL.createObjectURL(b); }).catch(() => {});
+player.onended = player.onpause = () => { if (speech.ref === player) { speech.on = false; speech.ref = null; } };
 function say(text) {
+  const id = ORDER.find(k => FACES[k].say === text);
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  player.pause();
+  if (!id) return sayPhone(text);
+  speech.ref = player; speech.on = true;
+  player.src = clips[id] || `voice/${id}.mp3`;
+  player.play().catch(e => {
+    if (speech.ref !== player || e.name === 'AbortError') return; // 다른 말로 넘어간 것
+    speech.on = false; speech.ref = null; sayPhone(text);
+  });
+}
+function sayPhone(text) {
   if (!window.speechSynthesis) { flash('이 브라우저에는 목소리 기능이 없어요.'); return; }
   speechSynthesis.cancel();
   const u = new SpeechSynthesisUtterance(text);
@@ -132,7 +156,7 @@ function drawEye(side, p, open) {
   const big = p.size * (1 + side * .1 * p.uneven), rx = 76 * big, ry = 88 * big;
   g.save(); g.translate(side * 142, -22);
   if (eye === 'arc') {
-    line(20, INK);
+    line(20, SMILE);
     const h = 62 * open;
     g.beginPath(); g.moveTo(-58, 30); g.bezierCurveTo(-46, 30 - h * 1.3, 46, 30 - h * 1.3, 58, 30); g.stroke();
   } else {
@@ -152,8 +176,10 @@ function drawEye(side, p, open) {
       oval(ix - r * .3, iy - r * .4, r * .27, r * .29); g.fill();
       oval(ix + r * .34, iy + r * .36, r * .13, r * .13); g.fill();
     }
-    line(14, INK); oval(0, 0, rx, y); g.stroke();            // 안쪽 절반만 보여 7 두께 테두리가 된다
-    if (lidded) g.stroke(lid);
+    if (EDGE) {                                              // 안쪽 절반만 보여 7 두께 테두리가 된다
+      line(14, EDGE); oval(0, 0, rx, y); g.stroke();
+      if (lidded) g.stroke(lid);
+    }
     g.restore();
   }
   g.restore();
