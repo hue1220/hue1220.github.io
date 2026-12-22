@@ -153,9 +153,10 @@ if (RECORDED) for (const id of VOICED) fetch(`voice/${id}.mp3`).then(r => r.ok ?
 player.onended = player.onpause = () => { if (speech.ref === player) { speech.on = false; speech.ref = null; } };
 function say(text, auto) {                                   // auto: 스스로 하는 말. 소리가 막혀 있으면 조용히 넘어간다
   const id = RECORDED && VOICED.find(k => plain(LINES[k]) === plain(text));
-  if (window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) speechSynthesis.cancel();
+  const late = window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending); // 하던 말을 멈춘 바로 뒤에 시키면 아이폰이 새 말까지 버린다
+  if (late) speechSynthesis.cancel();
   player.pause(); player.muted = false;
-  if (!id) return sayPhone(text, auto);
+  if (!id) return sayPhone(text, auto, late);
   speech.ref = player; speech.on = true;
   player.src = clips[id] || `voice/${id}.mp3`;
   player.play().catch(e => {
@@ -166,7 +167,9 @@ function say(text, auto) {                                   // auto: 스스로 
 // 아이폰은 화면을 한 번 눌러야 소리가 허락된다. 첫 누름에 소리 없이 한 번 틀어 둔다
 let unlocked = false;
 function unlock() {
-  if (unlocked || speech.ref) return;
+  if (unlocked) return;
+  if (speech.ref && !speech.began) { unlocked = true; hush(); return say(speech.text); } // 소리가 막혀 못 한 말을 지금 한다
+  if (speech.ref) return;
   unlocked = true;
   if (window.speechSynthesis) speechSynthesis.speak(Object.assign(new SpeechSynthesisUtterance(' '), {volume:0, lang:'ko-KR'}));
   if (!clips.hello) return;
@@ -183,10 +186,10 @@ function hush() {                                            // 하던 말을 �
   speech.on = false; speech.ref = null; speech.end = '멈춤'; player.pause();
   if (window.speechSynthesis) speechSynthesis.cancel();
 }
-function sayPhone(text, auto) {
+function sayPhone(text, auto, late) {
   if (!window.speechSynthesis) { if (!auto) flash('이 브라우저에는 목소리 기능이 없어요.'); return; }
   const u = new SpeechSynthesisUtterance(text);
-  speech.ref = u; speech.on = true; speech.began = false; speech.end = ''; speech.at = 0; // 붙잡아 두지 않으면 끝 신호가 안 올 수 있다
+  speech.ref = u; speech.on = true; speech.began = false; speech.end = ''; speech.at = 0; speech.text = text; // 붙잡아 두지 않으면 끝 신호가 안 올 수 있다
   u.lang = 'ko-KR'; u.pitch = PITCH; u.rate = rate;
   const voice = yuna();
   if (voice) u.voice = voice;
@@ -207,7 +210,7 @@ function sayPhone(text, auto) {
     else if (silent > 8) stop('소리 없음');
     else if (Date.now() - from > 6000 + text.length * 400 / rate) stop('시간 넘김');
   }, 250);
-  speechSynthesis.speak(u);
+  if (late) setTimeout(() => { if (mine()) speechSynthesis.speak(u); }, 200); else speechSynthesis.speak(u);
 }
 
 /* ── 그리기 ── */
@@ -951,6 +954,7 @@ async function speakTo(t, text) {
     if (t.off || t.cut) break;
     const ms = Date.now() - from, early = ms < part.length * 60 / rate - 200; // 다 말했다고 보기에는 너무 빨리 끝남
     if (speech.end === '끝' && !early) { i++; again = 0; continue; }
+    if (!speech.began && ++again < 4) { note('소리 안 남: ' + speech.end); await wait(300 * again); continue; } // 소리 장치가 바뀌는 사이에는 못 낼 수 있어 다시 해 본다
     if (!speech.began) { needTap(); note('소리 막힘'); flash('소리가 막혀 있어요. 화면을 한 번 톡 눌러 주세요.'); t.off = true; break; }
     note(`말 끊김: ${early ? '일찍 끝남' : speech.end} ${(ms / 1000).toFixed(1)}초`);
     if (++again > 2) { i++; again = 0; continue; }
@@ -1124,7 +1128,7 @@ let pressTimer = 0, cut = false;
 const endPress = () => { clearTimeout(pressTimer); pressTimer = 0; };
 canvas.addEventListener('pointerdown', e => {
   if (e.button || !e.isPrimary) return;
-  cut = speech.on || stage === 'talk'; if (cut) { if (ear) ear.cut = true; hush(); }
+  cut = speech.on && speech.began || stage === 'talk'; if (cut) { if (ear) ear.cut = true; hush(); }
   endPress(); pressTimer = setTimeout(() => { pressTimer = 0; wake(); }, 2000);
 });
 canvas.addEventListener('pointerup', () => {
@@ -1179,7 +1183,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, listen:on => { if (st
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes();
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 6;
+const VERSION = 7;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
