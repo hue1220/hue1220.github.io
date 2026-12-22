@@ -152,7 +152,7 @@ const OFTEN = {
   nap:['저 잠깐 쉴게요! 이야기하려면 화면을 톡 눌러 줘요.', '조금 쉬고 있을게요. 부르려면 화면을 톡 눌러 줘요!'],
   slow:['음, 생각이 조금 길어지네요. 잠깐만요!', '조금만 기다려 줘요. 생각하고 있어요!'],
   swap:['어, 다른 분이 왔네요! 다시 말해 줘요.'],
-  finding:['지금 찾고 있어요. 다 찾고 다시 물어봐 줘요!'],
+  finding:['지금 찾고 있어요. 다 찾으면 다시 물어봐 줘요!'],
   locked:['암호를 여러 번 틀려서 잠깐 잠겼어요. 10분 뒤에 다시 해 줘요!'],
   broken:['지금은 서버가 안 돼서 이야기를 못 해요. 조금 뒤에 다시 해 봐요!'],
   deaf:['지금 귀가 잘 안 들려요. 잠깐 뒤에 다시 들어 볼게요!'],
@@ -1338,6 +1338,51 @@ async function whoHere(t, ms = 3000) {
   return {is:!person.here ? 'face' : n >= 4 && best < STRANGE ? 'stranger' : 'hazy'};
 }
 const whoLine = who => who.name ? often('you', who.name) : often(who.is);
+// 두기 자신에 대한 물음 가운데 폰이 아는 것은 AI에 묻지 않고 바로 답한다. 모르는 물음이면 null
+const HOME = ['마스터 휴님', '갱구당공공님', '퀸님'];
+let lastSeen = {text:'', at:0}, lastTopic = {id:'', at:0};
+const COUNT = ['', '한', '두', '세', '네', '다섯', '여섯', '일곱', '여덟', '아홉', '열'], howMany = n => (COUNT[n] || n) + ' 명';
+function knownPeople(more) {
+  const names = people.map(q => q.name);
+  if (!names.length) return {reply:`아직 등록된 얼굴은 없어요. 우리 식구는 ${HOME.join(', ')}이에요! 얼굴 등록을 해 주면 알아볼게요.`, mood:'curious'};
+  return {reply:more ? `그게 다예요! ${names.join(', ')}, 이렇게 ${howMany(names.length)}이에요.` : `${names.join(', ')}, 이렇게 ${howMany(names.length)} 알아요!`, mood:'happy'};
+}
+function selfAnswer(text, left) {
+  const s = text.trim(), short = plain(s).replace(/[^가-힣a-z0-9]/gi, ''), car = window.yunaCar, soon = lastTopic.at && Date.now() - lastTopic.at < 60000 ? lastTopic.id : '';
+  const as = (id, a) => { lastTopic = {id, at:Date.now()}; return a; };
+  if (/찾아/.test(s)) return null;
+  // 등록한 사람, 식구
+  const named = HOME.find(n => short.includes(plain(n).replace(/님$/, '')));
+  if (named && /(알아|알지|아니|기억|등록|누구)/.test(short) && !/(내가|나는|난|나)누/.test(short) && short.length < 22) {
+    const known = people.some(q => plain(q.name).replace(/님$/, '') === plain(named).replace(/님$/, ''));
+    return as('people', known ? {reply:`그럼요! ${named}은 우리 식구잖아요. 얼굴도 기억해요!`, mood:'happy'} : {reply:`${named}은 우리 식구잖아요! 그런데 이 폰에는 아직 얼굴 등록이 안 됐어요.`, mood:'curious'});
+  }
+  if (/등록\S*\s*.{0,8}(사람|얼굴|식구|가족|누구|이름|몇)|(누구|누굴|몇\s*명)\S*\s*등록|누구\s*누구|누구(를|을|까지)?\s*(알아|알고|아니|기억)|(아는|기억하는)\s*(사람|식구|얼굴|이름)/.test(s)) return as('people', knownPeople());
+  if (/(식구|가족)\S*\s*.{0,6}(누구|이름|몇\s*명)|(누가|누구)\S*\s*(우리\s*)?(식구|가족)/.test(s)) return as('people', {reply:`우리 식구는 ${HOME.join(', ')}이에요! 저까지 넷이죠, 헤헤.`, mood:'happy'});
+  if (soon === 'people' && short.length < 14) {
+    if (/또|더|그리고|다야|다예요|다니|전부/.test(short)) return as('people', knownPeople(true));
+    if (/누구|이름|몇명/.test(short) && !/(너|넌|네|니|내|나)/.test(short)) return as('people', knownPeople());
+  }
+  // 지금 보이는 사람 수
+  if (/몇\s*명\S*\s*(보|있)|사람\S*\s*몇\s*명/.test(s)) return as('count', person.here ? {reply:`지금 ${howMany(Math.max(1, crowd.length))} 보여요!`, mood:'happy'} : {reply:'지금은 아무도 안 보여요.', mood:'curious'});
+  // 조금 전에 본 것, 한 말
+  if (/(아까|방금|조금\s*전|좀\s*전|마지막).*(봤|본\s|본거|본게|보였|보이던|찍)/.test(s)) return as('seen', lastSeen.at && Date.now() - lastSeen.at < 1800e3 ? {reply:'아까 본 거요? ' + lastSeen.text, mood:'happy'} : {reply:'아직 본 게 없어요. 뭐가 보이냐고 물어봐 줘요!', mood:'curious'});
+  if (/(아까|방금|조금\s*전|좀\s*전).*(뭐라|무슨\s*말|뭔\s*말|뭘?\s*(말|물어))/.test(s)) {
+    const mine = /(^|\s)(네가|니가|너가|너|넌|두기)/.test(s), line = past.lines.filter(m => m.role === (mine ? 'assistant' : 'user')).at(-1);
+    if (line) return as('said', {reply:`"${line.content.slice(0, 80).replace(/[.!?\s]+$/, '')}" ${mine ? '이렇게 말했어요!' : '이렇게 말했잖아요!'}`, mood:'happy'});
+  }
+  // 탐사차
+  if (/(탐사차|블루투스|허브|바퀴|몸).{0,8}(연결|이어|붙)|^(지금\s*)?연결\s*(됐|돼|되|했)/.test(s)) return as('car', car?.on ? {reply:'네, 탐사차랑 연결됐어요! 찾아보라고 하면 달려갈게요.', mood:'happy'} : {reply:'아직 연결 안 됐어요. 화면을 2초 누르고 탐사차를 눌러 줘요!', mood:'curious'});
+  if (car?.on && /앞.{0,8}(거리|얼마나|몇\s*센)/.test(s)) return as('car', car.state.front >= 2000 ? {reply:'앞으로 2미터 안에는 아무것도 없어요!', mood:'happy'} : {reply:`${Math.max(1, Math.round(car.state.front / 10))}센티미터 앞에 뭐가 있어요!`, mood:'curious'});
+  // 시계, 판, 남은 횟수, 배터리
+  const now = new Date(), h = now.getHours();
+  if (/몇\s*시\s*(야|예요|에요|지|니|냐|인지|인가|이야|[?.!]|$)/.test(s)) return as('time', {reply:`지금 ${h < 6 ? '새벽' : h < 12 ? '아침' : h < 18 ? '낮' : h < 21 ? '저녁' : '밤'} ${h % 12 || 12}시 ${now.getMinutes() ? now.getMinutes() + '분' : ''}이에요!`.replace('시 이에요', '시예요'), mood:'happy'});
+  if (/오늘.{0,6}(며칠|몇\s*일|무슨\s*요일|날짜)/.test(s)) return as('time', {reply:`오늘은 ${now.getMonth() + 1}월 ${now.getDate()}일 ${'일월화수목금토'[now.getDay()]}요일이에요!`, mood:'happy'});
+  if (/(몇\s*판|버전|몇\s*번째\s*판)/.test(s)) return as('ver', {reply:`지금 저는 ${VERSION}판이에요! 자꾸 똑똑해지고 있어요.`, mood:'happy'});
+  if (/(대화|얘기|이야기|말).{0,10}(몇\s*번|얼마나).{0,6}(남|더|할\s*수)|몇\s*번\s*(남|더)/.test(s) && left >= 0) return as('left', {reply:`오늘은 ${left}번 더 이야기할 수 있어요!`, mood:'happy'});
+  if (/배터리/.test(s)) return as('bat', {reply:'배터리는 제가 볼 수 없어요. 화면 위쪽 숫자를 봐 줘요!', mood:'curious'});
+  return null;
+}
 async function seeThing(t, heard) {
   if (!await still(t, 1500) || !camOk()) return often('dim');
   if (FIND.test(heard)) return findThing(t, heard);
@@ -1393,11 +1438,12 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
       if (r.ok) {
         missed = troubles = 0; t.strict = 1; t.talked = true; if (held(t)) t.sureAt = Date.now(); hearRate(r.heard); past.at = Date.now();
         const asked = performance.now(); t.mood = r.mood;
-        const asksWho = r.person || WHO.test(r.heard) && !/찾아/.test(r.heard);
+        const self = selfAnswer(r.heard, r.left), asksWho = !!self || r.person || WHO.test(r.heard) && !/찾아/.test(r.heard);
         if (!asksWho) usedLine(r); if (r.audio && !asksWho) { await keepClip(r.reply, r.audio).catch(() => {}); keepReply(r.reply, r.audio).catch(() => {}); }
         t.first = '';
-        if (asksWho) { const who = await whoHere(t); r.reply = whoLine(who); t.mood = who.name ? 'happy' : 'curious'; }
-        else if (r.look || /찾아\s*(봐|보)/.test(r.heard) || SEE.test(r.heard) && !r.fixed) r.reply = await seeThing(t, r.heard);
+        if (self) { r.reply = self.reply; t.mood = self.mood; }
+        else if (asksWho) { lastTopic = {id:'people', at:Date.now()}; const who = await whoHere(t); r.reply = whoLine(who); t.mood = who.name ? 'happy' : 'curious'; }
+        else if (r.look || /찾아\s*(봐|보)/.test(r.heard) || SEE.test(r.heard) && !r.fixed) { r.reply = await seeThing(t, r.heard); if (r.reply) lastSeen = {text:(t.first ? t.first.split(/(?<=!)/)[0] + ' ' : '') + r.reply, at:Date.now()}; }
         if (t.off) break;
         past.lines = [...past.lines, {role:'user', content:r.heard}, {role:'assistant', content:(t.first ? t.first + ' ' : '') + r.reply, mood:t.mood}].slice(-8);
         const all = asked - from; t.took = `${fast ? '새' : '옛'} 서버 대답 ${(all / 1000).toFixed(1)}초(서버 오가기 ${((all - r.hearMs - r.thinkMs) / 1000).toFixed(1)})`;
@@ -1586,7 +1632,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 26;
+const VERSION = 27;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
