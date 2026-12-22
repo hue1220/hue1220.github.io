@@ -53,6 +53,9 @@ canvas#c{transition:transform .4s}
 #hint{position:absolute;left:0;right:0;top:calc(var(--t) + 2px);text-align:center;color:var(--soft);font-size:14px;pointer-events:none}
 #turn{display:none;position:absolute;left:16px;right:16px;bottom:calc(var(--b) + 62px);text-align:center;pointer-events:none;color:var(--soft)}
 @media(orientation:portrait){#turn{display:block}#hint{top:calc(var(--t) + 34px)}}
+/* 열 때만 잠깐 보이는 판 번호 */
+#badge{position:absolute;left:50%;bottom:var(--b);transform:translateX(-50%);width:max-content;max-width:calc(100% - 32px);padding:8px 18px;border-radius:999px;background:var(--deep);font-size:18px;text-align:center;pointer-events:none;transition:opacity .6s}
+#badge.gone{opacity:0}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -61,6 +64,7 @@ canvas#c{transition:transform .4s}
 <video id="v" playsinline muted></video>
 <div id="name" class="ui" aria-live="polite"></div>
 <div id="state"></div>
+<div id="badge" role="status"></div>
 <div id="hint" class="ui">화면을 2초 누르면 단추가 다시 나와요</div>
 <div id="turn" class="ui">폰을 가로로 눕히면 얼굴이 커져요.</div>
 <button id="talk" class="ui">대화</button>
@@ -129,7 +133,7 @@ const RECORDED = ['hello', 'master', 'ggdgg', 'queen', 'happy', 'surprised', 'cu
 const OFTEN = {
   look:['잠깐만요, 한번 볼게요!', '오, 뭘까요? 볼게요!', '어디 봐요!', '탐험가의 눈으로 볼게요!'],
   seek:['네, 찾아볼게요! 저를 천천히 돌려 줘요.', '탐험 시작! 저를 천천히 돌려 줘요.', '좋아요, 출동! 천천히 돌려 줘요.'],
-  more:['아직 안 보여요. 조금 더 돌려 줘요.', '음, 여긴 없네요. 더 돌려 줘요.', '어디 숨었지? 조금 더 돌려 줘요.'],
+  more:['아직 안 보여요. 조금 더 돌려 줘요.', '음, 여긴 없네요. 더 돌려 줘요.', '어디 숨었을까요? 조금 더 돌려 줘요.'],
   breath:['잠깐만 쉬었다가 다시 볼게요.', '눈이 뻑뻑해요. 조금만 쉴게요.'],
   stop:['네, 그만 찾을게요.', '알겠어요, 여기까지!'],
   lost:['힝, 못 찾았어요. 더 가까이 비춰 주고 다시 시켜 줘요!', '안 보여요. 다른 쪽도 볼까요? 다시 찾아보라고 해 줘요.', '못 찾았어요. 조금 더 가까이서 다시 해 봐요!'],
@@ -144,9 +148,9 @@ const OFTEN = {
   long:['우와, 엄청 길어요! 조금만 짧게 말해 줘요.'],
   limit:['오늘은 이야기를 다 썼어요. 내일 또 놀아요!'],
   // 인사. {} 에는 부르는 이름이 들어간다
-  name:['{}, 안녕하세요!', '어, {}이다! 왔어요?', '우와, {}! 보고 싶었어요!', '{}이다! 신난다, 오늘은 뭐 할까요?', '{}, 어디 갔다 왔어요?'],
+  name:['{}, 안녕하세요!', '어, {}이네요! 왔어요?', '우와, {}! 보고 싶었어요!', '{}이네요! 신나요, 오늘은 뭐 할까요?', '{}, 어디 갔다 왔어요?'],
   nameAm:['{}, 좋은 아침이에요! 잘 잤어요?', '어, {}! 일어났어요?'],
-  namePm:['{}, 오늘 하루 어땠어요?', '{} 왔다! 저 심심했어요. 헤헤.'],
+  namePm:['{}, 오늘 하루 어땠어요?', '{} 왔네요! 저 심심했어요. 헤헤.'],
   other:['{}, 안녕하세요!'],                                 // 가족이 아닌 등록된 사람
   // 대답을 못 할 때도 말없이 있지 않고 까닭을 말한다
   nap:['저 잠깐 쉴게요! 이야기하려면 화면을 톡 눌러 줘요.', '조금 쉬고 있을게요. 부르려면 화면을 톡 눌러 줘요!'],
@@ -159,13 +163,13 @@ const OFTEN = {
   mic:['마이크를 허락해 줘야 들을 수 있어요!'],
   // "내가 누구야?", "뭐가 보여?" 폰이 스스로 알아본 얼굴로 답한다
   you:['{}이잖아요! 헤헤.', '당연히 {}이죠!', '{}이에요! 딱 보면 알아요.'],
-  spot:['{}이 보여요! 또 뭐가 있나 볼게요.', '어, {}이다! 또 뭐가 보이나 볼게요.'],
+  spot:['{}이 보여요! 또 뭐가 있나 볼게요.', '어, {}이네요! 또 뭐가 보이나 볼게요.'],
   spotNew:['어, 사람이 있어요! 누군지는 아직 몰라요. 또 뭐가 있나 볼게요.'],
   stranger:['음, 아직 모르는 얼굴이에요. 얼굴 등록을 해 주면 꼭 기억할게요!', '누군지 아직 몰라요. 얼굴 등록 해 줄래요? 기억하고 싶어요!'],
   nobody:['아직 등록된 얼굴이 하나도 없어요. 화면을 2초 누르고 얼굴 등록을 해 줘요!'],
   hazy:['음, 헷갈려요. 조금 더 가까이서 저를 똑바로 봐 줘요!'],
-  short:['안녕하세요!', '어, 또 왔네요!', '헤헤, 여기 있었네요!', '오, 찾았다!', '까꿍! 헤헤.'],
-  guest:['어, 처음 보는 분이다! 저는 꼬마 탐험가 두기예요.', '우와, 손님이다! 저는 두기예요. 눈이 좀 크죠?'],
+  short:['안녕하세요!', '어, 또 왔네요!', '헤헤, 여기 있었네요!', '오, 찾았어요!', '까꿍! 헤헤.'],
+  guest:['어, 처음 보는 분이네요! 저는 꼬마 탐험가 두기예요.', '우와, 손님이네요! 저는 두기예요. 눈이 좀 크죠?'],
   met:[LINES.again, '어, 또 만났네요! 헤헤.']
 };
 const lastPick = {};                                         // 방금 쓴 것
@@ -1632,13 +1636,22 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 28;
+const VERSION = 29;
 $('ver').textContent = VERSION + '판';
+let badgeOff;
+function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
+  $('badge').textContent = VERSION + '판 · ' + t; $('badge').classList.remove('gone');
+  clearTimeout(badgeOff); badgeOff = setTimeout(() => $('badge').classList.add('gone'), ms);
+}
+badge('최신인지 확인하는 중', 12000);
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
-  if (!(v > VERSION) || ear || !$('who').hidden || sessionStorage.getItem('yunaFaceNew') === String(v)) return;
+  if (!v) throw 0;
+  if (v <= VERSION) return badge('최신이에요', 4000);
+  if (ear || !$('who').hidden || sessionStorage.getItem('yunaFaceNew') === String(v)) return badge(`새 ${v}판이 있어요. 닫았다가 다시 열어 줘요`, 8000);
+  badge(`새 ${v}판으로 바꾸는 중`, 8000);
   sessionStorage.setItem('yunaFaceNew', v); location.reload();
-}).catch(() => {});
+}).catch(() => badge('최신인지 확인을 못 했어요', 5000));
 </script>
 <script src="robot.js?v=4"></script>
 </body>
