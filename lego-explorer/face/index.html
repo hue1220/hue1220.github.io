@@ -49,6 +49,7 @@ canvas#c{transition:transform .4s}
 #who .plain{background:#e3eeee;color:#0b3337}
 #shoot{display:flex;gap:14px;align-items:center}#shot{width:150px;height:150px;border-radius:14px;background:#111;flex:none;position:static;transform:scaleX(-1)}
 #bar{height:8px;border-radius:4px;background:#d5e3e3;margin-top:8px;overflow:hidden}#bar i{display:block;height:100%;width:0;background:#0d4a50}
+#now{position:absolute;left:0;right:0;bottom:max(4px,env(safe-area-inset-bottom));text-align:center;color:#8fb5b5;font-size:13px;pointer-events:none}.beside #now{display:none}
 #hint{position:absolute;left:0;right:0;top:calc(var(--t) + 2px);text-align:center;color:var(--soft);font-size:14px;pointer-events:none}
 #turn{display:none;position:absolute;left:16px;right:16px;bottom:calc(var(--b) + 62px);text-align:center;pointer-events:none;color:var(--soft)}
 @media(orientation:portrait){#turn{display:block}#hint{top:calc(var(--t) + 34px)}}
@@ -60,6 +61,7 @@ canvas#c{transition:transform .4s}
 <video id="v" playsinline muted></video>
 <div id="name" class="ui" aria-live="polite"></div>
 <div id="state"></div>
+<div id="now" aria-hidden="true"></div>
 <div id="hint" class="ui">화면을 2초 누르면 단추가 다시 나와요</div>
 <div id="turn" class="ui">폰을 가로로 눕히면 얼굴이 커져요.</div>
 <button id="talk" class="ui">대화</button>
@@ -761,7 +763,29 @@ function restFor(e) {                                          // 오류에 따�
 }
 const LIVE = ['facing', 'listen', 'think', 'talk'];
 const busy = () => document.hidden || !seeing || !$('who').hidden || !!chat || !!enroll || !!test; // 대화할 수 없는 화면
+function nowDoing() {                                         // 화면 맨 아래 작은 글씨. 어디에서 멈췄는지 보고 고치려고 둔다
+  const who = person.who, names = people.map(q => q.name).join(', ');
+  if (ear) {
+    if (!ear.mic) return who + ' · 마이크 켜는 중';
+    if (stage === 'think') return who + ' · 생각 중';
+    if (stage === 'talk') return who + ' · 말하는 중(톡 누르면 멈춤)';
+    return ear.hearing ? `${who || ear.name} · ${stage === 'listen' ? '말소리 들림' : '듣는 중'} · 소리 ${Math.min(99, Math.round(ear.level * 1000))} / 기준 ${Math.round(ear.need * 1000)}` : who + ' · 들을 준비 중';
+  }
+  if (!seeing || !cam) return '카메라 꺼짐';
+  if (!finder) return '얼굴 찾기 준비 중';
+  if (Date.now() - frameAt > 2000) return '카메라 화면이 멈춤';
+  if (!person.here) return '얼굴 찾는 중';
+  if (!people.length) return '이 브라우저에 등록된 얼굴이 없어요. 화면을 2초 누르고 "얼굴 등록"을 눌러 주세요';
+  if (!who) return !reader ? '얼굴 비교 준비 중' : guest || guestFace ? `모르는 얼굴 · 비슷함 ${closest.toFixed(2)} · 등록됨: ${names}` : `누구인지 보는 중 · 비슷함 ${Math.max(0, closest).toFixed(2)}`;
+  if (!familyId(who)) return `${who} · 대화 이름이 아니에요. 마스터 휴님, 갱구당공공님, 퀸님으로 등록해 주세요`;
+  if (!password) return who + ' · 가족 암호가 필요해요. 화면을 톡 눌러 주세요';
+  if (!armed) return who + ' · 화면을 톡 눌러 주세요';
+  if (Date.now() < pause.until) return `${who} · 쉬는 중: ${why(pause.why)} ${pause.why === 'ear' ? lastTalk : ''}`;
+  return who + (speech.on ? ' · 인사하는 중' : ' · 준비 중');
+}
 function tend() {                                            // 대화를 시작할 때인지, 멈출 때인지 살핀다
+  const line = document.hidden || test ? '' : nowDoing() + ' · ' + VERSION + '판';
+  if ($('now').textContent !== line) $('now').textContent = line;
   if (ear) { if (busy()) endTalk(); return; }
   const family = person.here && familyId(person.who), ready = family && !busy() && stage === 'facing' && !greet && !greeted && !speech.on;
   if (!flashTimer && !test) $('state').textContent = !armed && !busy() && password && people.some(q => familyId(q.name)) ? '화면을 한 번 톡 눌러 주세요.' : '';
@@ -820,7 +844,7 @@ function listen(t) {
     const out = () => { if (sent) return; sent = true; done({sound:end === 'said' && parts.length ? new Blob(parts, {type:rec.mimeType || 'audio/mp4'}) : null, dead:end === 'dead'}); };
     const finish = how => {
       if (end) return;
-      end = how || 'drop'; clearInterval(tick);
+      end = how || 'drop'; clearInterval(tick); t.hearing = false;
       if (rec.state === 'inactive') return out();
       setTimeout(out, 1500); rec.stop();                     // 끝 신호가 안 와도 이어 간다
     };
@@ -834,7 +858,8 @@ function listen(t) {
       t.an.getFloatTimeDomainData(buf);
       const rms = Math.sqrt(buf.reduce((a, x) => a + x * x, 0) / buf.length);
       if (rms) flat = 0; else if (ms - (flat ||= ms) > 1000) return finish('dead'); // 완전한 0은 조용한 것이 아니라 마이크가 멈춘 것
-      const isLoud = rms > Math.max(.008, t.floor * 2.5) * t.strict;
+      t.level = rms; t.need = Math.max(.008, t.floor * 2.5) * t.strict;
+      const isLoud = rms > t.need;
       if (!isLoud) t.floor = Math.min(.05, t.floor + (rms - t.floor) * .05);
       loud = isLoud ? loud + 1 : 0;
       if (isLoud) { quietAt = ms; if (spokeAt) voiced++; }
@@ -845,7 +870,7 @@ function listen(t) {
         else if (ms - spokeAt > 20000) { t.floor = Math.max(t.floor, Math.min(.05, low)); finish('said'); } // 계속 시끄러운 곳이면 기준을 올린다
       } else if (ms - from > 6000 && !loud) finish('drop');
     }, 50);
-    rec.start();
+    rec.start(); t.hearing = true; t.level = t.need = 0;
   });
 }
 const b64 = blob => new Promise((ok, no) => { const f = new FileReader(); f.onload = () => ok(f.result.split(',')[1]); f.onerror = no; f.readAsDataURL(blob); });
@@ -931,7 +956,7 @@ setRate(rate);
 $('rate').oninput = () => setRate(+$('rate').value);
 $('rate').onchange = () => say('이 정도 빠르기면 어때요?');
 for (const n of ['touchend', 'click']) document.addEventListener(n, arm, true);
-setInterval(tend, 200);
+setTimeout(() => setInterval(tend, 200));
 
 /* ── 카메라와 함께 켜 두는 시험 ── */
 let test = null, starting = false;
@@ -1055,7 +1080,7 @@ window.robotFace = {set:setMood, say, moods:ORDER, person, listen:on => { if (st
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes();
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 1;
+const VERSION = 2;
 $('ver').textContent = VERSION + '판';
 fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(t => {
   const v = +(t.match(/const VERSION = (\d+)/) || [])[1];
