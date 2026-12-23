@@ -105,7 +105,7 @@ function powerCame(mv, charging) {
   power.low = mv < 7200 && !charging ? power.low + 1 : 0;    // 잠깐 떨어진 것에 속지 않게 두 번 이어서 볼 때만 믿는다
   const was = power.empty; power.empty = !charging && (was ? mv < 7000 : mv < 6800 && power.low >= 2);
   if (power.empty && !was) { power.toldAt = 0; if (following) followOff(); }
-  if (power.low < 2 || Date.now() - power.toldAt < (power.empty ? 10 : 30) * 60e3 || !on || finding || act.busy || rolling || scanning || chatting()) return;
+  if (power.low < 2 || Date.now() - power.toldAt < (power.empty ? 10 : 30) * 60e3 || !on || finding || act.busy || rolling || scanning || chatting() || mum && !power.empty) return; // "조용히 해"라고 한 뒤에는 급한 것만 말한다
   power.toldAt = Date.now(); log(`허브 배터리 ${mv}mV`); robotFace.say(line1(power.empty ? 'empty' : 'low'), true);
 }
 robotFace.battery = () => {                                  // "배터리 얼마 남았어?"의 대답
@@ -731,7 +731,7 @@ function buddy() {                                           // 갱구당공공�
 // 얼굴은 보이는데 멀어서 누구인지 모를 때. 1.7m쯤부터는 얼굴이 작아 알아보지 못해서 조금 다가가 본다
 const unknown = () => person.who || guest || guestFace ? null : spot();
 function sayFollow(k, gap) {                                 // 같은 말을 자주 해서 성가시지 않게
-  if (Date.now() - (spokeAt1[k] || 0) < gap * 60e3 || Date.now() - saidAt < 15e3) return;
+  if (mum || Date.now() - (spokeAt1[k] || 0) < gap * 60e3 || Date.now() - saidAt < 15e3) return;
   spokeAt1[k] = Date.now(); robotFace.say(line1(k), true);
 }
 // 사용자가 "멈춰"나 톡으로 멈춘 것을 알린다(집을 돌아다니던 map.js 가 듣는다). 혼자 놀거나 돌아다니던 중이었으면 true
