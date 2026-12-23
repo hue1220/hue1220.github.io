@@ -551,8 +551,8 @@ async function goTo(goal, close = 120, far = reach() + 300) {
 /* 심부름 길. 거리 센서가 문틀을 벽으로 잘못 적어 길이 끊겨 보일 때가 많다.
    끊긴 곳 앞까지 가서 똑바로 보고, 열려 있으면 지도를 고쳐 계속 간다. 정말 막혔으면 'noway' */
 async function travel(goal, close) {
-  const p = kit().pos;
-  for (let i = 0; i < 5; i++) {
+  const p = kit().pos; let shut = 0;                         // 정말 막힌 것을 세 번 보면 그만둔다. 덜 그린 지도라 끊겨 보인 것이면 계속 확인하며 간다
+  for (let i = 0; i < 12; i++) {
     if (await goTo(goal, close, 99999) === 'ok') return 'ok';
     const hard = map.paths(p, 99999), soft = map.paths(p, 99999, true), line = []; let c = map.at(goal.x, goal.y); if (c < 0 || soft.cost[c] === Infinity) return 'noway';
     for (; c >= 0; c = soft.prev[c]) line.unshift(c);
@@ -561,7 +561,8 @@ async function travel(goal, close) {
     const from = map.spot(line[k]), to = map.spot(line[Math.min(line.length - 1, cut + 8)]);
     await goTo(from, 90, 99999); await step('T', turnTo(Math.atan2(to.y - p.y, to.x - p.x) / RAD - p.th)); await settled();
     const free = await kit().room(); map.checked(p, free); map.beam(p, p.th, free); log(`길이 끊긴 곳 확인: 앞 ${Math.round(free / 10)}cm`);
-    if (free < farFrom(to) - EYE) { map.ahead(p, EYE + 15 + free, 0); if (i > 1) return 'noway'; }
+    if (free < farFrom(to) - EYE) { map.ahead(p, EYE + 15 + free, 0); if (++shut > 2) return 'noway'; }
+    else await step('D', clamp(Math.min(free - 250, farFrom(to)), 60, 400)); // 눈으로 트인 것을 봤으면 지도가 좁다고 해도 지나가 본다
   }
   return 'noway';
 }
