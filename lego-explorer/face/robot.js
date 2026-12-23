@@ -284,7 +284,12 @@ async function backOff(mm = BACK) {
 /* 바퀴를 굴린다. 걸리거나 헛돌면 스스로 뒤로 빠져나와 본다. 빠져나오면 앞으로 가던 것은 앞이 막힌 것('near', freed)으로 알리고, 돌던 것은 한 번 더 돌아 본다.
    못 빠져나오거나 1분 안에 네 번째 걸리면 'stuck': 부른 쪽이 도와 달라고 한다 */
 async function rove(kind, value) {
-  let r = await wheel(kind, value); if (!jammed(r.why)) return r;
+  let r = await wheel(kind, value);
+  if (kind === 'T' && Math.abs(r.went) >= 20 && !tuneCame) { // 돌 때 한쪽 바퀴만 돌았는지. 허브는 자이로만 맞으면 다 돈 것으로 안다
+    const t = await askTune(), [l, m] = t ? [Math.abs(t.left), Math.abs(t.right)] : [1, 1];
+    if (Math.min(l, m) < Math.max(l, m) * .6) log(`${l < m ? '왼' : '오른'}쪽 바퀴가 덜 돎: 왼 ${l}°, 오른 ${m}°`);
+  }
+  if (!jammed(r.why)) return r;
   const went = r.went; log(`걸림(${kind}${Math.round(value)}): ${r.why === 'slip' ? '헛돎' : '바퀴가 안 돎'}`);
   freed = freed.filter(t => Date.now() - t < 60e3);
   if (kind === 'D' && value < 0 || freed.length >= 3 || !await backOff()) return {...r, why:'stuck'};
@@ -653,6 +658,7 @@ const SAY = {
   tuneGo:['바퀴를 맞춰 볼게요! 벽 보고 왔다 갔다 할 거예요.', '제 바퀴가 얼마나 큰지 재 볼게요!'], tuned:['바퀴를 다 맞췄어요! 이제 더 잘 갈 수 있어요.', '다 쟀어요! 이제 거리를 잘 맞출 수 있어요.'],
   tunedHalf:['거리는 맞췄는데, 도는 각도는 잘 못 쟀어요.'], tuneWall:['평평한 벽에서 1미터쯤 앞에, 벽을 보게 놓아 줄래요?'],
   tuneBad:['잰 값이 들쑥날쑥해서 안 바꿨어요. 평평한 벽 앞에서 다시 해 볼까요?'], tuneOld:['허브에 새 코드를 넣어야 바퀴를 맞출 수 있어요.'],
+  doorOut:['문밖으로 나왔어요! 여기서 멈출게요.', '짜잔, 밖으로 나왔어요!'], doorShut:['문이 닫혀 있어요. 열어 줄래요?'], doorLost:['나가는 곳이 안 보여요. 문이 닫혀 있으면 열어 줄래요?'], doorHard:['문은 보이는데 지나가기가 어려워요. 문을 활짝 열어 줄래요?'],
   nearBy:['앞이 막혀서 더는 못 가요. 저기 앞에 있어요!'],
   freed:['어이쿠, 걸렸어요! 뒤로 빠져나왔으니 다른 쪽으로 가 볼게요.', '으앗, 바퀴가 걸렸네요. 살짝 물러날게요!', '어라, 뭐에 걸렸어요. 뒤로 가서 다시 해 볼게요!'],
   detour:['앞이 막혔네요. 돌아갈 길을 찾아볼게요!', '음, 옆으로 돌아가 볼까요?', '길이 막혔어요! 다른 길을 탐험해 볼게요.'],
@@ -684,11 +690,11 @@ function line1(k) {                                          // 같은 말을 �
   return all[lastLine[k]];
 }
 robotFace.lines = Object.values(SAY).flat();
-let finding = false;
+let finding = false, atDoor = 0;                              // atDoor: "문 쪽으로 가"로 문 앞에 온 때
 const LOOKS = [0, 50, -50];                                  // 처음 도는 순서. 뒤에서는 -50, 0, 50
 async function seek({what, look, say, off:stop}) {
   if (finding) return line1('already');
-  const kind = THINGS.find(k => k[0].test(what)), job = {look, kind:kind?.[1], tall:kind?.[2] || TALLS.find(k => k[0].test(what))?.[1], near:false, noAsk:!password, what, ...(lastGoal.what === what ? {name:lastGoal.name, walk:lastGoal.walk, flat:lastGoal.flat} : {}), net:new AbortController()}; // 암호가 없으면 사진을 보내지 않는다. 틀린 암호로 세면 서버가 잠긴다
+  const kind = THINGS.find(k => k[0].test(what)), job = {look, kind:kind?.[1], tall:kind?.[2] || TALLS.find(k => k[0].test(what))?.[1], near:false, noAsk:!password, what, ...(lastGoal.what === what ? {name:lastGoal.name, walk:lastGoal.walk, flat:lastGoal.flat, exit:lastGoal.exit} : {}), net:new AbortController()}; // 암호가 없으면 사진을 보내지 않는다. 틀린 암호로 세면 서버가 잠긴다
   if (job.walk) halted();                                     // 어디에 가 있으라고 했으니 돌아다니기는 그만한다
   finding = true; brake(); if (act.busy) stopAll();           // 하던 움직임이 끝나기를 기다린다
   for (const from = Date.now(); (scanning || act.busy) && Date.now() - from < 6000;) await sleep(50);
@@ -700,10 +706,16 @@ async function seek({what, look, say, off:stop}) {
     if (!things && job.kind) { loadThings().catch(() => {}); }
     log(`찾기 시작: ${what.slice(0, 30)}${robotFace.heard ? ` (들은 말 "${robotFace.heard.slice(0, 40)}")` : ''}`); speak(line1(job.walk ? 'goStart' : 'start'));
     if (job.kind && !things) for (const from = Date.now(); !things && Date.now() - from < 15000;) await pause(200);
+    if (job.exit) {                                          // 방금 문 앞에 왔으면 문이 너무 가까워 카메라로는 안 보인다. 거리부터 재 본다
+      if (!canGo()) return line1('noWheel');
+      await headTo(0);
+      if (Date.now() - atDoor < 180e3 || now1.front < 600) { if (now1.front < 450) await backOff(); const gap = await findGap(pos.th, 60), end = gap && await passDoor(job, gap, speak); if (end) { atDoor = 0; await talk; return end; } }
+    }
     const from = Date.now(), bad = []; facing1 = 0; newTrail();
     for (let again = 0; again < 3; again++) {
       const hit = await sweep(job, bad, speak); log(`둘러보기 ${secs(from)}`);
       if (hit?.fail) { await talk; return trouble(hit.fail, line1('noBack')); }
+      if (!hit && job.exit && again < 2 && await intoRoom()) continue;
       if (!hit) break;
       // 흐릿하게 본 것은 그쪽을 보며 한 번 더 확인한다
       if (!canGo()) { await headTo(clamp(turnTo(hit.at - facing1), -70, 70)); if (!hit.sure && !await lookHere(job, 3, 0)) { bad.push(hit.at); continue; } await talk; return line1('there'); }
@@ -718,7 +730,7 @@ async function seek({what, look, say, off:stop}) {
       const answer = await goTo(job, way, hit.far, speak);
       await talk; return answer;
     }
-    await headTo(0); await talk; return canGo() ? line1('none') : line1('noneHead');
+    await headTo(0); await talk; return job.exit ? line1('doorLost') : canGo() ? line1('none') : line1('noneHead');
   } catch (e) {
     if (e instanceof Bad) return trouble(e.message, line1('noGo'));
     if (!(e instanceof Quit)) { stopAll(); tellNote('찾기 오류: ' + e.message); return e.message === 'camera' ? line1('camera') : line1('oops'); }
@@ -783,7 +795,7 @@ async function arrive(job, hit = null, side = 1) {
     if (!['ok', 'time'].includes(r.why)) break;
   }
   for (let i = 0; i < 3; i++) { const d = await room(); if (d < 320 || d > 1500) break; const r = await rove('D', clamp(d - 240, 30, 400)); if (r.why !== 'ok') break; }
-  await squareUp(); return line1(job.walk ? 'arrived' : 'found');
+  await squareUp(); if (/문$/.test(job.name || '') && !/창문/.test(job.name)) atDoor = Date.now(); return line1(job.walk ? 'arrived' : 'found');
 }
 async function faceIt(job, hit = null, side = 1) {
   let backed = false;
@@ -800,7 +812,113 @@ async function faceIt(job, hit = null, side = 1) {
   }
   return line1(backed && !hit ? 'lost' : job.walk ? 'arrived' : 'found');
 }
+/* ── "문밖으로 나가" ──
+   카메라로 문을 찾아 다가가며 몸을 좌우로 돌려 앞 거리를 잰다. 양옆은 가깝고 가운데만 멀리 트인 곳이 열린 문이다.
+   그 가운데 앞에 문과 똑바로 선 뒤, 바닥 끝을 살피며 15cm씩 지나가 문에서 45cm 나온 곳에 멈춘다 */
+const OUT = 450, SIDE = 70;                                  // 문을 지나 더 가는 거리(mm), 좌우로 재는 각도
+async function turnBeams(angle, all) {                       // 돌면서 잰 거리를 모은다. a: 몸의 자리(pos.th)로 센 방향
+  const base = pos.th; let at = now1.at;
+  const watch = setInterval(() => { if (now1.at === at) return; at = now1.at; if (now1.moving && Math.abs(now1.went) > 2) all.push({a:base + now1.went, d:now1.front + 90}); }, 20);
+  try { const r = await rove('T', angle); if (!['ok', 'time'].includes(r.why)) throw new Bad(r.why); } finally { clearInterval(watch); }
+}
+function gapsOf(beams, mid) {                                // 잰 거리에서 문처럼 트인 곳들. {x, y: 문 가운데, th: 나가는 방향, wide}
+  const BIN = 4, n = Math.floor(2 * (SIDE + 6) / BIN), bins = Array(n).fill(0);
+  for (const b of beams) { const i = Math.floor((turnTo(b.a - mid) + SIDE + 6) / BIN); if (i >= 0 && i < n) bins[i] = bins[i] ? Math.min(bins[i], b.d) : b.d; }
+  const seen = bins.map((d, i) => ({d, a:mid - SIDE - 6 + (i + .5) * BIN})).filter(b => b.d), out = [];
+  for (let i = 1; i < seen.length - 1; i++) for (let k = i; k < seen.length - 1; k++) {
+    const l = seen[i - 1], m = seen[k + 1], edge = Math.max(l.d, m.d); if (edge > 1500) continue;
+    if (Math.min(...seen.slice(i, k + 1).map(b => b.d)) < edge + 300) break;
+    const [p, q] = [l, m].map(b => ({x:pos.x + b.d * Math.cos(b.a * RAD), y:pos.y + b.d * Math.sin(b.a * RAD)})), wide = Math.hypot(p.x - q.x, p.y - q.y);
+    if (wide < 350 || wide > 1500) continue;
+    const th = Math.atan2(q.y - p.y, q.x - p.x) / RAD - 90;  // p 는 오른쪽, q 는 왼쪽 문틀이라 이쪽이 바깥이다
+    out.push({x:(p.x + q.x) / 2, y:(p.y + q.y) / 2, th, wide, a:(l.a + m.a) / 2}); break;
+  }
+  return out;
+}
+let swept = [];                                              // 문틈을 찾으며 마지막으로 잰 거리들
+async function findGap(toward = pos.th, within = 40) {       // toward 쪽으로 트인 문. 없으면 null. 끝나면 toward 를 본다
+  const all = []; await turnBeams(turnTo(toward - SIDE - pos.th), []); await pause(150); await turnBeams(SIDE * 2, all); await pause(150); swept = all;
+  const got = gapsOf(all, toward).filter(g => Math.abs(turnTo(g.a - toward)) < within).sort((a, b) => Math.abs(turnTo(a.a - toward)) - Math.abs(turnTo(b.a - toward)))[0] || null;
+  log('문틈: ' + (got ? `${Math.round(turnTo(got.a - toward))}°, 너비 ${Math.round(got.wide / 10)}cm, ${Math.round(wayTo(got).far / 10)}cm 앞` : '없음'));
+  await turnBody(turnTo((got ? got.a : toward) - pos.th)); return got;
+}
+async function doorState(job) {                              // 사진 한 장으로 묻는다: 'open', 'shut', 'no'(문이 아님), ''(모름)
+  if (job.noAsk || !mayAsk1() || typeof askServer !== 'function') return '';
+  await headTo(0, 15); await ready(250); asks.push(Date.now()); let r = null;
+  askServer({action:'look', heard:'사진 앞쪽에 방에서 나가는 문이 있는지 봐. 가운데에 뚫린 문틀이 있어 그대로 앞으로 가면 방 밖으로 나갈 수 있으면 "열림", 문이 닫혀 있으면 "닫힘", 열린 문짝의 면이나 벽, 가구, 방 안쪽이 보이면 "아님"이라고 한 낱말로만 말해.', image:jpeg(copyOf(768)), history:[]}, job.net).then(x => { r = x || {}; }, () => { r = {}; });
+  while (!r) await pause(80);
+  await headTo(0, 0); const said = r.ok && r.reply || ''; log(`문 물음: ${r.ok ? said.slice(0, 20) : '오류 ' + r.error}`);
+  return /닫/.test(said) ? 'shut' : /아님|아니|없/.test(said) ? 'no' : /열/.test(said) ? 'open' : '';
+}
+async function floorGuard() {                                // 지금 바닥 밝기의 1/4보다 어두워지면 허브가 바닥 끝으로 보고 멈춘다
+  if (!hasFloor) return false;
+  const all = []; for (let at = 0, from = Date.now(); all.length < 5 && Date.now() - from < 2000; await pause(40)) if (now1.at !== at) { at = now1.at; if (now1.floor >= 0) all.push(now1.floor); }
+  const mid = all.length ? middle(all) : 0; if (all.length < 3 || mid < 8) return false;
+  const gate = clamp(Math.round(mid * .25), 3, 15); tell('G' + gate); log(`바닥 밝기 ${mid}, 끝 기준 ${gate}`); return true;
+}
+async function passDoor(job, gap, speak) {                   // 문 가운데 앞에 똑바로 선 뒤 지나간다
+  let asked = false;
+  for (let i = 0; i < 6; i++) {
+    const c = Math.cos(gap.th * RAD), s = Math.sin(gap.th * RAD), back = (gap.x - pos.x) * c + (gap.y - pos.y) * s, off1 = (gap.y - pos.y) * c - (gap.x - pos.x) * s; // 문까지 남은 거리, 가운데에서 비킨 거리
+    if (Math.abs(off1) > 60 && i < 4 || back > 750) {         // 문 앞 50cm, 가운데로
+      const spot1 = {x:gap.x - 500 * c, y:gap.y - 500 * s}, w = wayTo(spot1);
+      if (w.far > 60) {
+        await turnBody(w.angle); const r = await rove('D', Math.min(400, w.far)); if (r.why === 'near' && !r.freed) { const why = await around(spot1, speak); if (why !== 'ok') return why === 'noway' ? line1('doorHard') : trouble(why, line1('noGo')); }
+        else if (!['ok', 'time', 'near'].includes(r.why)) return trouble(r.why, line1('noGo'));
+      }
+      if (wayTo(spot1).far > 200) continue;
+      await turnBody(turnTo(gap.th - pos.th)); const again = await findGap(gap.th, 35); if (again) gap = again; continue; // 가까이에서 다시 재면 더 정확하다
+    }
+    await turnBody(turnTo(gap.th - pos.th));
+    if (!asked) { asked = true; const is = await doorState(job); if (is === 'no') return ''; if (is === 'shut') return line1('doorShut'); }
+    if (gap.wide < 450) log('문틈이 좁게 재어짐');
+    await floorGuard(); log(`문으로 나가기: ${Math.round(back / 10)}cm 앞, 비킴 ${Math.round(off1 / 10)}cm`);
+    const end = {x:gap.x + OUT * c, y:gap.y + OUT * s}; let again = false;
+    for (let step = 0; step < 12; step++) {
+      const w = wayTo(end); if (w.far < 60 || Math.abs(w.angle) > 80) return line1('doorOut');
+      if (Math.abs(w.angle) >= 5) await turnBody(clamp(w.angle, -30, 30));
+      const r = await rove('D', Math.min(150, Math.max(40, w.far))), out = (pos.x - gap.x) * c + (pos.y - gap.y) * s;
+      if (r.why === 'edge') { await rove('D', -150); return line1('edge'); }
+      if (r.why === 'near' && !r.freed && out > 200) return line1('doorOut'); // 이미 나왔고 맞은편에 닿았다
+      if (r.why === 'near') { again = true; break; }          // 문틀에 걸렸거나 앞이 막혔다. 물러나 다시 잰다
+      if (!['ok', 'time'].includes(r.why)) return trouble(r.why, line1('noGo'));
+    }
+    if (!again) return line1('doorOut');
+    await backOff(); const now = await findGap(gap.th, 35); if (!now) return line1('doorHard'); gap = {...now};
+  }
+  return line1('doorHard');
+}
+async function intoRoom() {                                  // 문짝 뒤나 구석에 있으면 문틀이 안 보인다. 한 바퀴 재어 가장 트인 쪽으로 나온다
+  await headTo(0); const all = []; await turnBeams(175, all); await turnBeams(175, all); let best = null;
+  for (let a = 0; a < 360; a += 10) { const near = all.filter(b => Math.abs(turnTo(b.a - a)) < 16); if (!near.length) continue; const d = Math.min(...near.map(b => b.d)); if (!best || d > best.d) best = {a, d}; }
+  if (!best || best.d < 600) return false;
+  log(`트인 쪽으로: ${Math.round(turnTo(best.a - pos.th))}°, ${Math.round(best.d / 10)}cm`); await turnBody(turnTo(best.a - pos.th));
+  for (let left = Math.min(900, best.d - 450); left > 60;) { const go = Math.min(400, left), r = await rove('D', go); if (jammed(r.why)) throw new Bad(r.why); if (r.why !== 'ok') break; left -= go; }
+  return true;
+}
+async function leave(job, angle, speak) {                    // 카메라로 본 문(angle)으로 다가가 나간다
+  let toward = pos.th + angle, lost = 0;
+  for (let i = 0; i < 14; i++) {
+    const gap = await findGap(toward); let moved = !!gap; // moved: 자리를 크게 옮겨 문이 어느 쪽인지 처음부터 다시 봐야 하는 때
+    if (gap) { const end = await passDoor(job, gap, speak); if (end) return end; if (++lost > 3 || !await intoRoom()) return line1('doorLost'); }
+    const free = gap ? 2000 : await room();
+    if (gap) ;                                               // 트인 곳이 문이 아니었다. 자리를 옮겼으니 다시 본다
+    else if (free < 650) {
+      const is = await doorState(job); if (is === 'shut') return line1('doorShut');
+      if (++lost > 3) return line1('doorLost');
+      // 문짝이나 가구가 앞을 가렸다. 좌우 가운데 더 트인 쪽으로 비켜서 다시 본다. 둘 다 막혔으면 방 안쪽으로 나온다
+      const open = side => Math.min(2000, ...swept.filter(b => Math.abs(turnTo(b.a - toward) - 55 * side) < 14).map(b => b.d)), side = open(1) > open(-1) ? 1 : -1; moved = true;
+      log(`가려짐: 왼쪽 ${Math.round(open(1) / 10)}cm, 오른쪽 ${Math.round(open(-1) / 10)}cm`);
+      if (open(side) > 800) { await turnBody(turnTo(toward + 55 * side - pos.th)); const r = await rove('D', Math.min(400, open(side) - 400)); if (!['ok', 'time', 'near'].includes(r.why)) return trouble(r.why, line1('noGo')); await turnBody(turnTo(toward - pos.th)); }
+      else if (!await intoRoom()) return line1('doorLost');
+    } else { const r = await rove('D', Math.min(350, free - 450)); if (!['ok', 'time', 'near'].includes(r.why)) return trouble(r.why, line1('noGo')); }
+    let hit = await peek(job); if (!hit && moved) { const s = await sweep(job, [], speak); hit = s?.at === undefined ? null : {angle:turnTo(s.at - facing1)}; await headTo(0); }
+    if (hit) toward = pos.th + hit.angle; else if (++lost > 3) return line1('doorLost'); else toward = pos.th;
+  }
+  return line1('doorLost');
+}
 async function goTo(job, angle, far, speak) {
+  if (job.exit) return leave(job, angle, speak);
   let gone = 0, lost = 0, turned = 0, wrong = 0, bumped = false, goal = null, sides = 0, asked = 0, looked = 0;
   const detour = async (what = '') => {                      // 막힌 앞을 돌아간다. 계속 가도 되면 '' 를 돌려준다
     const why = await around(goal, speak, what); if (why === 'ok') return '';
@@ -1110,7 +1228,10 @@ const NOT_PLACE = /^(앞|뒤|왼|오른|좌|우|옆|위|윗|아래|밑|이|그|�
 const TO = '(?:(?:이|가)?\\s*있는\\s*(?:데|곳|쪽|방향)|\\s*(?:쪽|앞|옆|곁|근처|가까이))(?:까지|으로|로|에)?|\\s*(?:한테|에게)(?:로)?|까지', WALK = '(?:(?:좀|한\\s*번|천천히|빨리|얼른|가까이)\\s*)*(?:가|다가|이동|달려|와|움직)';
 const FLAT = /창가|창문|유리창|통창|커튼|블라인드|창(?=$|\s)|벽(?=$|\s)|(?:방|현관|출입|나가는\s*)?문(?=$|\s)/; // 넓고 평평한 것. 도착하면 나란하게 마주 선다
 let lastGoal = {};
+// "문밖으로 나가", "방에서 나가 봐". "밖에 나가고 싶어"나 "방에서 나가서 거실로 가"는 아니다
+const LEAVE = /^(?:두기야|두기|야|자|그럼|이제|한번|다시|좀|천천히)*(?:(?:방문|문|방|거실|안방)밖(?:으로|에|까지)?|밖으로|(?:(?:방문|문|방)?밖(?:에있는|에|의|으로)?)?복도(?:쪽)?(?:로|으로|까지)|(?:이방|방|안방|거실|여기)에서(?:밖으로)?|(?:방문|문)(?:으로|을|를)?(?:통해서?|지나서?)?(?:밖으로)?)(?:좀|한번|천천히|조심히|조심해서)*(?:나가|나와|지나가|통과해|통과하)(?:봐|보자|볼래|볼까|줘|줄래|라|라고|자|요|세요|봐요|봐라)?$|^(?:두기야|두기)?(?:(?:방문|문|방)밖|(?:(?:방문|문|방)?밖)복도)(?:으로|로|까지)(?:좀)?(?:가|이동해)(?:봐|줘|라|자|요)?$/;
 function goal(text) {
+  if (LEAVE.test((text || '').replace(/[\s,.!?~"'“”‘’]/g, ''))) { lastGoal = {what:'열린 문틀(문짝이 아니라, 방 밖 복도가 보이는 뚫린 자리) 찾아봐', name:'문', walk:true, flat:true, exit:true}; return lastGoal.what; }
   let t = (text || '').replace(/[,.!?~"'“”‘’]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^((두기야|두기|뚜기야|야|자|그럼|이제|아니|이\s?방에서|이\s?방\s?안에서|방에서|방\s?안에서|여기서|여기에서|저기서|집에서|주변에서|한번|다시|가서|좀|더|조금|천천히|똑바로|빨리|얼른|쭉|곧장|계속)\s+)+/, '');
   if (t.length > 45 || /지\s*(마|말)|못|안\s*가|왜|언제|았|었|했|려면|으면/.test(t)) return '';
   const a = t.match(/^(.{1,16}?)(?:을|를|좀|도|이|가)?\s*(?:어디\s*(?:에\s*)?있(?:는지|나)\s*)?(?:좀\s*|한\s*번\s*)*찾아\s*(?:서|가|봐|보|줘|주|라|와|내|다가|$)/), b = !a && t.match(new RegExp(`^(.{1,14}?)(?:${TO})\\s*${WALK}`));
