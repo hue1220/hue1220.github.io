@@ -116,6 +116,24 @@ robotFace.battery = () => {                                  // "배터리 얼�
   return {'많음':{reply:`허브 배터리는 넉넉해요!${phone}`, mood:'happy'}, '보통':{reply:`허브 배터리는 보통이에요. 아직 놀 수 있어요!${phone}`, mood:'happy'},
     '적음':{reply:`허브 배터리가 적어요. 가까운 데만 다닐게요!${phone}`, mood:'sad'}, '아주 적음':{reply:`허브 배터리가 거의 없어서 바퀴는 쉬어야 해요. 충전해 줄래요?${phone}`, mood:'sad'}}[power.level];
 };
+/* 어두울 때 앞 밝히기. 카메라 장면이 5초 이어 어두우면 어두운 것으로 본다. 켠 불 때문에 깜빡이지 않게 밝다고 보는 기준은 더 높다.
+   밤새 켜 두지 않게 누구를 찾거나 다니거나 말하는 동안, 그리고 그 뒤 30초만 켠다. 자는 방 심부름(yunaCar.quiet)에는 약하게.
+   화면은 index.html 이 'dugidark' 소식을 듣고 밝히고, 거리 센서의 불은 허브에 L 로 보낸다 */
+const DARK = 38, BRIGHT = 75, GLOW = [0, 10, 80];
+let gloomy = false, sameFor = 0, litAt = 0, glowSent = -1; robotFace.dark = 0;
+setInterval(() => {
+  if (!document.hidden && camera()) {
+    tg.drawImage(video(), 0, 0, 64, 48); const d = tg.getImageData(0, 0, 64, 48).data; let sum = 0;
+    for (let i = 0; i < d.length; i += 4) sum += d[i] * .3 + d[i + 1] * .59 + d[i + 2] * .11;
+    const mean = sum / (64 * 48), flip = gloomy ? mean > BRIGHT : mean < DARK;
+    sameFor = flip ? sameFor + 1 : 0;
+    if (sameFor >= 5) { gloomy = !gloomy; sameFor = 0; log(`${gloomy ? '어두움' : '밝음'}: 장면 밝기 ${Math.round(mean)}`); }
+  }
+  if (finding || following || coming || scanning || window.yunaCar.roaming || window.yunaCar.quiet || chatting()) litAt = Date.now();
+  const level = !gloomy || document.hidden || Date.now() - litAt > 30000 ? 0 : window.yunaCar.quiet ? 1 : 2;
+  if (level !== robotFace.dark) { robotFace.dark = level; dispatchEvent(new CustomEvent('dugidark', {detail:{level}})); }
+  if (!on) glowSent = -1; else if (glowSent !== level) { if (level || glowSent > 0) tell('L' + GLOW[level]); glowSent = level; }
+}, 1000);
 let shown = 0;                                               // 방금 보여 준 말이 거리 숫자에 바로 덮이지 않게
 function say1(s) { line(s); clearTimeout(shown); shown = setTimeout(() => { shown = 0; }, 4000); }
 async function connect() {
@@ -527,6 +545,7 @@ const SAY = {
   stuck:['바퀴가 걸렸어요! 저 좀 꺼내 줄래요?', '으앗, 꼼짝을 못 하겠어요. 도와줄래요?', '영차, 영차! 혼자서는 안 되네요. 살짝 들어서 옮겨 줄래요?', '탐험가 두기, 여기서 발이 묶였어요! 뭐가 걸렸는지 봐 줄래요?', '어라, 바퀴 밑에 뭐가 끼었나 봐요. 한번 봐 줄래요?'],
   low:['배가 살살 고파요. 허브 충전해 줄래요?', '허브 배터리가 조금 남았어요. 곧 충전해 줄래요?'], empty:['힘이 다 빠졌어요. 허브를 지금 충전해 줄래요?', '허브 배터리가 거의 없어요! 충전해 줄래요?'],
   noPower:['허브 배터리가 거의 없어서 바퀴는 못 움직여요. 충전해 줄래요?'], lowFar:['배터리가 적어서 멀리는 못 가요. 저 앞쪽에 있어요!'],
+  dark:['깜깜해요, 불 좀 켜 줄래요?', '어두워서 잘 안 보여요. 불 좀 켜 줄래요?', '으, 너무 캄캄해요! 불 켜 주면 다시 찾아볼게요.'],
   edge:['앗, 앞에 바닥이 없는 것 같아요! 여기서 멈출게요.', '어, 낭떠러지 같아요! 더는 안 갈래요.'], alone:['알겠어요, 저 혼자 탐험하고 있을게요!', '네! 저는 여기서 혼자 놀고 있을게요!'],
   tuneGo:['바퀴를 맞춰 볼게요! 벽 보고 왔다 갔다 할 거예요.', '제 바퀴가 얼마나 큰지 재 볼게요!'], tuned:['바퀴를 다 맞췄어요! 이제 더 잘 갈 수 있어요.', '다 쟀어요! 이제 거리를 잘 맞출 수 있어요.'],
   tunedHalf:['거리는 맞췄는데, 도는 각도는 잘 못 쟀어요.'], tuneWall:['평평한 벽에서 1미터쯤 앞에, 벽을 보게 놓아 줄래요?'],
@@ -552,7 +571,9 @@ const SAY = {
   head:['고개가 정면으로 안 와서 못 가겠어요.'], noBack:['뒤로 돌 수가 없어요.'], noTurn:['몸을 돌릴 수가 없어요.'], noGo:['앞으로 갈 수가 없어요.']
 };
 const lastLine = {};
+const UNSEEN = ['none', 'noneHead', 'nobody', 'where', 'lost', 'missed'];
 function line1(k) {                                          // 같은 말을 이어서 하지 않게 돌려 쓴다
+  if (gloomy && UNSEEN.includes(k) && !window.yunaCar.quiet) k = 'dark'; // 못 찾은 까닭이 어두워서일 때
   const all = SAY[k]; lastLine[k] = lastLine[k] === undefined ? Math.floor(Math.random() * all.length) : (lastLine[k] + 1) % all.length;
   return all[lastLine[k]];
 }
