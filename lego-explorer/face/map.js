@@ -248,10 +248,27 @@ const reach = () => Math.min(map?.grown || RANGES[0], floorOk() ? range : RANGES
 class Stop extends Error {}
 const face = () => { try { return person.here; } catch (e) { return false; } };
 const talking = () => kit().chatting();
+/* 정말 이야기하는 중인지. 폰은 바퀴 소리나 텔레비전 소리에도 잠깐 "듣는 얼굴"이 되고, 몸을 돌리다 얼굴이 다시 보여도 "반가운 얼굴"이 된다.
+   그때마다 서면 돌아다니라고 해도 제자리에만 있게 된다. 소리만 난 것(두기가 대답하지 않은 것)이면 45초 동안 귀만 열고 계속 간다 */
+const face1 = () => { try { return stage; } catch (e) { return ''; } }, voiced = () => { try { return speech.on; } catch (e) { return false; } };
+let hearAt = 0, answered = false, noiseTill = 0, pauseFor = 12000;
+function chatNow() {
+  const t = Date.now(), f = face1(), soon = t - urged < 600e3;
+  if (!f) { if (talking()) { pauseFor = soon && t - urged < 15000 ? 1500 : 12000; return true; } return false; }
+  if (voiced() || f === 'talk') { if (!answered) pauseFor = soon ? hearAt && t - urged > 15000 ? 6000 : 1500 : 12000; answered = true; return true; }
+  if (f === 'listen' || f === 'think') {
+    if (answered) { answered = false; hearAt = 0; }          // 대답을 마치고 다시 듣는 중
+    if (!answered && t < noiseTill) { noiseTill = Math.max(noiseTill, t + 5000); return false; }
+    hearAt ||= t; if (!answered && t - hearAt > 5000) { noiseTill = t + 45000; hearAt = 0; pauseFor = 0; log('소리만 이어져서 계속 감'); return false; }
+    return true;
+  }
+  if (hearAt && !answered) { noiseTill = t + 45000; pauseFor = 0; log('나에게 한 말이 아니라서 계속 감'); }
+  hearAt = 0; answered = false; return soon ? false : talking();
+}
 function hold() {                                            // 지금 다니면 안 되는 까닭. 없으면 ''
   const t = Date.now(), k = kit(), p = k.power;
   if (!car().on) { placed = false; return 'off'; }
-  if (talking()) { talkedAt = t; faceFrom = 0; return 'talk'; }
+  if (chatNow()) { talkedAt = t; faceFrom = 0; return 'talk'; }
   if (task && !task.go) { if (t < task.from) return 'talk'; task.go = true; } // 되물은 말에 대답이 없으면 간다
   if (k.covered() || k.busy || car().following) return 'busy';
   if (p.charging || meal) { if (!floorOk()) placed = false; return 'charge'; } // 바닥 센서가 있으면 들렸는지 알 수 있다
@@ -260,8 +277,10 @@ function hold() {                                            // 지금 다니면
   if (help) return 'help';
   if (lifted) return 'lift';
   if (task) return '';                                       // 심부름 중에는 말없이 마주 봤다고 쉬지 않는다
-  if (t - talkedAt < 12000 || t < waitUntil) return 'talk';                   // 말이 끝난 뒤 조금 기다린다
-  if (face()) { faceFrom ||= t; if (t - faceFrom < 25000) return 'face'; } else faceFrom = 0; // 말없이 마주 보기만 하면 25초 뒤 다시 간다
+  if (lostDue()) return 'face';                              // 여기가 어디인지 물을 차례
+  const soon = t - urged < 600e3;
+  if (t - talkedAt < pauseFor || t < waitUntil) return 'talk'; // 말이 끝난 뒤 조금 기다린다
+  if (face()) { faceFrom ||= t; if (!soon && t - faceFrom < 25000) return 'face'; } else faceFrom = 0; // 말없이 마주 보기만 하면 25초 뒤 다시 간다
   if (t < restUntil) return 'rest';
   return '';
 }
@@ -288,6 +307,7 @@ let quit = false;
 async function step(kind, value) {                           // 한 번 움직이고 지도에 적는다
   if (quit) throw new Stop();
   const p = kit().pos, a = {...p}, h0 = compass(), r = await kit().rove(kind, value);
+  if (Math.abs(r.went) > 15) rolled = true; else if (!good(r.why)) { failed = r.why; log(`바퀴 ${kind}${Math.round(value)}: ${r.why}`); }
   if (h0 !== null) {
     await settled(); const h1 = compass();
     if (h1 !== null && kind === 'T' && Math.abs(r.went) > 60 && Math.abs(h1 - h0) > 40) { const to = Math.sign(h1 - h0) * Math.sign(r.went); if (to !== sign) { sign = to; north = null; } }
@@ -314,6 +334,17 @@ async function step(kind, value) {                           // 한 번 움직�
   if (kind === 'D' && Math.abs(r.went) > 60) odd = 0;
   if (['link', 'none', 'empty', 'head'].includes(r.why)) throw new Stop();
   return r;
+}
+/* 다니라고 했는데 20초가 지나도 바퀴가 한 번도 안 굴렀으면 까닭을 말한다. 아무 말 없이 서 있지 않게 */
+let rolled = false, stillTold = false, failed = '';
+function whyStill() {
+  if (rolled || stillTold || Date.now() - urged < 20000 || Date.now() - urged > 180000 || voiced() || document.hidden) return;
+  const k = kit(), open = id => { const e = document.getElementById(id); return e && !e.hidden; };
+  const why = state === 'busy' ? open('who') ? '얼굴 등록 창이 열려 있어서 못 가요. 창을 닫아 줘요!' : open('carset') ? '탐사차 창이 열려 있어서 못 가요. 창을 닫아 줘요!' : '다른 일을 하는 중이라 아직 못 가요.'
+    : state === 'talk' ? '말소리가 계속 들려서 기다리고 있어요. 조용해지면 바로 갈게요!' : state === 'lift' ? '제가 들려 있는 것 같아요. 바닥에 내려놔 줘요!' : state === 'low' ? '허브 배터리가 적어서 바퀴를 쉬고 있어요. 충전해 줄래요?'
+    : state === 'off' ? '탐사차랑 연결이 끊겨서 못 가요. 다시 이어 줘요!' : state ? '' : failed === 'head' ? '고개가 정면으로 안 와서 바퀴를 못 굴려요. 고개를 봐 줄래요?' : failed === 'empty' ? '허브 배터리가 거의 없어서 바퀴를 못 굴려요. 충전해 줄래요?'
+    : failed === 'none' || failed === 'link' ? '바퀴한테 가라고 했는데 대답이 없어요. 허브를 껐다 켜고 다시 이어 줄래요?' : '가려고 하는데 바퀴가 안 굴러가요. 바퀴를 봐 줄래요?';
+  log(`20초 동안 못 감: ${state || '바퀴 ' + (failed || '모름')}`); stillTold = true; if (why) robotFace.say(why, true);
 }
 let edgeSaid = 0, odd = 0;                                    // odd: 헛돌거나 몸이 돈 것이 거듭된 수
 // 한 바퀴 돌며 재기. 새 허브 코드는 도는 동안의 각도를 알려 줘서 쉬지 않고 재고, 아니면 45도씩 멈춰서 잰다
@@ -632,7 +663,7 @@ async function life(me) {
   while (want && me === no) {
     await sleep(150); if (!want || me !== no) return;
     if (!car()?.kit) continue;
-    watchLift(); state = hold(); if (state) { if (state !== 'rest') worked = 0; askName(); continue; }
+    watchLift(); state = hold(); whyStill(); if (state) { if (state !== 'rest') worked = 0; askName(); continue; }
     const p = kit().power;
     if (p.low >= 2 && !low) { low = placed && map ? 1 : 2; say(low === 1 ? 'tired' : 'low'); continue; }
     worked ||= Date.now();
@@ -643,7 +674,7 @@ async function life(me) {
 async function work(job) {
   let ended = false, begun = false, sent = 0; quit = false;
   const guard = setInterval(() => {                          // 말을 걸면 바로 선다. 고개를 돌리던 중이면 다음 바퀴 움직임부터 안 한다(step)
-    if (talking() && !task?.go || kit().covered() || !task && lostDue()) { quit = true; if (talking()) talkedAt = Date.now(); }
+    const chat1 = chatNow(); if (chat1 && !task?.go || kit().covered() || !task && lostDue()) { if (!quit) log(chat1 ? '말소리에 멈춤' : '창이나 물을 것이 있어 멈춤'); quit = true; if (chat1) talkedAt = Date.now(); }
     if (quit && now().moving && Date.now() - sent > 500) { sent = Date.now(); kit().tell('X', true); }
   }, 100);
   try {
@@ -669,7 +700,7 @@ function askLost() {                                         // 헤매는 중이
 function askName() {
   if (askLost()) return;
   if (news1 && ['talk', 'face'].includes(state) && !talking() && face() && Date.now() - talkedAt > 3000) { const q = news1; try { if (q.by && person.who && person.who !== q.by) return; } catch (e) {} news1 = null; if (Date.now() - q.at < 3600e3) { robotFace.say(q.text, true); return; } }
-  if (hushed() || !['talk', 'face'].includes(state) || talking() || asking || !placed || !map || !face()) return;
+  if (hushed() || Date.now() - urged < 120000 || !['talk', 'face'].includes(state) || talking() || asking || !placed || !map || !face()) return;
   const t = Date.now(); if (t - lastAsk < ASK_GAP || t - talkedAt < 3000 || state === 'face' && t - faceFrom < 4000) return;
   try { if (!person.who || familyId(person.who) === 'ggdgg') return; } catch (e) { return; }  // 갱구당공공님만 있으면 마이크가 꺼져 있어 대답을 못 듣는다
   const q = map.asks.filter(a => a.times < 2 && t - a.at > DAY).sort((a, b) => farFrom(a) - farFrom(b))[0]; if (!q) return;
@@ -677,13 +708,16 @@ function askName() {
   const here = q.kind === 'where' && farFrom(q) < 700; if (!here) showMap(); say(q.kind === 'what' ? 'what' : here ? 'where' : 'whereMap');
   setTimeout(() => { if (asking === q) asking = null; }, 60000);
 }
+let urged = 0;                                               // 사람이 다니라고 시킨 때. 10분 동안은 앞에 얼굴이 보여도 멈춰 마주 보지 않는다
 function roam(yes, how = 'go') {                             // 할 말을 돌려준다
   if (!yes) { const was = want; want = false; errand = task = null; no++; if (car()?.kit?.busy && was) kit().stopAll(); save(true); show(); return was ? line('off') : ''; }
   if (!car()?.on || !car().kit) return line('noCar');
   if (!kit().canDrive) return line('noWheel');
+  if (car().following) robotFace.follow?.(false);            // 따라가는 중이면 그만두고, 탐사차 창이 열려 있으면 닫는다(열려 있으면 안 다닌다)
+  document.getElementById('carClose')?.click(); urged = Date.now();
   const p = kit().power; meal = false; help = false; restUntil = 0; tried = [];
-  if (!want) { want = true; faceFrom = 0; life(++no).catch(e => { log('오류 ' + e.message); want = false; show(); }); }
-  show(); talkedAt = Date.now() - 6000;
+  if (!want) { want = true; faceFrom = 0; const me = ++no; const again = e => { log('오류 ' + e.message); if (!want || me !== no) return; kit()?.say1?.('돌아다니다 문제가 생겼어요: ' + e.message); return sleep(3000).then(() => want && me === no ? life(me).catch(again) : null); }; life(me).catch(again); }
+  show(); talkedAt = Date.now(); pauseFor = 1500; noiseTill = hearAt = 0; rolled = false; stillTold = false; failed = ''; waitUntil = 0;
   return p.charging ? line('eating') : p.empty || p.low >= 2 ? line('low') : line(how);
 }
 robotFace.roam = yes => roam(yes, 'alone');
@@ -776,8 +810,15 @@ function words(text) {
     const s = roam(true); if (!want || kit().power.empty || kit().power.charging || kit().power.low >= 2) return as(s, 'sad'); errand = {room:dest}; return as(`네, ${dest.name}${ro(dest.name)} 갈게요!`);
   }
   if (/(지마|지말|않|못|했|왜|어때|언제|얼마)/.test(t)) return null;
-  if (/^(이제|그럼|다시|혼자서?|너|좀|가서|계속|집|집안|방|우리집|여기저기|이리저리|을|를|에서|에|한번)*(돌아다녀|돌아다니면서|돌아다니고|탐험(해|하|시작|가)|순찰(해|하|돌)|산책(해|하|가|다녀)|지도(를|좀|도)?(그려|만들|작성))/.test(t)) return as(roam(true));
+  if (roamWords(t, text)) return as(roam(true));
   return null;
+}
+/* "주변을 맘대로 돌아다녀" 같은 말. 앞에 무슨 말이 붙어도 되지만 물음이나 다른 사람 이야기는 아니어야 한다 */
+function roamWords(t, text = '') {
+  const end = '(?:도돼|도된다|도좋아|도괜찮아|봐|보자|볼래|볼까|줘|줄래|주라|라|렴|요|자|래|야지|주세요|보세요|세요|시작|시작해|놀아|놀고있어|있어|와|오렴|지도그려|지도(?:를)?(?:그려|만들어)(?:줘|봐)?)*$', free = '(?:여기저기|이리저리|자유롭게|자유로이|맘대로|마음대로|맘껏|마음껏|네멋대로|곳곳을?|구석구석|집안을?|온집안을?)';
+  if (/(어디|누가|누구|왜|언제|어때|얼마|몇|어제|아까|내가|나는|나도|우리가|이야기|얘기|노래|영화)/.test(t) || /(님|휴|아빠|엄마|아들|강아지|고양이|사람|친구|아이|청소기)(이|가|은|는|도|랑)/.test(t)) return false;
+  if (/\?\s*$/.test(text) && !/(래|까|줄 ?수 ?있어)\S*\?\s*$/.test(text)) return false;
+  return new RegExp(`(?:돌아다(?:녀|니면서|니고|니렴|니자|닐래|닐까|니라|니세요|녀라)|싸돌아다녀|(?:탐험|순찰|산책|탐사)(?:을|를|도|좀)?(?:해|하자|하러가|하러가자|가|가자|다녀|하고|하면서|시작|돌아|나가)|지도(?:를|좀|도)?(?:그려|만들어|작성해)|${free}(?:좀)?(?:다녀|다니면서|다니고|다니렴|다니자|움직여|가|놀아|걸어다녀))${end}`).test(t);
 }
 const move1 = robotFace.move; robotFace.move = text => words(text) || move1?.(text) || null;
 
