@@ -1,0 +1,79 @@
+/* "두기야" 알아듣기. 소리는 이 폰 안에서만 보고 버린다. 서버로 보내는 것은 없다.
+   소리 → 16000Hz → 0.08초마다 소리 그림(mel.onnx) → 숫자 96개(emb.onnx) → 최근 것을 모아 "두기야" 점수(name.json, 0~1)
+   mel·emb 는 openWakeWord 가 공개한 구글 음성 모델이고, 점수 내는 작은 부분만 두기에 맞게 가르쳤다 */
+'use strict';
+window.nameEar = (() => {
+  const STEP = 1280, MORE = 480, RATE = 16000, me = {ready:false, on:false, calledAt:0, score:0, top:0, ms:0, onCall:null};
+  let mel, emb, net, waiting = null, busy = false, raw = [], hold = [], pics = [], feats = [], node = null, from = null, mute = null, made = null, pos = 0, left = new Float32Array(0), over = 0, gone = 0;
+  me.load = () => waiting ||= (async () => {
+    await window.loadOrt();
+    [mel, emb, net] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=1').then(r => r.json())]);
+    const bin = s => Float32Array.from(new Int16Array(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer), x => x / 32767);
+    net.layers = net.layers.map(l => ({n:l.n, m:l.m, w:bin(l.w).map(x => x * l.s), b:l.b}));
+    fresh(); me.ready = true;
+  })().catch(e => { waiting = null; me.fail = e.message; throw e; });
+  function fresh() { raw = new Float32Array(MORE); hold = []; pics = []; feats = []; over = 0; me.score = 0; }
+  function judge() {                                         // 최근 특징으로 점수를 낸다
+    let x = new Float32Array(net.n * 96); feats.forEach((f, i) => { for (let j = 0; j < 96; j++) x[i * 96 + j] = (f[j] - net.mean[j]) / net.std[j]; });
+    net.layers.forEach((l, k) => {
+      const y = new Float32Array(l.m);
+      for (let i = 0; i < l.m; i++) { let s = l.b[i]; for (let j = 0, o = i * l.n; j < l.n; j++) s += l.w[o + j] * x[j]; y[i] = k < net.layers.length - 1 && s < 0 ? 0 : s; }
+      x = y;
+    });
+    return 1 / (1 + Math.exp(-x[0]));
+  }
+  async function eat() {                                     // 쌓인 소리를 0.08초씩 본다
+    if (busy || !me.ready) return; busy = true;
+    try {
+      while (hold.length >= STEP) {
+        if (hold.length > STEP * 25) { fresh(); break; }     // 폰이 멈췄다 왔으면 밀린 소리는 버리고 새로 시작한다
+        const t0 = performance.now(), x = new Float32Array(MORE + STEP); x.set(raw); for (let i = 0; i < STEP; i++) x[MORE + i] = hold[i];
+        hold = hold.slice(STEP); raw = x.slice(STEP);
+        const m = (await mel.run({input:new ort.Tensor('float32', x, [1, x.length])})).output.data;
+        for (let i = 0; i + 32 <= m.length; i += 32) pics.push(Float32Array.from(m.subarray(i, i + 32), v => v / 10 + 2));
+        if (pics.length < 76) continue; pics = pics.slice(-76);
+        const p = new Float32Array(76 * 32); pics.forEach((r, i) => p.set(r, i * 32));
+        feats.push(Float32Array.from((await emb.run({input_1:new ort.Tensor('float32', p, [1, 76, 32, 1])})).conv2d_19.data)); if (feats.length < net.n) continue; feats = feats.slice(-net.n);
+        me.score = judge(); me.top = Math.max(me.top, me.score); me.ms += (performance.now() - t0 - me.ms) * .05;
+        over = me.score > net.level ? over + 1 : 0;
+        if (over >= net.times && performance.now() - gone > 1500) { gone = performance.now(); me.calledAt = Date.now(); me.onCall?.(me.score); }
+      }
+    } catch (e) { me.fail = e.message; fresh(); } finally { busy = false; }
+  }
+  const TAPS = 24; let table = null, tableRate = 0;          // 높은 소리를 걸러 내고 16000Hz로 줄이는 표
+  function shrink(rate) {
+    const cut = 7200 / rate, k = 64; table = []; tableRate = rate;
+    for (let f = 0; f < k; f++) {
+      const r = new Float32Array(TAPS * 2); let s = 0;
+      for (let i = 0; i < TAPS * 2; i++) { const d = i - TAPS + 1 - f / k, a = Math.PI * d; r[i] = (d ? Math.sin(2 * cut * a) / a : 2 * cut) * (.5 + .5 * Math.cos(Math.PI * Math.max(-1, Math.min(1, d / TAPS)))); s += r[i]; }
+      table.push(r.map(x => x / s));
+    }
+  }
+  me.feed = (part, rate) => {
+    if (tableRate !== rate) { shrink(rate); left = new Float32Array(TAPS * 2); pos = TAPS; }
+    const x = new Float32Array(left.length + part.length); x.set(left); x.set(part, left.length); const step = rate / RATE;
+    while (Math.floor(pos) + TAPS < x.length) {
+      const i = Math.floor(pos), r = table[Math.min(63, Math.round((pos - i) * 64))]; let s = 0; for (let j = 0; j < TAPS * 2; j++) s += x[i - TAPS + 1 + j] * r[j];
+      hold.push(Math.max(-1, Math.min(1, s)) * 32767); pos += step;
+    }
+    const cut = Math.max(0, Math.floor(pos) - TAPS); left = x.slice(cut); pos -= cut;
+    if (hold.length >= STEP) eat();
+  };
+  me.listen = async (ctx, source) => {                       // 마이크 길(source)에서 소리를 받는다
+    if (!me.ready || from === source) return; me.stop(); from = source; me.on = true;
+    const get = a => { if (from === source && !me.deaf?.()) me.feed(a, ctx.sampleRate); else if (hold.length) fresh(); };
+    mute = ctx.createGain(); mute.gain.value = 0; mute.connect(ctx.destination);
+    try {
+      if (!ctx.audioWorklet) throw 0;
+      made ||= URL.createObjectURL(new Blob([`registerProcessor('tap', class extends AudioWorkletProcessor { constructor() { super(); this.b = new Float32Array(2048); this.n = 0; } process(i) { const x = i[0][0]; if (x) { this.b.set(x, this.n); this.n += x.length; if (this.n + x.length > 2048) { this.port.postMessage(this.b.slice(0, this.n)); this.n = 0; } } return true; } });`], {type:'text/javascript'}));
+      if (!ctx.tapped) { ctx.tapped = ctx.audioWorklet.addModule(made); } await ctx.tapped; if (from !== source) return;
+      node = new AudioWorkletNode(ctx, 'tap'); node.port.onmessage = e => get(e.data);
+    } catch (e) {
+      if (from !== source) return;
+      node = ctx.createScriptProcessor(2048, 1, 1); node.onaudioprocess = e => get(e.inputBuffer.getChannelData(0).slice());
+    }
+    source.connect(node); node.connect(mute);
+  };
+  me.stop = () => { if (node) { node.disconnect(); if (node.port) node.port.onmessage = null; node.onaudioprocess = null; } mute?.disconnect(); node = mute = from = null; me.on = false; if (me.ready) fresh(); };
+  return me;
+})();
