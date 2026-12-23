@@ -27,10 +27,13 @@ document.body.insertBefore(openBtn, el('result'));
 const box = document.createElement('div'); box.className = 'car'; box.id = 'carset'; box.hidden = true;
 box.innerHTML = `<p id="carsay" role="status" aria-live="polite">허브를 켜고 "허브 연결"을 눌러 주세요.</p>
 <div id="carA" class="g"><button id="carLink">허브 연결</button></div>
-<div id="carB" class="g" hidden><button id="carZero">네, 정면이에요</button><button id="carKeep" class="plain">아니요, 지난 위치에서 이어서</button></div>
+<div id="carB" hidden style="display:grid;gap:7px"><div class="g" id="poseA"><button id="carLevel">기본자세 맞추기</button></div>
+<div class="g" id="poseB"><button id="pL" class="plain">두기 왼쪽</button><button id="pU" class="plain">위로</button><button id="pD" class="plain">아래로</button><button id="pR" class="plain">두기 오른쪽</button></div>
+<div class="g"><button id="carZero">네, 정면이에요</button><button id="carKeep" class="plain">아니요, 지난 위치에서 이어서</button></div></div>
 <div id="carC" hidden style="display:grid;gap:7px">
 <div class="g"><button id="hR" class="plain">◀ 고개</button><button id="hF" class="plain">정면</button><button id="hL" class="plain">고개 ▶</button></div>
 <div class="g"><button id="wF" class="plain">앞 20cm</button><button id="wB" class="plain">뒤 10cm</button><button id="wL" class="plain">왼쪽 90°</button><button id="wR" class="plain">오른쪽 90°</button></div>
+<div class="g"><button id="carPose" class="plain">기본자세 다시 맞추기</button></div>
 <div class="g"><button id="nU" class="plain">카메라 조금 위로</button><button id="nD" class="plain">조금 아래로</button></div>
 <div class="g"><button id="fL" class="plain">왼 바퀴 거꾸로</button><button id="fR" class="plain">오른 바퀴 거꾸로</button></div>
 <div class="g"><button id="carTune">바퀴 맞추기</button><input id="tuneIn" type="number" inputmode="decimal" placeholder="자로 잰 값" aria-label="자로 잰 값" style="min-width:0;min-height:44px;font-size:16px;padding:0 8px;box-sizing:border-box"><button id="tuneSave" class="plain">잰 값 넣기</button></div>
@@ -53,7 +56,7 @@ setInterval(showLog, 700);
 /* ── 허브와 말하기. 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다 ── */
 const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef', CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
 let device = null, control = null, queue = [], writing = false, text = '', running = false, heartbeat = 0, turnNo = 0;
-let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, hasFloor = false, halt = false;
+let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, hasFloor = false, canPose = false, halt = false;
 let now1 = {pan:0, nod:0, moving:false, front:2000, at:0}, moveDone = null, headStuck = false;
 // 카메라가 정면을 보려면 허브가 아는 0도보다 얼마나 더 들어야 하는지(도). 폰에서만 셈하므로 허브 코드는 그대로다
 let trim = 0; try { trim = clamp(+localStorage.getItem('dugiNod') || 0, 0, 20); } catch (e) {}
@@ -92,11 +95,11 @@ function onEvent(e) {
 }
 function onLine(s) {
   const p = s.split(',');
-  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
+  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; canPose = p[5]?.[4] === '1'; saved.away = p[6] ? +p[6] : null; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
   else if (p[0] === 'S') {
     const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] - trim ? (now1.still || 0) + 1 : 0;
     now1 = {still, pan:+p[1], nod:+p[2] - trim, moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), heading:p[7] === undefined ? undefined : +p[7] / 10, at:Date.now()};
-    if (!finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}${power.level ? ' · 허브 배터리 ' + power.level : ''}`, true);
+    if (on && !finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}${power.level ? ' · 허브 배터리 ' + power.level : ''}`, true);
   } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3])) : moveDone ? moveDone({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}) : walked(p[1], +p[2]); } // 멈춘 뒤 늦게 온 것도 자리에 더한다
   else if (p[0] === 'W') { tune = {left:+p[1], right:+p[2], gyro:+p[3] / 10, wheel:+p[4] / 10, track:+p[5] / 10, spin:+p[6] / 1000}; tuneCame?.(tune); }
   else if (p[0] === 'B') powerCame(+p[1], p[2] === '1');
@@ -170,8 +173,9 @@ async function connect() {
     }
     heartbeat = setInterval(beat, 300); tell('K'); tell('C' + flips); if (pace) tell('A' + pace);
     const away = Math.abs(saved.pan) > 3 || Math.abs(saved.nod - trim) > 3;
-    el('carKeep').hidden = !away;
-    line(away ? `연결됐어요! 지난번엔 ${saved.pan < 0 ? '오른쪽' : '왼쪽'} ${Math.abs(saved.pan)}°, 위 ${saved.nod - trim}°였어요. 지금 정면인가요?` : '연결됐어요! 고개와 폰이 정면을 보고 있나요?');
+    el('carKeep').hidden = !away || canPose; el('poseA').hidden = el('poseB').hidden = !canPose; el('poseA').style.display = el('poseB').style.display = canPose ? 'grid' : 'none';
+    if (canPose) { el('carZero').disabled = false; line('연결됐어요! 폰을 거치대에 꽂고 평평한 바닥에 놓은 다음 "기본자세 맞추기"를 눌러 주세요.'); part('B'); }
+    else line(away ? `연결됐어요! 지난번엔 ${saved.pan < 0 ? '오른쪽' : '왼쪽'} ${Math.abs(saved.pan)}°, 위 ${saved.nod - trim}°였어요. 지금 정면인가요?` : '연결됐어요! 고개와 폰이 정면을 보고 있나요? (허브에 새 코드를 넣으면 기본자세를 맞춰 줄 수 있어요)');
     part('B');
     loadThings().catch(e => tellNote('물건 찾기 준비 안 됨: ' + e.message));
   } catch (e) {
@@ -197,7 +201,8 @@ const onGone = () => lost('탐사차와 연결이 끊겼어요. 허브는 스스
 function begin(how) {
   tell(how); on = true; halt = false; now1.at = Date.now(); part('C');
   // "정면이에요"를 누르면 허브는 지금 높이를 0도로 새로 센다. 이미 맞춘 만큼 들려 있었으면 그만큼 뺀다
-  if (how === 'Z') { const left = trim - saved.nod; keepTrim(left > 0 && left <= 20 ? left : 0); now1.pan = 0; now1.nod = -trim; } else Object.assign(now1, {pan:saved.pan, nod:saved.nod - trim});
+  if (how === 'Z' && canPose) { keepTrim(0); now1.pan = now1.nod = 0; }
+  else if (how === 'Z') { const left = trim - saved.nod; keepTrim(left > 0 && left <= 20 ? left : 0); now1.pan = 0; now1.nod = -trim; } else Object.assign(now1, {pan:saved.pan, nod:saved.nod - trim});
   tell('P0'); nodTo(0);                                      // 한 번 움직이라고 해야 고개 모터가 힘을 주고 버틴다. 안 그러면 달릴 때 덜렁거린다
   say1(canDrive ? '준비됐어요! 바닥에 놓고 바퀴부터 시험해 주세요.' : '고개만 움직일 수 있어요. 바퀴(F, B)와 거리 센서(E)를 봐 주세요.');
   robotFace.seek = seek; robotFace.follow = follow;
@@ -630,6 +635,7 @@ const SAY = {
 const lastLine = {};
 const UNSEEN = ['none', 'noneHead', 'nobody', 'where', 'lost', 'missed'];
 function line1(k) {                                          // 같은 말을 이어서 하지 않게 돌려 쓴다
+  if (k === 'noCar' && heartbeat) return '먼저 기본자세를 맞춰야 움직일 수 있어요. 탐사차 창에서 "기본자세 맞추기"를 눌러 주세요!';
   if (gloomy && UNSEEN.includes(k) && !window.yunaCar.quiet) k = 'dark'; // 못 찾은 까닭이 어두워서일 때
   const all = SAY[k]; lastLine[k] = lastLine[k] === undefined ? Math.floor(Math.random() * all.length) : (lastLine[k] + 1) % all.length;
   return all[lastLine[k]];
@@ -1090,7 +1096,69 @@ const act = work => async () => {
 const WHYS = {ok:'다 했어요.', near:'앞에 뭐가 있어서 멈췄어요.', edge:'앞에 바닥이 없는 것 같아 멈췄어요.', stuck:'바퀴가 걸렸어요.', slip:'바퀴가 헛돈 것 같아요.', wrong:'몸이 돌았어요. 한쪽 바퀴가 거꾸로 도는 것 같아요. "바퀴 맞추기"를 누르면 제가 고칠게요.', empty:'허브 배터리가 거의 없어요. 충전해 주세요.', time:'시간이 오래 걸려 멈췄어요.', head:'고개를 먼저 정면으로 해 주세요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요.'};
 const drive = (kind, value) => act(async () => { const r = await wheel(kind, value); lastTest = r.why === 'ok' && value > 0 ? kind : ''; say1(`${WHYS[r.why] || r.why} 허브가 잰 값: ${kind === 'D' ? (r.went / 10).toFixed(0) + 'cm' : r.went + '°'}`); });
 el('carLink').onclick = connect;
-el('carZero').onclick = () => begin('Z');
+/* ── 기본자세 맞추기 ──
+   켤 때마다 허브가 기억하는 고개 자리를 믿지 않고 새로 맞춘다. 위아래는 폰의 기울기(중력)로 스스로 수평을 찾고,
+   좌우는 허브가 지난번 정면을 기억하면 그만큼 돌린 뒤 사람이 단추로 마저 맞춘다. "네, 정면이에요"를 눌러야 움직인다 */
+let posing = false, poseEnd = null, gravity = null;
+const onGravity = e => { const g = e.accelerationIncludingGravity; if (g && g.z !== null) (gravity ||= []).push([g.x, g.y, g.z]); };
+async function jog(axis, deg) {                              // 고개를 지금 자리에서 조금 움직인다(왼쪽·위가 +). 걸리면 false
+  headStuck = false; now1.at = 0; tell('J' + axis + Math.round(deg)); await sleep(350);
+  for (const from = Date.now(); Date.now() - from < 2500 && !headStuck && (!now1.at || now1.moving || Date.now() - now1.at > 600);) await sleep(40);
+  await sleep(300); return !headStuck && !!now1.at;
+}
+async function tilt() {                                      // 카메라가 수평보다 얼마나 위를 보는지(도). 센서가 없으면 null, 폰이 거치대에 없으면 'hand'
+  gravity = []; await sleep(450); const all = gravity; if (all.length < 5) return null;
+  const [x, y, z] = [0, 1, 2].map(i => middle(all.map(a => a[i]))), g = Math.hypot(x, y, z); if (g < 5) return null;
+  if (Math.abs(y) > Math.abs(x) * .7 && Math.abs(y) > 3) return 'hand'; // 가로로 꽂혀 있지 않다
+  return Math.asin(clamp(-z / g, -1, 1)) * 180 / Math.PI;    // 아이폰은 화면이 하늘을 보면 z 가 -9.8 이다. 다른 폰이면 아래에서 거꾸로 되는 것을 알아챈다
+}
+async function levelNod() {                                  // 고개를 수평으로. 'ok', 'none'(센서 없음), 'hand', 'still'(움직여도 폰이 안 기울어짐), 'stuck'
+  let up = await tilt(), sign = 1, same = 0; if (up === null) return 'none';
+  for (let i = 0; i < 16; i++) {
+    if (up === 'hand') return 'hand'; if (up === null) return 'none';
+    log(`기본자세: ${up.toFixed(1)}° ${up > 0 ? '위' : '아래'}를 봄`);
+    if (Math.abs(up) < 1.5) return 'ok';
+    const by = clamp(-up * sign, -10, 10), ask1 = Math.abs(by) < 1 ? Math.sign(by) : by, was = up;
+    const free = await jog('N', ask1); up = await tilt(); if (typeof up !== 'number') continue;
+    const moved = up - was;
+    if (!free) return Math.abs(up) < 4 ? 'ok' : 'stuck';
+    if (Math.abs(ask1) >= 3 && Math.abs(moved) < Math.abs(ask1) * .25) { if (++same >= 2) return 'still'; continue; }
+    same = 0; if (Math.abs(ask1) >= 3 && Math.sign(moved) !== Math.sign(ask1 * sign)) sign = -sign; // 반대로 기울었으면 센서 방향이 거꾸로다
+  }
+  return Math.abs(up) < 4 ? 'ok' : 'still';
+}
+const POSED = {ok:'위아래는 맞췄어요!', none:'폰 기울기를 못 읽어서 위아래도 단추로 맞춰 주세요.', hand:'폰이 거치대에 가로로 꽂혀 있나요? 꽂고 다시 눌러 주세요.',
+  still:'고개를 움직여도 폰이 안 기울어져요. 폰이 거치대에 꽂혀 있나 봐 주세요.', stuck:'고개가 받침에 닿아서 멈췄어요. 걸린 것이 없나 보고 단추로 맞춰 주세요.'};
+async function pose() {
+  if (posing) return; posing = true; let asked = null;
+  try { asked = window.DeviceMotionEvent?.requestPermission?.(); } catch (e) {} // 아이폰은 누른 바로 그때만 허락을 물을 수 있다
+  ['carLevel', 'carZero', 'pL', 'pR', 'pU', 'pD'].forEach(id => { el(id).disabled = true; });
+  try {
+    try { await asked; } catch (e) { log('움직임 센서를 못 씀: ' + e.message); }
+    addEventListener('devicemotion', onGravity); line('천천히 기본자세를 맞추는 중이에요.');
+    if (!heartbeat) return;
+    let side = '';
+    if (saved.away !== null && Math.abs(saved.away) > 1 && Math.abs(saved.away) <= 72) { // 허브가 기억하는 정면까지
+      log(`기본자세: 지난 정면에서 ${saved.away > 0 ? '왼쪽' : '오른쪽'} ${Math.abs(saved.away)}°`);
+      for (let left = -saved.away; Math.abs(left) >= 1;) { const by = clamp(left, -12, 12); if (!await jog('P', by)) { side = '좌우는 걸려서 멈췄어요. '; break; } left -= by; }
+      saved.away = 0;
+    }
+    const how = await levelNod(); if (!heartbeat) return;
+    line(side + POSED[how] + (how === 'ok' || how === 'none' || how === 'stuck' ? ' 고개가 바퀴와 같은 쪽을 보게 두기 왼쪽·오른쪽 단추로 맞추고 "네, 정면이에요"를 눌러 주세요.' : ''));
+  } finally { removeEventListener('devicemotion', onGravity); posing = false; ['carLevel', 'carZero', 'pL', 'pR', 'pU', 'pD'].forEach(id => { el(id).disabled = false; }); }
+}
+el('carLevel').onclick = pose;
+// 두기에서 본 왼쪽·오른쪽. 한 번에 좌우 5도, 위아래 3도
+for (const [id, axis, deg] of [['pL', 'P', 5], ['pR', 'P', -5], ['pU', 'N', 3], ['pD', 'N', -3]]) el(id).onclick = async () => {
+  if (posing) return; posing = true;
+  try { line(await jog(axis, deg) ? '정면이 되면 "네, 정면이에요"를 눌러 주세요.' : '걸려서 멈췄어요. 반대쪽으로 움직여 보세요.'); } finally { posing = false; }
+};
+el('carPose').onclick = () => {                              // 쓰다가 어긋났을 때
+  if (!canPose) return say1('허브에 새 코드를 넣어야 기본자세를 맞출 수 있어요.');
+  halted(); stopAll(); on = false; try { robotFace.seek = robotFace.follow = null; } catch (e) {}
+  saved.away = -0 + now1.pan; part('B'); pose();
+};
+el('carZero').onclick = () => { if (posing) return say1('고개가 멈춘 다음에 눌러 주세요.'); begin('Z'); };
 el('carKeep').onclick = () => begin('R');
 el('carOff').onclick = () => { turnNo++; stopAll(); setTimeout(() => { drop(); say1('연결을 끊었어요.'); }, 300); };
 el('hL').onclick = act(() => headTo(clamp(now1.pan + 30, -70, 70), now1.nod));
