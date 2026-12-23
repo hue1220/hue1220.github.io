@@ -2,7 +2,7 @@
 /* 두기와 탐사차 잇기. index.html 다음에 불러 쓴다.
    하는 일: "탐사차" 단추와 창, 허브 연결(Bluetooth), 고개와 바퀴 움직이기,
    "음료병 찾아봐"라고 하면 둘러보고 다가가기(robotFace.seek),
-   갱구당공공님 얼굴이 보이면 다가가 옆에 서기(robotFace.follow).
+   갱구당공공님 얼굴이 보이면 다가가 옆에 서기(robotFace.follow), "뒤로 가" 같은 말에 움직이기(robotFace.move).
    허브에는 phone-link/hub_yuna.py 가 들어 있어야 한다. 카메라 장면은 폰 안에서만 살피고,
    폰이 못 찾거나 확인이 필요할 때만 robotFace.lookFor 로 사진 한 장을 보낸다. */
 {
@@ -336,6 +336,17 @@ const SAY = {
   follow:['좋아요, 같이 가요!', '신나요, 갱구당공공님 옆으로 갈게요!'], followOff:['알겠어요, 여기 있을게요.', '네, 여기서 기다릴게요.'],
   came:['갱구당공공님, 저 왔어요!', '짠, 여기까지 왔어요! 뭐 하고 있어요?', '옆에 도착했어요! 같이 놀아요.'],
   again:['어, 어디 가요? 같이 가요!', '저도 갈래요!'], where:['갱구당공공님, 어디 갔어요?'],
+  front:['네, 앞으로 가요!', '좋아요, 앞으로 출발이에요!'], back:['네, 뒤로 가요!', '뒤로 살살 갈게요!'],
+  left:['네, 왼쪽으로요!', '왼쪽으로 슝 가요!'], right:['네, 오른쪽으로요!', '오른쪽으로 슝 가요!'], around:['빙글 돌아요!', '돌아요, 돌아요!'],
+  backMax:['뒤는 안 보여서 한 번에 15cm만 갈게요!'], frontMax:['한 번에 40cm까지만 갈 수 있어요. 가 볼게요!'],
+  look:['네, 볼게요!', '어디 볼까요? 여기요?'], up:['네, 위를 볼게요!', '위에 뭐가 있나 볼게요!'], down:['아래로는 여기까지만 볼 수 있어요!'], ahead:['네, 앞을 볼게요!'],
+  nod:['끄덕끄덕이에요!', '네, 네!'], shake:['도리도리예요!', '절레절레예요!'], bow:['안녕하세요! 꾸벅이에요.'], around1:['주변을 둘러볼게요!', '뭐가 있나 볼게요!'],
+  dance:['신나요, 춤출게요!', '두기 춤 나가요!'], zigzag:['지그재그로 가 볼게요!'], come:['네, 갈게요!', '지금 가요!'], combo:['네, 차례대로 해 볼게요!', '좋아요, 순서대로 갈게요!'],
+  jump:['점프는 못 해요. 대신 고개로 폴짝할게요!'], arm:['저는 팔이 없어요! 대신 고개를 흔들게요.'], tilt:['갸웃은 못 해서 옆을 살짝 볼게요!'], sit:['앉고 서는 건 못 해요. 대신 고개를 숙였다 들게요!'],
+  fly:['날지는 못하지만 빙글 돌 수는 있어요!'], cant:['그건 제 몸으로 못 해요. 대신 빙글 돌게요!'],
+  here:['왔어요! 저 여기 있어요.', '짠, 다 왔어요!'], nobody:['어디 있어요? 얼굴이 안 보여요.'], missed:['가다가 얼굴을 놓쳤어요. 여기로 와 줄래요?'],
+  near:['앞에 뭐가 있어서 더 못 가요!', '앞이 막혔어요. 여기까지만 갈게요!'], halted:['네, 멈췄어요!'],
+  noCar:['움직이고 싶은데 아직 탐사차랑 안 이어졌어요!'], canMove:['그럼요! 앞, 뒤, 왼쪽, 오른쪽으로 가고, 끄덕이고, 춤도 춰요. 시켜 봐요!'],
   noFace:['갱구당공공님 얼굴을 먼저 등록해 줄래요? 그래야 알아보고 갈 수 있어요.'], oldHub:['허브에 새 코드를 넣어야 갈 수 있어요.'],
   head:['고개가 정면으로 안 와서 못 가겠어요.'], noBack:['뒤로 돌 수가 없어요.'], noTurn:['몸을 돌릴 수가 없어요.'], noGo:['앞으로 갈 수가 없어요.']
 };
@@ -439,7 +450,7 @@ function roll(speed, turn) { rolling = true; if (!queue.length) tell(`V${Math.ro
 function rollEnd(why) { if (why !== 'ok') rolling = false; rollWhy = why; }
 // 두기가 할 말을 돌려준다. 연결되지 않았으면 robotFace.follow 가 null 이다
 function follow(yes) {
-  if (!yes) { const was = following; followOff(); return was ? line1('followOff') : ''; }
+  if (!yes) { const was = following, going = act.busy; if (going) stopAll(); followOff(); return was ? line1('followOff') : going ? line1('halted') : ''; }
   if (!canDrive) return line1('noWheel');
   if (!canFollow) return line1('oldHub');
   if (!people.some(q => familyId(q.name) === 'ggdgg')) return line1('noFace');
@@ -517,6 +528,154 @@ async function followLoop(no) {
     await sleep(90);
   }
 }
+/* ── 말로 시키는 동작 ──
+   움직이라는 말이면 {reply, mood}를 돌려주고 곧바로 움직인다. 아니면 null. 한 번에 앞 40cm, 뒤 15cm까지(허브가 지킨다).
+   "앞으로 잘 부탁해"나 "뒤로 가지 마"에 움직이지 않게, 말 전체가 시키는 말일 때만 알아듣는다. "앞으로 갔다가 왼쪽으로 돌아"처럼 이어도 된다.
+   움직임은 [종류, 값, 값]: D 앞뒤 mm, T 돌기 도, H 고개(좌우, 위. null 은 그대로), W 쉬기 ms, C 부른 사람에게 가기 */
+const HOW = '(?:이제|그럼|다시|얼른|빨리|천천히|한번만?|조금만?|좀만?|살짝|약간|많이|쭉|계속|더|너|몸을?|바퀴를?|그대로|방향을?|빙글빙글|빙글|빙그르르|크게|신나게|\\d+(?:cm|도|걸음|번)(?:만큼|정도|만|쯤)*|한바퀴|반바퀴)*';
+const ENDS = '(?:봐봐|봐|보세요|보자|볼래|볼까|줘|줄래|줄수있어|주세요|주라|세요|시오|라|자|요|래|해)*';
+const like1 = body => new RegExp(`^${HOW}(?:${body})${ENDS}$`);
+const GO = '가|와|이동|움직여|움직이|달려|전진|직진|뛰어', SPIN = '돌아가|돌아|돌려|돌|회전';
+const WORDS = [                                              // 위에서부터 맞춰 본다. 뒤의 함수는 크기 정보를 받아 할 일을 돌려준다
+  // 몸으로 못 하는 것. 비슷한 것을 대신한다
+  [like1('점프|폴짝(?:뛰어)?|깡충(?:깡충)?(?:뛰어)?|뛰어올라'), () => ['jump', ...bob(2)]],
+  [like1('(?:두)?(?:팔|손|두손)(?:을|좀)?(?:들어|흔들어|흔들|올려|뻗어|내밀어|벌려)|박수(?:쳐|치)?|하이파이브|악수|만세|(?:나|저)?(?:를)?안아'), () => ['arm', ...wag(2)]],
+  [like1('(?:고개|머리)?(?:를|을)?(?:갸웃(?:갸웃)?|갸우뚱|기울여)(?:거려)?'), () => ['tilt', ['H', 20, null], ['W', 500], ['H', 0, null]]],
+  [like1('앉아|누워|엎드려|일어나|일어서'), () => ['sit', ['H', 0, 0], ['W', 500], ['H', 0, 25]]],
+  [like1('날아|하늘을?날아|날아가'), () => ['fly', ['T', 180], ['T', 180]]],
+  [like1('(?:다리|발)(?:을|를)?(?:들어|흔들어|굴러)|굴러|뒹굴어|공중제비|물구나무(?:서기)?'), () => ['cant', ['T', 180], ['T', 180]]],
+  // 고개
+  [like1('(?:고개|머리)?(?:를|을)?(?:끄덕(?:끄덕)?(?:여|이)?)'), z => ['nod', ...bob(z.times || 2)]],
+  [like1('인사'), () => ['bow', ...bob(1)]],
+  [like1('도리도리|도리질|(?:고개|머리)(?:를|을)?(?:좌우로|옆으로|양옆으로)?(?:흔들어|저어|절레절레(?:흔들어)?)|절레절레'), z => ['shake', ...wag(z.times || 2)]],
+  [like1('(?:주변|주위|사방|여기저기|이리저리)(?:을|를)?(?:둘러|살펴|봐)|둘러|두리번(?:두리번)?(?:거려)?'), () => ['around1', ['H', 50, 20], ['W', 400], ['H', -50, 20], ['W', 400], ['H', 0, 20]]],
+  [like1('(?:(?:고개|머리)(?:를|을|만|좀)*)?(왼쪽|왼|오른쪽|오른)(?:으로|을|에)?(?:고개|머리)?(?:를|을|만|좀)*(?:봐|보|쳐다)'), (z, m) => ['look', ['H', (m[1][0] === '왼' ? 1 : -1) * clamp(z.deg || 50 * z.size, 10, 70), null]]],
+  [like1(`(?:고개|머리)(?:를|을|만|좀)*(왼쪽|왼|오른쪽|오른)?(?:으로)?${HOW}(?:${SPIN}|움직여)`), (z, m) => ['look', ['H', ((m[1] || '왼')[0] === '왼' ? 1 : -1) * clamp(z.deg || 50 * z.size, 10, 70), null]]],
+  [like1('(?:(?:고개|머리)(?:를|을|만|좀)*)?(?:위|위쪽|천장|하늘|하늘위)(?:으로|로|을|를|에)?(?:봐|보|쳐다|들어|올려)|(?:고개|머리)(?:를|을|만|좀)*(?:위로)?(?:들어|올려)'), z => ['up', ['H', null, clamp(z.deg || 45 * z.size, 10, 45)]]],
+  [like1('(?:(?:고개|머리)(?:를|을|만|좀)*)?(?:아래|아래쪽|밑|바닥|땅)(?:으로|로|을|를|에)?(?:봐|보|쳐다|내려)|(?:고개|머리)(?:를|을|만|좀)*(?:아래로|밑으로)?(?:숙여|내려)'), () => ['down', ['H', null, 0]]],
+  [like1('(?:(?:고개|머리)(?:를|을|만|좀)*)?(?:정면|앞|앞쪽|똑바로|가운데)(?:으로|을|에)?(?:봐|보|쳐다)|(?:고개|머리)(?:를|을|만|좀)*(?:똑바로|바로|원래대로|제자리로|정면으로)?(?:해|놔|돌려놔)?'), (z, m, t) => /^(?:고개|머리)(?:를|을|만|좀)*$/.test(t) ? null : ['ahead', ['H', 0, 0]]],
+  [like1('(?:나|저|내얼굴|제얼굴)(?:를|을)?(?:좀)?(?:봐|보|쳐다)'), () => ['look', ['L']]],
+  // 바퀴와 고개를 섞어서
+  [like1('춤(?:을|도)?(?:춰|추|쳐)?|댄스(?:타임)?|흔들흔들(?:해)?|몸을?흔들어'), () => ['dance', ['T', 30], ['H', 0, 40], ['T', -60], ['H', 0, 15], ['T', 60], ['H', 30, 40], ['H', -30, 15], ['T', -30], ...bob(1), ['T', 180], ['T', 180]]],
+  [like1('지그재그(?:로)?(?:가|달려|움직여)?'), () => ['zigzag', ['T', 35], ['D', 150], ['T', -70], ['D', 150], ['T', 35]]],
+  [like1('(?:이리|일루|일로|이쪽으로|여기로|여기|내쪽으로|나한테|저한테|내옆으로|옆으로|내앞으로|가까이|이리로|내게)(?:로)?(?:가까이)?(?:와|오|올래|이동)'), () => ['come', ['C']]],
+  [like1('저리(?:로)?가|비켜|물러(?:서|나)|뒤로?물러(?:서|나)|떨어져|후진'), z => back(z)],
+  // 몸
+  [like1(`(?:제자리에서|제자리)?${HOW}(?:한바퀴|빙글빙글|빙글|빙그르르)${HOW}(?:${SPIN})?`), z => ['around', ...Array(Math.min(z.times || 1, 3) * 2).fill(['T', 180])]],
+  [like1(`유턴|반바퀴${HOW}(?:${SPIN})?|뒤(?:로|쪽으로)?${HOW}(?:${SPIN})|뒤(?:를|쪽을|에|쪽)?(?:봐|보)`), () => ['around', ['T', 180]]],
+  [like1(`(왼쪽|왼|좌|오른쪽|오른|우)(?:으로|로|편으로)?${HOW}(?:${SPIN}|틀어|꺾어)`), (z, m) => side(m[1], z, false)],
+  [like1(`(왼쪽|왼편|좌측|오른쪽|오른편|우측|옆)(?:으로|로)${HOW}(?:${GO})?`), (z, m) => side(m[1], z, true)],
+  [like1(`(?:뒤|뒤쪽|뒷쪽|뒤쪽편)(?:으로|로)${HOW}(?:${GO}|빼|빠져)?`), z => back(z)],
+  [like1(`(?:앞|앞쪽)(?:으로|로)${HOW}(?:${GO}|나가|나와)?|전진|직진|출발`), z => ahead(z)],
+  [like1('(?:가|달려|움직여|움직이|뛰어|걸어)'), (z, m, t) => t.length < 2 ? null : ahead(z)],
+  [like1('(?:돌아|회전)'), () => ['around', ['T', 180], ['T', 180]]]
+];
+const bob = n => { const b = clamp(now1.nod, 12, 33); return [...Array(Math.min(n, 5))].flatMap(() => [['H', null, b + 12], ['H', null, b - 8]]).concat([['H', null, b]]); };
+const wag = n => [...Array(Math.min(n, 5))].flatMap(() => [['H', 25, null], ['H', -25, null]]).concat([['H', 0, null]]);
+const back = z => [z.cm > 15 ? 'backMax' : 'back', ['D', -clamp(z.cm * 10 || 150 * z.size, 30, 150)]];
+const ahead = z => [z.cm > 40 ? 'frontMax' : 'front', ['D', clamp(z.cm * 10 || 200 * z.size, 30, 400)]];
+const side = (where, z, go) => {                             // "왼쪽으로 돌아"는 돌기만, "왼쪽으로 가"는 돌고 나서 앞으로
+  const left = /^(왼|좌|옆)/.test(where), full = clamp(z.deg || (go ? 90 : 90 * Math.min(z.size, 1)), 5, 180);
+  return [left ? 'left' : 'right', ['T', left ? full : -full], ...go ? [ahead(z)[1]] : []];
+};
+const NUMS = {한:1, 하나:1, 두:2, 세:3, 네:4, 다섯:5, 여섯:6}, TENS = '영일이삼사오육칠팔구';
+const digits = t => t.replace(/([일이삼사오육칠팔구]?백)?([일이삼사오육칠팔구]?십)?([일이삼사오육칠팔구])?(?=센티|센치|cm|도(?![리와]))/g, (all, a, b, c) => {
+  const n = x => x ? x.length > 1 ? TENS.indexOf(x[0]) : 1 : 0, v = n(a) * 100 + n(b) * 10 + (c ? TENS.indexOf(c) : 0); return v || all; })
+  .replace(/(한|두|세|네|다섯|여섯)(?=번(?!만)|걸음|바퀴)/g, (all, n) => NUMS[n]).replace(/센티미터|센티|센치/g, 'cm').replace(/(\d+)(?:미터|m(?!m))/g, (all, n) => n * 100 + 'cm');
+let lastMove = {go:null, at:0};
+// 말을 할 일로 바꾼다: {say, steps} 또는 {ask} 또는 {stop} 또는 null
+function moveWords(text) {
+  let t = digits(text.replace(/[\s,.!?~"'“”‘’]/g, '').toLowerCase().replace(/^(두기야|두기|뚜기야|야)/, '')).replace(/1번/g, '한번').replace(/1바퀴/g, '한바퀴');
+  if (t.length > 45) return null;
+  if (/^(그만|그만해|그만돌아|그만춰|움직이지마|가만히있어|가만있어|서|스톱|stop|멈춰)(줘|요|봐)?$/.test(t)) return {stop:true};
+  if (/(라고|라)하면.*(가|나|지|어|해|니|까)요?$|(갈|움직일|이동할|돌|돌릴|출|끄덕일|점프할|올|흔들)수(는|도)?있(어|니|나|지|을까)요?$|(움직여|이동해|움직이|동작)(지)?(니|나|냐)$/.test(t) && /앞|뒤|왼|오른|움직|이동|춤|끄덕|점프|고개|돌/.test(t)) return {ask:true};
+  if (/지마|지말|하지않|려면|으면|(?<!하)면|왜|언제/.test(t.replace(/정면|방면/g, ''))) return null;
+  if (lastMove.go && Date.now() - lastMove.at < 60000 && /^(조금만|조금|좀|한번)?(더|다시)(한번)?(가|와|돌아|움직여|해)?(봐|줘|줘요|요|볼래)?$/.test(t)) return lastMove.go;
+  t = t.replace(/좌회전/g, '왼쪽으로돌아').replace(/우회전/g, '오른쪽으로돌아').replace(/뒤돌아/g, '뒤로돌아');
+  const parts = t.replace(/(갔다가|가고나서|가고|간다음에?|간뒤에?|가서)/g, '가|').replace(/(돌고나서|돌고|돈다음에?|돌아서|돌았다가)/g, '돌아|')
+    .replace(/(보고나서|보고|본다음에?|봤다가)/g, '봐|').replace(/(추고나서|추고|춘다음에?)/g, '춰|').replace(/(이고나서|이고|인다음에?)/g, '여|').replace(/(하고나서|하고|한다음에?|했다가|한뒤에?)|그리고|그다음에?|그러고나서|그러고|다음에/g, '|').split('|').filter(Boolean);
+  if (!parts.length || parts.length > 5) return null;
+  const all = [];
+  for (const q of parts) {
+    const z = {cm:+(q.match(/(\d+)cm/) || [])[1] || +(q.match(/(\d+)걸음/) || [])[1] * 10 || 0, deg:+(q.match(/(\d+)도/) || [])[1] || 0, times:+(q.match(/(\d+)(?:번|바퀴)/) || [])[1] || 0,
+      size:/조금|살짝|약간|좀만/.test(q) ? .5 : /많이|쭉|크게|계속/.test(q) ? 2 : 1};
+    const bare = q.replace(/(\d+|한)바퀴만?/g, '한바퀴').replace(/^(왼쪽|오른쪽)(?:으로)?((?:\d+도)?)(고개|머리)(?:를|만|좀)?/, '$3$1으로$2').replace(/\d+(cm|도|걸음|번)(만큼|정도|만|쯤)*|한번만?/g, ''); // 숫자는 이미 읽었으니 뺀 말로 맞춘다
+    let got = null; for (const [re, make] of WORDS) { const m = bare.match(re); if (m && (got = make(z, m, bare))) break; }
+    if (!got) return null;
+    let steps = got.slice(1); if (z.times > 1 && /^(D|T)$/.test(steps[0][0]) && got[0] !== 'around') steps = [...Array(Math.min(z.times, 4))].flatMap(() => steps);
+    all.push({say:got[0], steps});
+  }
+  return all.length === 1 ? all[0] : {say:'combo', steps:all.flatMap(x => x.steps)};
+}
+let moveNo = 0, coming = false;
+function move(text) {
+  const go = moveWords(text || ''); if (!go) return null;
+  const say = (k, mood = 'happy') => ({reply:line1(k), mood});
+  if (go.stop) { if (!act.busy && !finding && !following) return null; stopAll(); return say('halted', 'calm'); }
+  if (!on) return say('noCar', 'sad');
+  if (go.ask) return say('canMove');
+  if (!canDrive && go.steps.some(x => 'DTC'.includes(x[0]))) return say('noWheel', 'sad');
+  if (finding) return say('already');
+  followOff(); lastMove = {go, at:Date.now()};
+  const no = ++moveNo; if (act.busy) stopAll();              // 움직이는 중에 다른 것을 시키면 하던 것을 멈추고 새것을 한다
+  (async () => {
+    while (act.busy || scanning) await sleep(40);
+    if (no !== moveNo || !on) return;
+    let bad = '';
+    await act(async () => {
+      log('말로 움직이기: ' + go.steps.map(x => x[0] + x.slice(1).map(v => v === null ? '-' : Math.round(v)).join('/')).join(' '));
+      for (const [kind, a, b] of go.steps) {
+        if (kind === 'W') await pause(a);
+        else if (kind === 'H') await headTo(a === null ? now1.pan : a, b === null ? now1.nod : b);
+        else if (kind === 'L') { const f = spot(); if (f) await headTo(clamp(f.angle, -70, 70), clamp(now1.nod + f.up, 0, 45)); else bad = await lookForMe(false) ? '' : 'nobody'; }
+        else if (kind === 'C') bad = await come();
+        else {
+          if (Math.abs(now1.pan) > 4) await headTo(0, now1.nod);
+          const r = await wheel(kind, a); if (!['ok', 'time'].includes(r.why)) bad = r.why;
+        }
+        if (bad) break;
+      }
+    })();
+    lastMove.at = Date.now();
+    if (!bad || bad === 'stop' || no !== moveNo) return;
+    for (const from = Date.now(); speech.on && Date.now() - from < 8000;) await sleep(100); // 하던 말이 끝난 뒤에 까닭이나 결과를 말한다
+    robotFace.say(SAY[bad] && !['stuck', 'head', 'link'].includes(bad) ? line1(bad) : trouble(bad, line1('noGo')), true);
+  })();
+  return say(go.say);
+}
+robotFace.move = move;
+// 부른 사람 찾기: 고개를 돌려 얼굴을 찾는다. 누구든 좋다. 보인 얼굴의 자리(없으면 null)
+async function lookForMe(turnBack) {
+  coming = true; await sharpCam(true);
+  try {
+    for (let half = 0; half < (turnBack ? 2 : 1); half++) {
+      if (half) { await headTo(0, 28); const r = await wheel('T', 180); if (!['ok', 'time'].includes(r.why)) return null; }
+      for (const pan of [0, 45, -45]) {
+        await headTo(pan, 28);
+        for (const from = Date.now(); Date.now() - from < 2200; await pause(60)) { const b = spot(); if (b) { await pause(300); return spot() || b; } }
+      }
+    }
+    return null;
+  } finally { coming = false; if (!following && !finding) sharpCam(false); }
+}
+async function come() {
+  let b = spot() || await lookForMe(true); if (!b) return 'nobody';
+  coming = true; sharpCam(true);
+  try {
+    for (let step = 0; step < 14; step++) {
+      if (Math.abs(now1.pan) > 4) await headTo(0, now1.nod);
+      if (Math.abs(b.angle) > 10) { const r = await wheel('T', b.angle); if (!['ok', 'time'].includes(r.why)) return r.why; }
+      else if (b.far < 1050) return 'here';
+      else { const r = await wheel('D', clamp((b.far - 850) * .8, 80, 400)); if (r.why === 'near') return b.far < 1600 ? 'here' : 'near'; if (!['ok', 'time'].includes(r.why)) return r.why; }
+      await pause(500);
+      let f = null; for (const from = Date.now(); !(f = spot()) && Date.now() - from < 2000;) await pause(60);
+      if (!f) return step ? 'missed' : 'nobody';
+      if (Math.abs(f.up) > 9) { await headTo(0, clamp(now1.nod + f.up * .7, 5, 45)); await pause(400); f = spot() || f; }
+      b = f;
+    }
+    return 'here';
+  } finally { coming = false; if (!following && !finding) sharpCam(false); }
+}
 // 고개를 돌려 찾는다. 마지막에 보인 쪽부터. behind: 앞에 없으면 뒤로도 돌아본다
 async function scan(last, behind, mine) {
   const quit = () => { if (!mine() || covered() || act.busy || ['listen', 'think', 'talk'].includes(stage)) throw new Quit('stop'); };
@@ -580,5 +739,5 @@ el('carFollow').onclick = () => {
 el('c').addEventListener('pointerdown', () => { if (on && (finding || act.busy || rolling || scanning)) stopAll(); }, true);
 addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
-window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following; }, seek, stop:stopAll};
+window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll};
 }
