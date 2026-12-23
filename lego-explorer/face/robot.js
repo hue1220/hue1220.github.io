@@ -438,6 +438,19 @@ async function detect() {
     return {k:d.categories[0].categoryName, score:d.categories[0].score, angle:angleOf((b.originX + b.width / 2) / shot.width * 2 - 1), far:tall => farOf(b.height / k, tall), tint:yellow > all * .45 ? 'yellow' : ''};
   });
 }
+// 지금 장면의 모습을 숫자로 줄인 것(Uint8Array). map.js 가 방의 모습을 견줄 때 쓴다. 처음 부를 때 읽어 들이고, 안 되면 null
+let feeler = null, feelerWait = null;
+async function feel() {
+  if (!camera()) return null;
+  feelerWait ||= (async () => {
+    const {ImageEmbedder} = await import('./see/vision_bundle.mjs');
+    feeler = await ImageEmbedder.createFromOptions({wasmLoaderPath:'see/vision_wasm_internal.js', wasmBinaryPath:'see/vision_wasm_internal.wasm'},
+      {baseOptions:{modelAssetPath:'see/looks.tflite', delegate:'CPU'}, runningMode:'IMAGE', quantize:true, l2Normalize:true});
+  })().catch(e => { log('모습 보기 준비 안 됨: ' + e.message); });
+  await feelerWait; check(); if (!feeler) return null;
+  const v = video(), k = Math.min(1, 320 / Math.max(v.videoWidth, v.videoHeight)); shot.width = Math.round(v.videoWidth * k); shot.height = Math.round(v.videoHeight * k); sg1.drawImage(v, 0, 0, shot.width, shot.height);
+  return feeler.embed(shot).embeddings[0].quantizedEmbedding.slice();
+}
 const angleOf = x => { const v = video(); return -Math.atan(x / 2 * v.videoWidth / (LENS * Math.max(v.videoWidth, v.videoHeight))) * 180 / Math.PI; }; // 왼쪽이 +
 const farOf = (high, tall) => LENS * Math.max(video().videoWidth, video().videoHeight) * tall / Math.max(high, 1);
 
@@ -1033,7 +1046,7 @@ addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
 window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll,
   // map.js(집을 돌아다니며 지도 그리기)가 쓰는 것. 사용자가 멈추라고 하면 onstop 을 부른다
-  kit:{headTo, rove, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, ready,
+  kit:{headTo, rove, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready,
     get eyes() { return !!(things && camera()); },
     get canGo() { return canGo(); }, get canDrive() { return canDrive; }, get hasFloor() { return hasFloor; }, get busy() { return finding || !!act.busy || rolling || scanning || coming; }}};
 }
