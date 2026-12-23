@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>두기 관제 화면</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- 이 페이지에는 집 자료가 없다. 암호를 넣으면 두기 폰과 바로 이어지고, 받은 것은 창을 닫으면 사라진다 -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://yuna.hue1220.workers.dev">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="../face/icon-180.png">
+<style>
+:root{--bg:#000;--box:#15140f;--edge:#35311f;--ink:#fff;--dim:#b9b29a;--eye:#ffd21f;--stuck:#ff9d3b;--end:#ff5a4f;--good:#7fd6a4}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;display:flex;flex-direction:column}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit}
+button{background:#2a2718;border:0;border-radius:10px;padding:7px 14px;cursor:pointer;min-height:38px}
+button:hover{background:#3a3620}button.on,button.go{background:var(--eye);color:#1a1500;font-weight:700}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap}
+h1{font-size:20px;margin:0}h2{font-size:16px;margin:0}
+#link{color:var(--dim);flex:1;min-width:12em}#link.up{color:var(--good)}
+main{flex:1;min-height:0;display:grid;gap:12px;padding:0 16px 16px;grid-template-columns:minmax(290px,1fr) minmax(340px,1.35fr) minmax(280px,.95fr)}
+section{background:var(--box);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#left{padding:0;background:none;gap:12px}#left section{flex:none}#left section+section{flex:1;overflow:auto}
+#eyebox{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:4/3;max-height:42vh;display:grid;place-items:center}
+#eye{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;grid-area:1/1}#eyeoff{grid-area:1/1;color:var(--dim);padding:16px;text-align:center}
+#doing{font-size:21px;font-weight:700;line-height:1.35;margin:0}
+dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:var(--dim)}dd{margin:0}
+.warn{color:var(--stuck)}.bad{color:var(--end)}
+#mapbox{flex:1;min-height:320px;position:relative}#map{position:absolute;inset:0;width:100%;height:100%}#nomap{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);text-align:center;padding:20px}
+#keys{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--dim);font-size:14px}#keys i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#log{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:200px;font-size:14px}
+#log li{padding:4px 0;border-bottom:1px solid var(--edge);display:grid;grid-template-columns:3.4em 1fr;gap:8px}#log time{color:var(--dim);font-variant-numeric:tabular-nums}
+#log .hear{color:var(--eye)}
+#pwbox{margin:auto;max-width:420px;width:calc(100% - 32px);gap:14px;padding:24px}
+#pwbox form{display:flex;gap:8px;flex-wrap:wrap}#pw{flex:1;min-width:10em;background:#000;border:1px solid var(--dim);border-radius:10px;padding:8px 12px}
+#pwbox p{margin:0;color:var(--dim)}#pwsay{color:var(--stuck)!important}
+@media(max-width:1000px){body,html{height:auto}main{grid-template-columns:minmax(0,1fr)}#mapbox{min-height:60vh}#log{max-height:60vh}}
+</style>
+</head>
+<body>
+<header><h1>두기 관제 화면</h1><span id="link" role="status">가족 암호를 넣어 주세요.</span><button id="again" hidden>다시 잇기</button><button id="out" hidden>암호 지우기</button></header>
+<section id="pwbox"><h2>가족 암호</h2><p>두기 폰의 "대화" 창에 넣은 것과 같은 암호예요.</p>
+<form id="pwform"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">열기</button></form><p id="pwsay" role="alert"></p></section>
+<main id="main" hidden>
+<section id="left">
+ <section><div class="top"><h2>두기의 눈</h2><button id="eyebtn" aria-pressed="false">카메라 켜기</button></div>
+ <div id="eyebox"><canvas id="eye" hidden></canvas><div id="eyeoff">꺼져 있어요.<br>켜 두면 폰 배터리를 더 써요.</div></div></section>
+ <section><h2>지금</h2><p id="doing">-</p><dl id="facts"></dl></section>
+</section>
+<section><div class="top"><h2>지도</h2><span id="where" style="color:var(--dim)"></span></div>
+ <div id="mapbox"><canvas id="map" role="img" aria-label="두기가 그린 집 지도"></canvas><div id="nomap">아직 받은 지도가 없어요.</div></div>
+ <div id="keys"><span><i style="background:#37321f"></i>빈 바닥</span><span><i style="background:#6b5f33"></i>지나간 곳</span><span><i style="background:#ffd21f"></i>벽과 물건</span><span><i style="background:#ff9d3b"></i>걸린 곳</span><span><i style="background:#ff5a4f"></i>바닥 끝</span></div></section>
+<section><div class="top"><h2>기록</h2><div style="display:flex;gap:6px"><button id="which" aria-pressed="false">듣기 기록 보기</button><button id="copy">복사</button></div></div><ul id="log"></ul></section>
+</main>
+<script src="watch.js?v=1"></script>
+</body>
+</html>
