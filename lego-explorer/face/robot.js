@@ -56,7 +56,7 @@ setInterval(showLog, 700);
 /* ── 허브와 말하기. 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다 ── */
 const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef', CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
 let device = null, control = null, queue = [], writing = false, text = '', running = false, heartbeat = 0, turnNo = 0;
-let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, hasFloor = false, canPose = false, halt = false;
+let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, hasFloor = false, canPose = false, canNear = false, halt = false;
 let now1 = {pan:0, nod:0, moving:false, front:2000, at:0}, moveDone = null, headStuck = false;
 // 카메라가 정면을 보려면 허브가 아는 0도보다 얼마나 더 들어야 하는지(도). 폰에서만 셈하므로 허브 코드는 그대로다
 let trim = 0; try { trim = clamp(+localStorage.getItem('dugiNod') || 0, 0, 20); } catch (e) {}
@@ -95,7 +95,7 @@ function onEvent(e) {
 }
 function onLine(s) {
   const p = s.split(',');
-  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; canPose = p[5]?.[4] === '1'; saved.away = p[6] ? +p[6] : null; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
+  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; canPose = p[5]?.[4] === '1'; canNear = p[5]?.[5] === '1'; saved.away = p[6] ? +p[6] : null; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
   else if (p[0] === 'S') {
     const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] - trim ? (now1.still || 0) + 1 : 0;
     now1 = {still, pan:+p[1], nod:+p[2] - trim, moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), heading:p[7] === undefined ? undefined : +p[7] / 10, at:Date.now()};
@@ -1293,6 +1293,7 @@ async function goOn(kind, way = 1) {
       const r = await rove(kind, kind === 'D' ? 400 : 180 * way); went += Math.abs(r.went);
       if (kind === 'D' && r.why === 'near') {
         if (++blocks > 12) return 'noPath';
+        if (canNear && !r.freed && now1.front > 125) { tell('Q100'); try { await rove('D', 140); } finally { if (on) tell('Q220'); } } // 새 허브 코드면 10cm 앞까지 다가선다
         await ready(200); const what = await whatBlocks(seen || copyOf(768), net); seen = null;
         const wide = WIDE1.test(what) && what !== '창고'; let why = 'noway';
         if (!wide) why = await around(placeAt(turnTo(way0 - pos.th), 1100), speak, what);
