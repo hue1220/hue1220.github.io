@@ -31,11 +31,12 @@ box.innerHTML = `<p id="carsay" role="status" aria-live="polite">허브를 켜�
 <div id="carC" hidden style="display:grid;gap:7px">
 <div class="g"><button id="hR" class="plain">◀ 고개</button><button id="hF" class="plain">정면</button><button id="hL" class="plain">고개 ▶</button></div>
 <div class="g"><button id="wF" class="plain">앞 20cm</button><button id="wB" class="plain">뒤 10cm</button><button id="wL" class="plain">왼쪽 90°</button><button id="wR" class="plain">오른쪽 90°</button></div>
+<div class="g"><button id="nU" class="plain">카메라 조금 위로</button><button id="nD" class="plain">조금 아래로</button></div>
 <div class="g"><button id="fL" class="plain">왼 바퀴 거꾸로</button><button id="fR" class="plain">오른 바퀴 거꾸로</button></div>
 <div class="g"><button id="carTune">바퀴 맞추기</button><input id="tuneIn" type="number" inputmode="decimal" placeholder="자로 잰 값" aria-label="자로 잰 값" style="min-width:0;min-height:44px;font-size:16px;padding:0 8px;box-sizing:border-box"><button id="tuneSave" class="plain">잰 값 넣기</button></div>
 <div class="g"><button id="carFind">음료병 찾기</button><button id="carFollow">따라가기</button><button id="carStop" class="stop">멈춤</button></div></div>
 <div class="g"><button id="carOff" class="plain" hidden>연결 끊기</button><button id="carLog" class="plain">기록</button><button id="carClose">닫기</button></div>
-<pre id="carlog" hidden style="margin:0;font-size:12px;white-space:pre-wrap;max-height:150px;overflow:hidden"></pre>`;
+<pre id="carlog" hidden style="margin:0;font-size:12px;white-space:pre-wrap;max-height:260px;overflow:auto"></pre>`;
 el('who').append(box);
 const line = (text, quiet) => { el('carsay').textContent = text; if (!quiet) log(text); };
 const part = name => { for (const k of ['A', 'B', 'C']) { el('car' + k).hidden = k !== name; el('car' + k).style.display = k !== name ? 'none' : 'grid'; } el('carOff').hidden = name === 'A'; };
@@ -44,13 +45,17 @@ const closeBox = () => { box.hidden = true; closeWho(); };
 openBtn.onclick = () => { show('car'); rest(); box.hidden = false; };
 el('carClose').onclick = closeBox;
 for (const id of ['talk', 'reg']) el(id).addEventListener('click', () => { box.hidden = true; }, true);
-el('carLog').onclick = () => { const p = el('carlog'); p.textContent = logLines.slice(-14).join('\n'); p.hidden = !p.hidden; };
+el('carLog').onclick = () => { const p = el('carlog'); p.textContent = logLines.slice(-18).join('\n'); p.hidden = !p.hidden; };
 
 /* ── 허브와 말하기. 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다 ── */
 const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef', CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
 let device = null, control = null, queue = [], writing = false, text = '', running = false, heartbeat = 0, turnNo = 0;
 let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, hasFloor = false, halt = false;
 let now1 = {pan:0, nod:0, moving:false, front:2000, at:0}, moveDone = null, headStuck = false;
+// 카메라가 정면을 보려면 허브가 아는 0도보다 얼마나 더 들어야 하는지(도). 폰에서만 셈하므로 허브 코드는 그대로다
+let trim = 0; try { trim = clamp(+localStorage.getItem('dugiNod') || 0, 0, 20); } catch (e) {}
+const keepTrim = v => { trim = v; try { localStorage.setItem('dugiNod', v); } catch (e) {} };
+const nodTo = v => tell('N' + Math.round(clamp(v + trim, 0, 45)));
 let flips = '00';
 try { flips = localStorage.getItem('yunaWheels') || flips; } catch (e) {}
 function send(bytes, urgent) {
@@ -85,8 +90,8 @@ function onLine(s) {
   const p = s.split(',');
   if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
   else if (p[0] === 'S') {
-    const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] ? (now1.still || 0) + 1 : 0;
-    now1 = {still, pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), heading:p[7] === undefined ? undefined : +p[7] / 10, at:Date.now()};
+    const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] - trim ? (now1.still || 0) + 1 : 0;
+    now1 = {still, pan:+p[1], nod:+p[2] - trim, moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), heading:p[7] === undefined ? undefined : +p[7] / 10, at:Date.now()};
     if (!finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}${power.level ? ' · 허브 배터리 ' + power.level : ''}`, true);
   } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3])) : moveDone ? moveDone({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}) : walked(p[1], +p[2]); } // 멈춘 뒤 늦게 온 것도 자리에 더한다
   else if (p[0] === 'W') { tune = {left:+p[1], right:+p[2], gyro:+p[3] / 10, wheel:+p[4] / 10, track:+p[5] / 10, spin:+p[6] / 1000}; tuneCame?.(tune); }
@@ -160,9 +165,9 @@ async function connect() {
       return say1(got === 'motor' ? '고개 모터를 못 찾았어요. 좌우는 C, 끄덕임은 D에 꽂혔는지 봐 주세요.' : '허브에 두기 탐사차 코드(hub_yuna.py)를 넣어 주세요.');
     }
     heartbeat = setInterval(beat, 300); tell('K'); tell('C' + flips);
-    const away = Math.abs(saved.pan) > 3 || Math.abs(saved.nod) > 3;
+    const away = Math.abs(saved.pan) > 3 || Math.abs(saved.nod - trim) > 3;
     el('carKeep').hidden = !away;
-    line(away ? `연결됐어요! 지난번엔 ${saved.pan < 0 ? '오른쪽' : '왼쪽'} ${Math.abs(saved.pan)}°, 위 ${saved.nod}°였어요. 지금 정면인가요?` : '연결됐어요! 고개와 폰이 정면을 보고 있나요?');
+    line(away ? `연결됐어요! 지난번엔 ${saved.pan < 0 ? '오른쪽' : '왼쪽'} ${Math.abs(saved.pan)}°, 위 ${saved.nod - trim}°였어요. 지금 정면인가요?` : '연결됐어요! 고개와 폰이 정면을 보고 있나요?');
     part('B');
     loadThings().catch(e => tellNote('물건 찾기 준비 안 됨: ' + e.message));
   } catch (e) {
@@ -187,7 +192,8 @@ function lost(why) { helloCame?.('gone'); drop(); say1(why); tellNote('탐사차
 const onGone = () => lost('탐사차와 연결이 끊겼어요. 허브는 스스로 멈춰요.');
 function begin(how) {
   tell(how); on = true; halt = false; now1.at = Date.now(); part('C');
-  if (how === 'Z') now1.pan = now1.nod = 0; else Object.assign(now1, saved);
+  // "정면이에요"를 누르면 허브는 지금 높이를 0도로 새로 센다. 이미 맞춘 만큼 들려 있었으면 그만큼 뺀다
+  if (how === 'Z') { const left = trim - saved.nod; keepTrim(left > 0 && left <= 20 ? left : 0); now1.pan = 0; now1.nod = -trim; } else Object.assign(now1, {pan:saved.pan, nod:saved.nod - trim});
   say1(canDrive ? '준비됐어요! 바닥에 놓고 바퀴부터 시험해 주세요.' : '고개만 움직일 수 있어요. 바퀴(F, B)와 거리 센서(E)를 봐 주세요.');
   robotFace.seek = seek; robotFace.follow = follow;
   if (canDrive) askTune().then(async t => {
@@ -205,8 +211,8 @@ let off = () => false;
 function check() { if (!on || halt || off()) { if (on) stopAll(); throw new Quit(on ? 'stop' : 'link'); } }
 async function pause(ms) { for (const from = Date.now(); Date.now() - from < ms; await sleep(40)) check(); check(); }
 async function headTo(pan, nod = 0) {
-  check(); headStuck = false;
-  tell('P' + Math.round(pan)); tell('N' + Math.round(nod));
+  nod = Math.min(nod, 45 - trim); check(); headStuck = false;
+  tell('P' + Math.round(pan)); nodTo(nod);
   const from = Date.now(), there = () => Math.abs(now1.pan - pan) < 3 && Math.abs(now1.nod - nod) < 3;
   now1.still = 0; await pause(120);
   while (Date.now() - from < 9000 && !headStuck && (now1.at < from + 120 || !there() && (now1.still < 3 || Date.now() - from < 1200))) await pause(30); // 늦게 온 옛 소식에 속지 않게, 안 움직인다는 소식이 이어질 때만 멈춘 것으로 본다
@@ -222,6 +228,8 @@ async function wheel(kind, value) {                          // D: 앞(+)뒤(-) 
   try { for (const from = Date.now(); !got && Date.now() - from < 16000;) await pause(40); } finally { moveDone = null; }
   if (!got) { stopAll(); halt = false; return {went:0, why:'none'}; }
   if (was && ['ok', 'time'].includes(got.why) && await slipped(kind, got, was, front0)) { log(`헛돎: 허브가 잰 값 ${got.went}`); return {went:0, why:'slip'}; }
+  // 똑바로 가라고 했는데 몸이 제자리에서 돌았으면 한쪽 바퀴가 거꾸로 도는 것이다
+  if (kind === 'D' && Math.abs(got.went) >= 60 && Math.abs(got.gyro || 0) > 35) { log(`몸이 ${Math.abs(got.gyro)}° 돌았음: 한쪽 바퀴가 거꾸로`); pos.th += got.gyro; return {...got, went:0, why:'wrong'}; }
   walked(kind, got.went);
   if (kind === 'T') facing1 += got.went;
   return got;
@@ -349,20 +357,35 @@ function shiftOf(a, b) {                                     // b 가 a 보다 �
   let best = 0, top = -1; for (let s = -60; s <= 60; s++) { const v = like(s); if (v > top) { top = v; best = s; } }
   log(`한 바퀴 뒤 장면: ${best}칸, 닮은 정도 ${top.toFixed(2)}`); return top < .6 || Math.abs(best) > 57 ? null : best;
 }
+// 바퀴 방향 맞추기: 10cm만 뒤로 가 보고(뒤로 갈 때는 거리 센서가 막지 않는다) 몸이 돌면 한쪽을, 벽에 가까워지면 양쪽을 뒤집는다. 고쳤으면 true
+async function fixWheels(far) {
+  const other = c => c === '1' ? '0' : '1', first = flips, both = f => other(f[0]) + other(f[1]);
+  const back1 = async () => { const r = await wheel('D', -100); if (!['ok', 'time', 'wrong'].includes(r.why)) throw new Bad(r.why); return r.why === 'wrong'; };
+  let fixed = false;
+  if (await back1()) {
+    setFlips(both(first)); await back1();                    // 양쪽을 다 뒤집어 뒤로 가면 돈 만큼 되돌아와 다시 벽을 본다
+    setFlips(other(first[0]) + first[1]); fixed = true; far = await wallFar();
+    if (await back1()) throw new Bad('wrong');
+  }
+  if (await wallFar() < far - 40) { setFlips(both(flips)); fixed = true; await back1(); } else await wheel('D', 100);
+  if (fixed) log(`바퀴 방향을 바꿈: ${first} → ${flips}`);
+  return fixed;
+}
 async function calibrate() {                                 // 끝나면 할 말
   const old = await askTune(); if (!old) return line1('tuneOld');
   await headTo(0, 0); let far = await wallFar();
   if (far < 600 || far > 1500) return line1('tuneWall');
   robotFace.say(line1('tuneGo'), true); newTrail();
-  const sizes = [], move = async (kind, value) => { const r = await rove(kind, value); if (!['ok', 'near', 'time'].includes(r.why)) throw new Bad(r.why); await pause(500); const t = await askTune(); if (!t) throw new Bad('link'); return t; };
+  let fixed = false; const sizes = [], move = async (kind, value) => { const r = await rove(kind, value); if (!['ok', 'near', 'time'].includes(r.why)) throw new Bad(r.why); await pause(500); const t = await askTune(); if (!t) throw new Bad('link'); return t; };
   try {
+    fixed = await fixWheels(far); far = await wallFar();
     for (const mm of [300, -150, -150, 300, -150, -150]) {
       const t = await move('D', mm), next = await wallFar(), deg = Math.abs(t.left + t.right) / 2;
       if (next < 1900 && deg > 60) { sizes.push(Math.abs(far - next) / deg * 360 / Math.PI); log(`벽까지 ${far} → ${next}mm, 바퀴 ${Math.round(deg)}°: 지름 ${sizes.at(-1).toFixed(1)}`); }
       far = next;
     }
     const mid = sizes.length ? middle(sizes) : 0, good = sizes.filter(x => Math.abs(x - mid) < mid * .08), wheel = good.reduce((a, x) => a + x, 0) / good.length;
-    if (good.length < 4 || wheel < 30 || wheel > 90) return line1('tuneBad');
+    if (good.length < 4 || wheel < 30 || wheel > 90) { log(`잰 지름: ${sizes.map(x => x.toFixed(0)).join(' ')}`); return (fixed ? '거꾸로 돌던 바퀴는 고쳤어요. 그런데 ' : '') + line1('tuneBad'); }
     // 벽은 밋밋하므로 방 쪽을 보고 한 바퀴 돈다
     await move('T', 180); await pause(500); const from = stripNow(); let deg = 0, gyro = 0;
     for (let i = 0; i < 2; i++) { const t = await move('T', 180); deg += Math.abs(t.right - t.left) / 2; gyro += t.gyro; }
@@ -372,7 +395,7 @@ async function calibrate() {                                 // 끝나면 할 �
     const track = gyro > 300 ? deg * wheel / (gyro * spin) : 0, ok = track > 100 && track < 260;
     if (!await setTune(wheel, ok ? track : old.track, spin)) return line1('tuneBad');
     await rove('T', 180);
-    return line1(ok ? 'tuned' : 'tunedHalf') + (wheel > 47 ? ' 제 바퀴가 생각보다 컸어요.' : wheel < 43 ? ' 제 바퀴가 생각보다 작았어요.' : '');
+    return (fixed ? '바퀴가 거꾸로 돌고 있어서 고쳤어요! ' : '') + line1(ok ? 'tuned' : 'tunedHalf') + (wheel > 47 ? ' 제 바퀴가 생각보다 컸어요.' : wheel < 43 ? ' 제 바퀴가 생각보다 작았어요.' : '');
   } catch (e) { if (e instanceof Bad) return trouble(e.message, line1('tuneBad')); throw e; }
 }
 // 자로 잰 값 넣기: 바로 앞에 누른 "앞 20cm"나 "왼쪽 90°"에서 실제로 움직인 값(cm 또는 도)
@@ -640,7 +663,7 @@ async function seek({what, look, say, off:stop}) {
     return e.message === 'link' ? line1('link') : '';
   } finally { finding = false; off = () => false; job.net.abort(); }
 }
-const trouble = (why, text) => why === 'edge' ? line1('edge') : jammed(why) ? line1('stuck') : why === 'empty' ? line1('noPower') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
+const trouble = (why, text) => why === 'wrong' ? line1('wrong') : why === 'edge' ? line1('edge') : jammed(why) ? line1('stuck') : why === 'empty' ? line1('noPower') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
 async function goTo(job, angle, far, speak) {
   let gone = 0, lost = 0, turned = 0, wrong = 0, bumped = false, goal = null;
   const detour = async () => {                               // 막힌 앞을 돌아간다. 계속 가도 되면 '' 를 돌려준다
@@ -760,7 +783,7 @@ async function followLoop(no) {
   let there = false, lostAt = Date.now(), scans = 0, last = 0, noddedAt = 0, blockedAt = 0, toldAt = 0, sharpAt = 0, whoAt = 0, shyUntil = 0, stayUntil = 0;
   if (!seeing) startEyes();
   loadReader().catch(() => {});
-  newTrail(); if (now1.nod < 15) tell('N28');                            // 낮은 곳에서 사람 얼굴을 보려면 고개를 들어야 한다
+  newTrail(); if (now1.nod < 15) nodTo(28);                            // 낮은 곳에서 사람 얼굴을 보려면 고개를 들어야 한다
   while (mine()) {
     await sleep(60);
     if (!mine()) return;
@@ -788,7 +811,7 @@ async function followLoop(no) {
     lostAt = Date.now(); scans = 0; last = b.angle;
     const {angle, far} = b, stand = who ? STAND : 1050;
     // 고개 끄덕임: 얼굴이 화면 가운데쯤 오게 천천히
-    if (Math.abs(b.up) > 9 && Date.now() - noddedAt > 900) { const to = clamp(now1.nod + b.up * .7, 5, 45); if (Math.abs(to - now1.nod) > 5) { noddedAt = Date.now(); tell('N' + Math.round(to)); } }
+    if (Math.abs(b.up) > 9 && Date.now() - noddedAt > 900) { const to = clamp(now1.nod + b.up * .7, 5, 45); if (Math.abs(to - now1.nod) > 5) { noddedAt = Date.now(); nodTo(to); } }
     if (Math.abs(now1.pan) > 6) { brake(); await headTo(0, now1.nod).catch(() => {}); continue; }
     if (there && who) {
       if (far < AGAIN && Math.abs(angle) < 20) { brake(); continue; }
@@ -1006,7 +1029,7 @@ const act = work => async () => {
   act.busy = true; halt = false;
   try { await work(); } catch (e) { if (!(e instanceof Quit)) say1('문제가 생겼어요: ' + e.message); } finally { act.busy = false; }
 };
-const WHYS = {ok:'다 했어요.', near:'앞에 뭐가 있어서 멈췄어요.', edge:'앞에 바닥이 없는 것 같아 멈췄어요.', stuck:'바퀴가 걸렸어요.', slip:'바퀴가 헛돈 것 같아요.', empty:'허브 배터리가 거의 없어요. 충전해 주세요.', time:'시간이 오래 걸려 멈췄어요.', head:'고개를 먼저 정면으로 해 주세요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요.'};
+const WHYS = {ok:'다 했어요.', near:'앞에 뭐가 있어서 멈췄어요.', edge:'앞에 바닥이 없는 것 같아 멈췄어요.', stuck:'바퀴가 걸렸어요.', slip:'바퀴가 헛돈 것 같아요.', wrong:'몸이 돌았어요. 한쪽 바퀴가 거꾸로 도는 것 같아요. "바퀴 맞추기"를 누르면 제가 고칠게요.', empty:'허브 배터리가 거의 없어요. 충전해 주세요.', time:'시간이 오래 걸려 멈췄어요.', head:'고개를 먼저 정면으로 해 주세요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요.'};
 const drive = (kind, value) => act(async () => { const r = await wheel(kind, value); lastTest = r.why === 'ok' && value > 0 ? kind : ''; say1(`${WHYS[r.why] || r.why} 허브가 잰 값: ${kind === 'D' ? (r.went / 10).toFixed(0) + 'cm' : r.went + '°'}`); });
 el('carLink').onclick = connect;
 el('carZero').onclick = () => begin('Z');
@@ -1015,16 +1038,22 @@ el('carOff').onclick = () => { turnNo++; stopAll(); setTimeout(() => { drop(); s
 el('hL').onclick = act(() => headTo(clamp(now1.pan + 30, -70, 70), now1.nod));
 el('hR').onclick = act(() => headTo(clamp(now1.pan - 30, -70, 70), now1.nod));
 el('hF').onclick = act(() => headTo(0));
+// 누를 때마다 2도씩 움직이고, 그 높이를 정면으로 기억한다
+const lift = by => act(async () => {
+  const to = clamp(trim + by, 0, 20); if (to === trim) return say1(by > 0 ? '여기까지만 올릴 수 있어요.' : '더 내리면 걸려요. 여기까지만 내릴 수 있어요.');
+  now1.nod += trim - to; keepTrim(to); await headTo(now1.pan, 0); say1(`카메라를 ${Math.abs(by)}° ${by > 0 ? '올렸어요' : '내렸어요'}. 여기를 정면으로 기억할게요. (처음보다 ${to}° 위)`);
+});
+el('nU').onclick = lift(2); el('nD').onclick = lift(-2);
 el('wF').onclick = drive('D', 200); el('wB').onclick = drive('D', -100);
 el('wL').onclick = drive('T', 90); el('wR').onclick = drive('T', -90);
-el('carTune').onclick = act(async () => { say1('바퀴를 맞추는 중이에요. 50초쯤 걸려요.'); const s = await calibrate(); say1(s); robotFace.say(s, true); });
+el('carTune').onclick = act(async () => { say1('바퀴를 맞추는 중이에요. 1분쯤 걸려요.'); const s = await calibrate(); say1(s); robotFace.say(s, true); });
 el('tuneSave').onclick = act(async () => { say1(await tuneByHand(parseFloat(el('tuneIn').value))); el('tuneIn').value = ''; });
 el('carStop').onclick = () => { halted(); stopAll(); say1('멈췄어요.'); };
 const showFlips = () => { el('fL').classList.toggle('on', flips[0] === '1'); el('fR').classList.toggle('on', flips[1] === '1'); };
+const setFlips = f => { flips = f; try { localStorage.setItem('yunaWheels', f); } catch (e) {} showFlips(); tell('C' + f); };
 const flip = i => () => {
-  flips = i ? flips[0] + (flips[1] === '1' ? '0' : '1') : (flips[0] === '1' ? '0' : '1') + flips[1];
-  try { localStorage.setItem('yunaWheels', flips); } catch (e) {}
-  showFlips(); tell('C' + flips); say1('바퀴 방향을 바꿨어요. 다시 움직여 보세요.');
+  setFlips( i ? flips[0] + (flips[1] === '1' ? '0' : '1') : (flips[0] === '1' ? '0' : '1') + flips[1]);
+  say1('바퀴 방향을 바꿨어요. 다시 움직여 보세요.');
 };
 el('fL').onclick = flip(0); el('fR').onclick = flip(1); showFlips();
 // 말로 부탁하지 않고 찾기만 시험한다
