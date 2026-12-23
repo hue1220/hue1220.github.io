@@ -254,6 +254,9 @@ const face1 = () => { try { return stage; } catch (e) { return ''; } }, voiced =
 let hearAt = 0, answered = false, noiseTill = 0, pauseFor = 12000;
 function chatNow() {
   const t = Date.now(), f = face1(), soon = t - urged < 600e3;
+  // "두기야" 하고 부르면 소음으로 여기던 것을 풀고 멈춰서 듣는다. 비슷한 소리(hintAt)면 3.5초만 멈춰 본다
+  if (t - (window.robotFace?.calledAt || 0) < 5000) { noiseTill = 0; pauseFor = 12000; return true; }
+  if (t - (window.robotFace?.hintAt || 0) < 3500) { pauseFor = Math.min(pauseFor, 500); return true; }
   if (!f) { if (talking()) { pauseFor = soon && t - urged < 15000 ? 1500 : 12000; return true; } return false; }
   if (voiced() || f === 'talk') { if (!answered) pauseFor = soon ? hearAt && t - urged > 15000 ? 6000 : 1500 : 12000; answered = true; return true; }
   if (f === 'listen' || f === 'think') {
