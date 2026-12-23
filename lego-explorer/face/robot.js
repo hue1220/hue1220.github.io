@@ -673,8 +673,32 @@ async function seek({what, look, say, off:stop}) {
   } finally { finding = false; off = () => false; job.net.abort(); }
 }
 const trouble = (why, text) => why === 'wrong' ? line1('wrong') : why === 'edge' ? line1('edge') : jammed(why) ? line1('stuck') : why === 'empty' ? line1('noPower') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
+// 다 와서: 물건을 정면으로 바라보게 몸을 돌리고 나서 찾았다고 말한다. 안 보이면 고개를 돌려 보고, 그래도 없으면 조금 물러나 넓게 본다
+async function peek(job, side = 1) {
+  let hit = await lookHere(job, 3, 0);
+  if (!hit) {
+    for (const pan of side < 0 ? [-45, 45] : [45, -45]) { await headTo(pan); hit = await lookHere(job, 3, 0); if (hit) { hit.angle += pan; break; } }
+    await headTo(0);
+  }
+  return hit;
+}
+async function arrive(job, hit = null, side = 1) {
+  let backed = false;
+  for (let i = 0; i < 5; i++) {
+    hit = hit || await peek(job, side);
+    if (!hit) {
+      if (backed || i) break;
+      backed = true; const r = await rove('D', -120); if (!['ok', 'time'].includes(r.why)) break; continue;
+    }
+    log(`마주 보기: ${Math.round(hit.angle)}° 비켜 있음`);
+    if (Math.abs(hit.angle) <= 4) return line1('found');
+    side = Math.sign(hit.angle); const r = await rove('T', hit.angle); if (!['ok', 'time'].includes(r.why)) break;
+    hit = null;
+  }
+  return line1(backed && !hit ? 'lost' : 'found');
+}
 async function goTo(job, angle, far, speak) {
-  let gone = 0, lost = 0, turned = 0, wrong = 0, bumped = false, goal = null;
+  let gone = 0, lost = 0, turned = 0, wrong = 0, bumped = false, goal = null, sides = 0;
   const detour = async () => {                               // 막힌 앞을 돌아간다. 계속 가도 되면 '' 를 돌려준다
     speak(line1('detour')); const why = await around(goal); if (why === 'ok') return '';
     if (why !== 'noway') return trouble(why, line1('noGo'));
@@ -687,14 +711,14 @@ async function goTo(job, angle, far, speak) {
       if (!['ok', 'time'].includes(r.why)) return trouble(r.why, line1('noTurn'));
     } else {
       turned = 0;
-      if (far && far < 270) return line1('found');  // 거리 센서가 못 보는 투명한 병은 보이는 크기로 안다
+      if (far && far < 270) return arrive(job);  // 거리 센서가 못 보는 투명한 병은 보이는 크기로 안다
       if (gone > 3500) return line1('far');
       if (gone > 1500 && power.level === '적음') return line1('lowFar');
       const go = far ? clamp((far - 250) * .6, 70, 350) : job.tall >= 400 ? 300 : 200, r = await rove('D', go); // 멀어서 크기를 모르거나 가까워서 잘렸다. 앞에 닿으면 허브가 멈춘다
       if (!goal && far) goal = placeAt(0, far - r.went); gone += Math.max(0, r.went); bumped = r.why === 'near'; if (far) far = Math.max(200, far - r.went);
       if (!['ok', 'near', 'time'].includes(r.why)) return trouble(r.why, line1('noGo'));
       // 앞에 있는 것이 찾던 물건인지, 가는 길을 막은 다른 것인지 가린다
-      if (bumped && far && far < 550) return line1('found');
+      if (bumped && far && far < 550) return arrive(job);
       if (bumped && far && !await lookHere(job, 2, 0)) {     // 막은 것에 가려 안 보인다
         const end = await detour(); if (end) return end;
         const w = wayTo(goal); angle = w.angle; far = w.far; bumped = false;
@@ -702,7 +726,11 @@ async function goTo(job, angle, far, speak) {
     }
     let hit = await lookHere(job, 3, 0);
     if (!hit) {
-      if (bumped && !far) return line1('found');
+      if (bumped && !far) {                                  // 앞이 막혀 섰는데 정면에는 없다. 옆에 있으면 그쪽으로 돌아 마저 간다
+        hit = await peek(job); if (!hit) return arrive(job);
+        if (Math.abs(hit.angle) <= 12 || ++sides > 3) return arrive(job, hit);
+        angle = hit.angle; far = hit.far || 0; bumped = false; continue;
+      }
       if (++lost === 1) { hit = await lookHere(job, 4, 0); }
       if (!hit && lost <= 2) {                               // 고개를 조금 돌려 다시 찾는다
         for (const pan of [30, -30]) { await headTo(pan); hit = await lookHere(job, 3, 0); if (hit) { hit.angle += pan; break; } }
@@ -714,7 +742,7 @@ async function goTo(job, angle, far, speak) {
       return line1('wrong');
     if (hit.far) goal = placeAt(hit.angle, hit.far);
     if (bumped && hit.far > 550) { const end = await detour(); if (end) return end; const w = wayTo(goal); angle = w.angle; far = w.far; bumped = false; turned = 0; continue; }
-    if (bumped && Math.abs(hit.angle) <= 12) return line1('found');
+    if (bumped && (Math.abs(hit.angle) <= 12 || ++sides > 3)) return arrive(job, hit);
     angle = hit.angle; far = hit.far || far; if (!hit.far && (job.tall >= 400 || Math.abs(angle) <= 6 && hit.by === 'photo')) far = 0;
   }
   return line1('hard');
