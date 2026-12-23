@@ -1376,6 +1376,7 @@ async function findThing(t, heard) {
   finally { going = false; t.finding = false; frames.forEach(f => { f.width = 0; }); sharp.then(() => sharpCam(false)); t.sureAt = awakeAt = Date.now(); } // 오래 걸려도 대화가 이어지게
 }
 // 앞에 있는 사람이 누구인지는 사진 AI에 묻지 않고 폰 안의 얼굴 비교로만 안다
+const NOTE = /(적어|써|메모|기억|저장|외워)\S*\s*(좀\s*)?(해\s*)?(줘|주|둬|두|놔|놓|달)|(잊어|지워)\s*(줘|주|버려|달)/; // 수첩 부탁의 대답은 서버가 정말 적고 나서 준다
 const WHO = /(^|\s)(내가|나는?|난|제가|저는?)\s*(지금\s*)?(누군(지|데|가)|누구\s*(야|게|인지|인\s*줄|예요|에요|이에요|일까|니|지|냐|[?.!]|$))|(얘기|이야기|말|대화)[을를]?\s*(나누|하)\S*\s*(있는\s*)?(사람|애|분)\S*\s*(이름|누구)|누구(랑|하고|와)\s*(지금\s*)?(얘기|이야기|말|대화)\S*\s*(있|하는|중)|(이|앞에\s*있는|여기\s*있는)\s*(사람|분)(은|이)?\s*누구|(누가|누구)\s*(있|보여|보이)|(^|\s)(나|날|저|내\s*얼굴)\s*(를|을)?\s*(알아\s*(보|봐|\?|$)|기억\s*(해|나|하))|내\s*이름(이|은)?\s*(뭐|뭔|무엇|알아)/;
 const SEE = /(뭐|뭣|무엇|무어)(가|이)?\s*(좀\s*)?보(여|이|인)|보이는\s*(거|것|게|건)/, HELD = /이거|이게|이건|이것|손에|들고/;
 /** 지금 카메라 앞에 있는 사람. {name}, 처음 보는 얼굴이면 {is:'stranger'}, 등록이 없으면 'nobody', 헷갈리면 'hazy', 얼굴이 안 보이면 'face' */
@@ -1529,7 +1530,7 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
             after = g.name && !nameTaken(g.name) ? () => startShots(g.name, true) : () => ask('askname'); break; // 이름을 못 들었거나 이미 있는 이름이면 화면에 적는다
           }
         }
-        const self = followWords(r.heard) || selfAnswer(r.heard, r.left), asksWho = !!self || r.person || WHO.test(r.heard) && !/찾아/.test(r.heard);
+        const self = r.kept || NOTE.test(r.heard) ? null : followWords(r.heard) || selfAnswer(r.heard, r.left), asksWho = !!self || r.person || WHO.test(r.heard) && !/찾아/.test(r.heard);
         if (!asksWho) usedLine(r); if (r.audio && !asksWho) { await keepClip(r.reply, r.audio).catch(() => {}); if (!pal) keepReply(r.reply, r.audio).catch(() => {}); } // 손님 이름이 든 말은 남기지 않는다
         t.first = '';
         if (self) { r.reply = self.reply; t.mood = self.mood; }
@@ -1726,7 +1727,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 33;
+const VERSION = 34;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
