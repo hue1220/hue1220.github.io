@@ -232,7 +232,9 @@ const SAY = {
 };
 const turnOf = {}, line = k => { const a = SAY[k]; turnOf[k] = turnOf[k] === undefined ? Math.floor(Math.random() * a.length) : (turnOf[k] + 1) % a.length; return a[turnOf[k]]; };
 robotFace.lines = [...(robotFace.lines || []), ...Object.values(SAY).flat()];
-const say = k => { log('말: ' + k); robotFace.say(line(k), true); };
+const hushed = () => { try { return !!mum; } catch (e) { return false; } }; // "조용히 해"라고 한 뒤(index.html). 스스로 묻는 말과 혼잣말은 안 하고, 도움이나 충전이 필요한 말만 한다
+const NEED = ['stuck', 'low', 'tired', 'hungry', 'small'];
+const say = k => { const no = hushed() && !NEED.includes(k); log('말: ' + k + (no ? ' (조용히)' : '')); if (!no) robotFace.say(line(k), true); };
 
 /* ── 돌아다니기 ── */
 const car = () => window.yunaCar, kit = () => window.yunaCar.kit, log = t => { try { kit().log('지도: ' + t); } catch (e) {} };
@@ -450,7 +452,7 @@ function learnRoom(eyes) {                                   // 물건을 보고
 function nameHere(name, p, k) {
   if (map.rooms.some(r => sameRoom(r.name, name)) || map.rooms.some(r => Math.hypot(r.x - p.x, r.y - p.y) < 1500)) return;
   map.rooms.push({name, x:Math.round(p.x), y:Math.round(p.y), by:'eyes'}); map.asks = map.asks.filter(a => a.kind !== 'where' || Math.hypot(a.x - p.x, a.y - p.y) > 2500); save(true); draw();
-  log(`${BIG[k][0]}${el1(BIG[k][0])} 보고 ${name}인 줄 앎`); if (face()) robotFace.say(`${BIG[k][0]}${ga(BIG[k][0])} 보여요! 여기는 ${name}이군요!`, true);
+  log(`${BIG[k][0]}${el1(BIG[k][0])} 보고 ${name}인 줄 앎`); if (face() && !hushed()) robotFace.say(`${BIG[k][0]}${ga(BIG[k][0])} 보여요! 여기는 ${name}이군요!`, true);
 }
 const farFrom = q => Math.hypot(q.x - kit().pos.x, q.y - kit().pos.y);
 // 목표까지. 막히면 지도에 적고 길을 다시 찾는다. 'ok' 또는 'noway'
@@ -653,7 +655,7 @@ function wonder(kind, x, y) {
   if (map.asks.some(q => q.kind === kind && near(q, kind === 'where' ? 2500 : 600)) || map.asks.length > 30) return;
   map.asks.push({kind, x:Math.round(x), y:Math.round(y), times:0, at:0}); log(`궁금한 것 적음: ${kind} ${Math.round(x / 10)},${Math.round(y / 10)}`);
 }
-const lostDue = () => { if (!adrift || !placed || asking || !face() || Date.now() - askedLost < 180000) return false; try { return !(person.who && familyId(person.who) === 'ggdgg'); } catch (e) { return true; } };
+const lostDue = () => { if (hushed() || !adrift || !placed || asking || !face() || Date.now() - askedLost < 180000) return false; try { return !(person.who && familyId(person.who) === 'ggdgg'); } catch (e) { return true; } };
 function askLost() {                                         // 헤매는 중이면 사람을 만났을 때 어디인지 묻는다
   const t = Date.now(); if (!lostDue() || talking() || !['talk', 'face', 'rest'].includes(state) || t - talkedAt < 3000) return false;
   askedLost = lastAsk = t; const q = asking = {kind:'where', x:kit().pos.x, y:kit().pos.y, times:1, at:t, lost:true, guess:looksLike(beams1?.eyes?.looks)}; waitUntil = t + 25000; if (q.guess) robotFace.say(`여기 ${q.guess} 같은데, 맞아요?`, true); else say('lost'); setTimeout(() => { if (asking === q) asking = null; }, 60000); return true;
@@ -661,7 +663,7 @@ function askLost() {                                         // 헤매는 중이
 function askName() {
   if (askLost()) return;
   if (news1 && ['talk', 'face'].includes(state) && !talking() && face() && Date.now() - talkedAt > 3000) { const q = news1; try { if (q.by && person.who && person.who !== q.by) return; } catch (e) {} news1 = null; if (Date.now() - q.at < 3600e3) { robotFace.say(q.text, true); return; } }
-  if (!['talk', 'face'].includes(state) || talking() || asking || !placed || !map || !face()) return;
+  if (hushed() || !['talk', 'face'].includes(state) || talking() || asking || !placed || !map || !face()) return;
   const t = Date.now(); if (t - lastAsk < ASK_GAP || t - talkedAt < 3000 || state === 'face' && t - faceFrom < 4000) return;
   try { if (!person.who || familyId(person.who) === 'ggdgg') return; } catch (e) { return; }  // 갱구당공공님만 있으면 마이크가 꺼져 있어 대답을 못 듣는다
   const q = map.asks.filter(a => a.times < 2 && t - a.at > DAY).sort((a, b) => farFrom(a) - farFrom(b))[0]; if (!q) return;
