@@ -32,6 +32,7 @@ box.innerHTML = `<p id="carsay" role="status" aria-live="polite">허브를 켜�
 <div class="g"><button id="hR" class="plain">◀ 고개</button><button id="hF" class="plain">정면</button><button id="hL" class="plain">고개 ▶</button></div>
 <div class="g"><button id="wF" class="plain">앞 20cm</button><button id="wB" class="plain">뒤 10cm</button><button id="wL" class="plain">왼쪽 90°</button><button id="wR" class="plain">오른쪽 90°</button></div>
 <div class="g"><button id="fL" class="plain">왼 바퀴 거꾸로</button><button id="fR" class="plain">오른 바퀴 거꾸로</button></div>
+<div class="g"><button id="carTune">바퀴 맞추기</button><input id="tuneIn" type="number" inputmode="decimal" placeholder="자로 잰 값" aria-label="자로 잰 값" style="min-width:0;min-height:44px;font-size:16px;padding:0 8px;box-sizing:border-box"><button id="tuneSave" class="plain">잰 값 넣기</button></div>
 <div class="g"><button id="carFind">음료병 찾기</button><button id="carFollow">따라가기</button><button id="carStop" class="stop">멈춤</button></div></div>
 <div class="g"><button id="carOff" class="plain" hidden>연결 끊기</button><button id="carLog" class="plain">기록</button><button id="carClose">닫기</button></div>
 <pre id="carlog" hidden style="margin:0;font-size:12px;white-space:pre-wrap;max-height:150px;overflow:hidden"></pre>`;
@@ -86,13 +87,35 @@ function onLine(s) {
   else if (p[0] === 'S') {
     const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] ? (now1.still || 0) + 1 : 0;
     now1 = {still, pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], at:Date.now()};
-    if (!finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}`, true);
-  } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? rollEnd(p[3]) : moveDone?.({went:+p[2], why:p[3]}); }
+    if (!finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}${power.level ? ' · 허브 배터리 ' + power.level : ''}`, true);
+  } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3])) : moveDone?.({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}); }
+  else if (p[0] === 'W') { tune = {left:+p[1], right:+p[2], gyro:+p[3] / 10, wheel:+p[4] / 10, track:+p[5] / 10, spin:+p[6] / 1000}; tuneCame?.(tune); }
+  else if (p[0] === 'B') powerCame(+p[1], p[2] === '1');
   else if (p[0] === 'E') {
     log('허브: ' + s);
     if (p[1] === 'M') helloCame?.('motor'); else { headStuck = true; say1((p[1] === 'P' ? '좌우' : '위아래') + ' 고개가 걸려서 멈췄어요.'); }
   } else if (s) log('허브: ' + s);
 }
+/* 허브 배터리. 새 허브 코드가 쉬고 있을 때 10초마다 전압(mV)을 보낸다. 퍼센트는 정확하지 않아 네 단계로만 말한다.
+   7200·6800 은 Pybricks 가 "괜찮음"과 "적음"을 가르는 값(lib/pbio/sys/battery.c) */
+const power = {mv:0, level:'', charging:false, low:0, empty:false, toldAt:0};
+const canGo = () => canDrive && !power.empty;                // 아주 적으면 바퀴는 쉬고 고개와 대화만 한다
+function powerCame(mv, charging) {
+  power.mv = mv; power.charging = charging; power.level = mv >= 7700 ? '많음' : mv >= 7200 ? '보통' : mv >= 6800 ? '적음' : '아주 적음';
+  power.low = mv < 7200 && !charging ? power.low + 1 : 0;    // 잠깐 떨어진 것에 속지 않게 두 번 이어서 볼 때만 믿는다
+  const was = power.empty; power.empty = !charging && (was ? mv < 7000 : mv < 6800 && power.low >= 2);
+  if (power.empty && !was) { power.toldAt = 0; if (following) followOff(); }
+  if (power.low < 2 || Date.now() - power.toldAt < (power.empty ? 10 : 30) * 60e3 || !on || finding || act.busy || rolling || scanning || chatting()) return;
+  power.toldAt = Date.now(); log(`허브 배터리 ${mv}mV`); robotFace.say(line1(power.empty ? 'empty' : 'low'), true);
+}
+robotFace.battery = () => {                                  // "배터리 얼마 남았어?"의 대답
+  const phone = ' 폰 배터리는 화면 위쪽 숫자를 봐 줘요!', m = l => ({reply:l + phone, mood:'curious'});
+  if (!on) return m('허브 배터리는 탐사차랑 이어지면 알 수 있어요.');
+  if (!power.level) return m('허브 배터리는 아직 몰라요.');
+  if (power.charging) return {reply:`허브는 지금 충전하고 있어요!${phone}`, mood:'happy'};
+  return {'많음':{reply:`허브 배터리는 넉넉해요!${phone}`, mood:'happy'}, '보통':{reply:`허브 배터리는 보통이에요. 아직 놀 수 있어요!${phone}`, mood:'happy'},
+    '적음':{reply:`허브 배터리가 적어요. 가까운 데만 다닐게요!${phone}`, mood:'sad'}, '아주 적음':{reply:`허브 배터리가 거의 없어서 바퀴는 쉬어야 해요. 충전해 줄래요?${phone}`, mood:'sad'}}[power.level];
+};
 let shown = 0;                                               // 방금 보여 준 말이 거리 숫자에 바로 덮이지 않게
 function say1(s) { line(s); clearTimeout(shown); shown = setTimeout(() => { shown = 0; }, 4000); }
 async function connect() {
@@ -138,7 +161,7 @@ function drop() {
   if (following) { followOff(); robotFace.say(line1('link'), true); }
   try { robotFace.seek = robotFace.follow = null; } catch (e) {}
   moveDone?.({went:0, why:'link'});
-  const d = device; control = null; device = null; queue.forEach(j => j.no(new Error('끊김'))); queue = [];
+  Object.assign(power, {mv:0, level:'', low:0, empty:false}); const d = device; control = null; device = null; queue.forEach(j => j.no(new Error('끊김'))); queue = [];
   if (d) { d.removeEventListener('gattserverdisconnected', onGone); try { d.gatt.disconnect(); } catch (e) {} }
   part('A');
 }
@@ -149,6 +172,12 @@ function begin(how) {
   if (how === 'Z') now1.pan = now1.nod = 0; else Object.assign(now1, saved);
   say1(canDrive ? '준비됐어요! 바닥에 놓고 바퀴부터 시험해 주세요.' : '고개만 움직일 수 있어요. 바퀴(F, B)와 거리 센서(E)를 봐 주세요.');
   robotFace.seek = seek; robotFace.follow = follow;
+  if (canDrive) askTune().then(async t => {
+    if (!t) return; let kept = null; try { kept = localStorage.getItem('dugiTune'); } catch (e) {}
+    if (t.wheel === 45 && t.track === 150 && t.spin === 1) { // 허브가 맞춘 값을 모른다
+      if (kept) { await askTune(kept); log('바퀴 값을 허브에 다시 넣음: ' + kept); } else say1('준비됐어요! 바퀴부터 맞춰 볼까요? 평평한 벽에서 1m쯤 앞에 벽을 보게 놓고 "바퀴 맞추기"를 눌러 주세요.');
+    }
+  });
 }
 function stopAll() { halt = true; followOff(); queue = queue.filter(j => j.bytes[0] !== 6); tell('X', true); }
 
@@ -167,14 +196,177 @@ async function headTo(pan, nod = 0) {
 }
 let facing1 = 0;                                             // 찾기 시작한 뒤로 몸이 돈 각도(왼쪽 +)
 async function wheel(kind, value) {                          // D: 앞(+)뒤(-) mm, T: 왼쪽(+)오른쪽(-) 도
-  check(); let got = null;
+  check(); if (power.empty) return {went:0, why:'empty'};
+  let got = null;
   for (const from = Date.now(); now1.moving && Date.now() - from < 1500;) await pause(30); // 고개가 다 멈춰야 허브가 달린다
   moveDone = r => { if (r.why === 'head' && !again) { again = true; setTimeout(() => { if (on && !halt) tell(kind + Math.round(value)); }, 500); } else got = r; };
-  let again = false; tell(kind + Math.round(value));
+  let again = false; const was = Math.abs(value) >= (kind === 'D' ? 80 : 25) ? sceneNow() : null, front0 = now1.front; tell(kind + Math.round(value));
   try { for (const from = Date.now(); !got && Date.now() - from < 16000;) await pause(40); } finally { moveDone = null; }
   if (!got) { stopAll(); halt = false; return {went:0, why:'none'}; }
+  if (was && ['ok', 'time'].includes(got.why) && await slipped(kind, got, was, front0)) { log(`헛돎: 허브가 잰 값 ${got.went}`); return {went:0, why:'slip'}; }
+  walked(kind, got.went);
   if (kind === 'T') facing1 += got.went;
   return got;
+}
+/* 바퀴는 돌았는데 몸은 제자리인지. 허브는 바퀴가 멈춘 것(stuck)만 알아서 폰이 따로 본다.
+   카메라 장면이 그대로이고, 앞까지의 거리(갈 때)나 자이로(돌 때)도 그대로일 때만 헛돈 것으로 본다. 벽처럼 밋밋한 장면이면 모른다 */
+const tiny = document.createElement('canvas'), tg = tiny.getContext('2d', {willReadFrequently:true}); tiny.width = 64; tiny.height = 48;
+function sceneNow() {                                        // 작은 흑백 장면. 밝기가 변해도 견줄 수 있게 평균과 퍼진 정도를 맞춘다
+  if (!camera()) return null;
+  tg.drawImage(video(), 0, 0, 64, 48);
+  const d = tg.getImageData(0, 0, 64, 48).data, g = new Float32Array(64 * 48); let sum = 0, sq = 0;
+  for (let i = 0; i < g.length; i++) { g[i] = d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11; sum += g[i]; sq += g[i] * g[i]; }
+  const mean = sum / g.length, dev = Math.sqrt(Math.max(0, sq / g.length - mean * mean));
+  return dev < 12 ? null : g.map(x => (x - mean) / dev);
+}
+async function slipped(kind, got, was, front0) {
+  if (Math.abs(got.went) < (kind === 'D' ? 80 : 25)) return false;
+  if (kind === 'T' && (got.gyro === null || Math.abs(got.gyro) > 5)) return false; // 옛 허브 코드는 자이로 값을 안 보낸다
+  const ended = Date.now(), v = video(), at = v.currentTime;
+  while (Date.now() - ended < 900 && (now1.at < ended + 60 || v.currentTime < at + .15)) await pause(30);
+  if (kind === 'D' && (front0 >= 1900 || Math.abs(front0 - now1.front) > Math.abs(got.went) * .3)) return false; // 앞이 멀리 트였으면 견줄 것이 없어 모른다
+  const now = sceneNow(); if (!now) return false;
+  const diff = was.reduce((a, x, i) => a + Math.abs(x - now[i]), 0) / now.length;
+  log(`움직인 뒤 장면 차이 ${diff.toFixed(2)}`);
+  return diff < SAME_SCENE;
+}
+const SAME_SCENE = .12;
+const jammed = why => why === 'stuck' || why === 'slip';
+async function rove(kind, value) { const r = await wheel(kind, value); return jammed(r.why) ? {...r, why:'stuck'} : r; }
+
+/* ── 막힌 길 돌아가기 ──
+   거리 센서는 몸 앞에 하나뿐이라 몸을 돌려 옆을 잰다. 바퀴와 자이로로 어림한 자리(pos)로 가던 곳을 잊지 않는다.
+   goal 쪽이 막히면 50도, 90도로 비켜 보고, 다시 goal 을 보았을 때 앞이 트이면 'ok'. 한쪽이 다 막히면 반대쪽을 본다.
+   길이 없으면 'noway'. 그때는 backTrack() 으로 왔던 자리(trail)를 거꾸로 밟아 돌아간다 */
+const RAD = Math.PI / 180, pos = {x:0, y:0, th:0}; let trail = [];
+const newTrail = () => { trail = [{x:pos.x, y:pos.y}]; };
+function walked(kind, went, turn = 0) {                      // 몸의 자리를 고쳐 적는다. V(따라가기)는 돈 각도의 반쯤 방향으로 갔다고 본다
+  if (kind === 'T') { pos.th += went; return; }
+  const a = (pos.th + turn / 2) * Math.PI / 180; pos.x += went * Math.cos(a); pos.y += went * Math.sin(a); pos.th += turn;
+  if (Math.abs(went) > 60) trail.push({x:pos.x, y:pos.y}); if (trail.length > 60) trail.splice(1, 1);
+}
+const placeAt = (angle, far) => { const a = (pos.th + angle) * Math.PI / 180; return {x:pos.x + far * Math.cos(a), y:pos.y + far * Math.sin(a)}; };
+const wayTo = g => ({angle:turnTo(Math.atan2(g.y - pos.y, g.x - pos.x) * 180 / Math.PI - pos.th), far:Math.hypot(g.x - pos.x, g.y - pos.y)});
+class Bad extends Error {}
+async function turnBody(angle) {
+  if (Math.abs(angle) < 5) return;
+  const r = await rove('T', angle); if (!['ok', 'time'].includes(r.why)) throw new Bad(r.why);
+}
+async function room() {                                      // 멈춘 뒤 새로 잰 앞 거리. 두 번 재어 가까운 쪽을 믿는다
+  let least = 2000;
+  for (let i = 0; i < 2; i++) { const at = now1.at, from = Date.now(); while (now1.at <= at && Date.now() - from < 700) await pause(30); if (i || now1.at > at) least = Math.min(least, now1.front); }
+  return least;
+}
+async function around(goal) {
+  let side = wayTo(goal).angle < 0 ? -1 : 1, switched = false; const ahead1 = pos.th + wayTo(goal).angle, start = {...pos};
+  log(`막힘: 돌아갈 길 찾기, 남은 거리 ${Math.round(wayTo(goal).far / 10)}cm`);
+  try {
+    if (now1.front < 180) { const r = await rove('D', -80); if (r.why === 'stuck') return 'stuck'; } // 돌 자리를 만든다
+    for (let hop = 0; hop < 8; hop++) {
+      let moved = false;
+      for (const lean of [50, 90]) {
+        await turnBody(turnTo(wayTo(goal).angle + lean * side));
+        const free = await room(); log(`${side > 0 ? '왼쪽' : '오른쪽'} ${lean}°: ${free >= 2000 ? '트임' : Math.round(free / 10) + 'cm'}`);
+        if (free < 650) continue;
+        const r = await rove('D', 400); if (!['ok', 'near', 'time'].includes(r.why)) return r.why;
+        if (r.went > 120) { moved = true; break; }
+      }
+      if (!moved) { if (switched) return 'noway'; switched = true; side = -side; continue; }
+      // 비킨 자리에서 바로 goal 로 꺾으면 모서리에 몸이 닿는다. 먼저 처음 가던 방향으로 나란히 지나간다
+      const a = ahead1 * RAD, done = (pos.x - start.x) * Math.cos(a) + (pos.y - start.y) * Math.sin(a), rest = (goal.x - start.x) * Math.cos(a) + (goal.y - start.y) * Math.sin(a) - done - 250;
+      if (rest > 80) {
+        await turnBody(turnTo(ahead1 - pos.th)); if (await room() < 450) continue;
+        const r = await rove('D', Math.min(400, rest)); if (!['ok', 'near', 'time'].includes(r.why)) return r.why;
+      }
+      const w = wayTo(goal); await turnBody(w.angle);
+      if (await room() > Math.min(700, Math.max(300, w.far - 150))) { log('돌아왔음, 다시 앞으로'); return 'ok'; }
+    }
+    return 'noway';
+  } catch (e) { if (e instanceof Bad) return e.message; throw e; }
+}
+async function backTrack() {
+  const path = trail.slice(0, -1).reverse(); log(`돌아가기: ${path.length}곳`);
+  try {
+    for (const p of path) for (let i = 0; i < 12; i++) {
+      const w = wayTo(p); if (w.far < 150) break;
+      await turnBody(w.angle);
+      const r = await rove('D', clamp(w.far, 40, 400)); if (!['ok', 'time'].includes(r.why)) return r.why;
+    }
+    return 'ok';
+  } catch (e) { if (e instanceof Bad) return e.message; throw e; } finally { newTrail(); }
+}
+
+/* ── 바퀴 맞추기 ──
+   평평한 벽을 보고 앞뒤로 움직여, 거리 센서로 잰 거리와 바퀴가 돈 각도로 바퀴 지름을 구한다.
+   그다음 한 바퀴를 돌아 카메라 장면이 처음과 얼마나 어긋났는지로 자이로를, 바퀴가 돈 각도로 궤도 사이를 구한다.
+   값은 허브가 저장하고(W 명령) 폰에도 하나 남긴다. 새 허브 코드가 있어야 한다 */
+let tune = null, tuneCame = null, lastTest = '';
+async function askTune(values = '') {                        // 마지막 움직임의 값과 지금 쓰는 값. 옛 허브 코드면 null
+  const got = new Promise(ok => { tuneCame = ok; }); tell('W' + values);
+  return Promise.race([got, sleep(1500).then(() => null)]).finally(() => { tuneCame = null; });
+}
+async function setTune(wheel, track, spin) {
+  const v = [wheel * 10, track * 10, spin * 1000].map(Math.round).join(','), t = await askTune(v);
+  if (!t || [t.wheel * 10, t.track * 10, t.spin * 1000].map(Math.round).join(',') !== v) return false;
+  try { localStorage.setItem('dugiTune', v); } catch (e) {} log(`바퀴 값: 지름 ${t.wheel}mm, 궤도 ${t.track}mm, 자이로 ${t.spin}`); return true;
+}
+const middle = a => [...a].sort((x, y) => x - y)[a.length >> 1];
+async function wallFar() {                                   // 멈춘 뒤 새로 잰 다섯 번의 가운데 값(mm)
+  await pause(300); const all = [];
+  for (let at = now1.at, from = Date.now(); all.length < 5 && Date.now() - from < 4000; await pause(30)) if (now1.at > at) { at = now1.at; all.push(now1.front); }
+  return all.length ? middle(all) : 2000;
+}
+const WIDE = 160, strip = document.createElement('canvas'), wg = strip.getContext('2d', {willReadFrequently:true}); strip.width = WIDE; strip.height = 24;
+function stripNow() {                                        // 옆으로 어긋난 정도를 잴 가로로 긴 흑백 장면
+  if (!camera()) return null;
+  wg.drawImage(video(), 0, 0, WIDE, 24); const d = wg.getImageData(0, 0, WIDE, 24).data;
+  return Float32Array.from({length:WIDE * 24}, (_, i) => d[i * 4] * .3 + d[i * 4 + 1] * .59 + d[i * 4 + 2] * .11);
+}
+function shiftOf(a, b) {                                     // b 가 a 보다 오른쪽으로 몇 칸 갔는지. 장면이 밋밋하거나 안 닮았으면 null
+  const like = s => {
+    let n = 0, x = 0, y = 0, xx = 0, yy = 0, xy = 0;
+    for (let row = 0; row < 24; row++) for (let c = Math.max(0, -s); c < Math.min(WIDE, WIDE - s); c++) { const p = a[row * WIDE + c], q = b[row * WIDE + c + s]; n++; x += p; y += q; xx += p * p; yy += q * q; xy += p * q; }
+    const va = xx / n - x * x / n / n, vb = yy / n - y * y / n / n; return va < 60 || vb < 60 ? -1 : (xy / n - x * y / n / n) / Math.sqrt(va * vb);
+  };
+  let best = 0, top = -1; for (let s = -60; s <= 60; s++) { const v = like(s); if (v > top) { top = v; best = s; } }
+  log(`한 바퀴 뒤 장면: ${best}칸, 닮은 정도 ${top.toFixed(2)}`); return top < .6 || Math.abs(best) > 57 ? null : best;
+}
+async function calibrate() {                                 // 끝나면 할 말
+  const old = await askTune(); if (!old) return line1('tuneOld');
+  await headTo(0, 0); let far = await wallFar();
+  if (far < 600 || far > 1500) return line1('tuneWall');
+  robotFace.say(line1('tuneGo'), true); newTrail();
+  const sizes = [], move = async (kind, value) => { const r = await rove(kind, value); if (!['ok', 'near', 'time'].includes(r.why)) throw new Bad(r.why); await pause(500); const t = await askTune(); if (!t) throw new Bad('link'); return t; };
+  try {
+    for (const mm of [300, -150, -150, 300, -150, -150]) {
+      const t = await move('D', mm), next = await wallFar(), deg = Math.abs(t.left + t.right) / 2;
+      if (next < 1900 && deg > 60) { sizes.push(Math.abs(far - next) / deg * 360 / Math.PI); log(`벽까지 ${far} → ${next}mm, 바퀴 ${Math.round(deg)}°: 지름 ${sizes.at(-1).toFixed(1)}`); }
+      far = next;
+    }
+    const mid = sizes.length ? middle(sizes) : 0, good = sizes.filter(x => Math.abs(x - mid) < mid * .08), wheel = good.reduce((a, x) => a + x, 0) / good.length;
+    if (good.length < 4 || wheel < 30 || wheel > 90) return line1('tuneBad');
+    // 벽은 밋밋하므로 방 쪽을 보고 한 바퀴 돈다
+    await move('T', 180); await pause(500); const from = stripNow(); let deg = 0, gyro = 0;
+    for (let i = 0; i < 2; i++) { const t = await move('T', 180); deg += Math.abs(t.right - t.left) / 2; gyro += t.gyro; }
+    await pause(500); const to = stripNow(), off = from && to ? shiftOf(from, to) : null;
+    let spin = old.spin;
+    if (off !== null && gyro > 300) { const s = (360 - angleOf(off / WIDE * 2)) / gyro; log(`자이로 ${gyro.toFixed(1)}°, 실제 ${(s * gyro).toFixed(1)}°`); if (s > .93 && s < 1.07) spin = s; }
+    const track = gyro > 300 ? deg * wheel / (gyro * spin) : 0, ok = track > 100 && track < 260;
+    if (!await setTune(wheel, ok ? track : old.track, spin)) return line1('tuneBad');
+    await rove('T', 180);
+    return line1(ok ? 'tuned' : 'tunedHalf') + (wheel > 47 ? ' 제 바퀴가 생각보다 컸어요.' : wheel < 43 ? ' 제 바퀴가 생각보다 작았어요.' : '');
+  } catch (e) { if (e instanceof Bad) return trouble(e.message, line1('tuneBad')); throw e; }
+}
+// 자로 잰 값 넣기: 바로 앞에 누른 "앞 20cm"나 "왼쪽 90°"에서 실제로 움직인 값(cm 또는 도)
+async function tuneByHand(real) {
+  const t = await askTune(); if (!t) return line1('tuneOld');
+  if (!lastTest || !(real > 0)) return '"앞 20cm"나 "왼쪽 90°"를 누르고, 실제로 움직인 만큼 숫자를 적어 주세요.';
+  let {wheel, track, spin} = t;
+  if (lastTest === 'D') wheel = real * 10 / (Math.abs(t.left + t.right) / 2) * 360 / Math.PI;
+  else { spin = real / t.gyro; track = Math.abs(t.right - t.left) / 2 * wheel / real; }
+  const fine = wheel > 30 && wheel < 90 && track > 80 && track < 300 && spin > .9 && spin < 1.1;
+  const kind = lastTest; if (!fine || !await setTune(wheel, track, spin)) return '숫자가 너무 달라요. 다시 재 보거나 바퀴 연결을 봐 주세요.';
+  lastTest = ''; return kind === 'D' ? '거리를 맞췄어요! 다시 "앞 20cm"를 눌러 재 보세요.' : '각도를 맞췄어요! 다시 "왼쪽 90°"를 눌러 재 보세요.';
 }
 
 /* ── 폰 안에서 흔한 물건 찾기 ── */
@@ -273,10 +465,10 @@ async function sweep(job, bad, speak) {
     } catch (e) { log('묶은 사진 오류: ' + e.message); }
   };
   const good = () => best && best.score > .33;
-  for (let round = 0; round < (canDrive ? 2 : 1); round++) {
+  for (let round = 0; round < (canGo() ? 2 : 1); round++) {
     if (round) {
       speak(line1('behind')); await headTo(0);
-      const r = await wheel('T', 180);
+      const r = await rove('T', 180);
       if (good()) return best;                               // 도는 동안 앞쪽 사진의 답이 왔다
       if (!['ok', 'time'].includes(r.why)) { failed = r.why; break; }
     }
@@ -331,7 +523,15 @@ const SAY = {
   far:['너무 멀어서 다 못 갔어요. 저 앞쪽에 있어요.'], hard:['가까이 가기가 어려워요. 저 앞쪽에 있어요.'],
   blocked:['저 앞에 보이는데, 길이 막혀서 더 못 가요.', '보이긴 하는데 앞이 막혔어요. 길 좀 터 줄래요?'],
   already:['지금 찾고 있어요.'], camera:['카메라가 잘 안 보여요. 다시 말해 줄래요?'], oops:['앗, 찾다가 문제가 생겼어요. 다시 말해 줄래요?'],
-  link:['탐사차랑 연결이 끊겼어요. 탐사차 창에서 다시 이어 줄래요?'], stuck:['바퀴가 안 돌아가요. 뭐가 걸렸는지 봐 줄래요?'],
+  link:['탐사차랑 연결이 끊겼어요. 탐사차 창에서 다시 이어 줄래요?'], 
+  stuck:['바퀴가 걸렸어요! 저 좀 꺼내 줄래요?', '으앗, 꼼짝을 못 하겠어요. 도와줄래요?', '영차, 영차! 혼자서는 안 되네요. 살짝 들어서 옮겨 줄래요?', '탐험가 두기, 여기서 발이 묶였어요! 뭐가 걸렸는지 봐 줄래요?', '어라, 바퀴 밑에 뭐가 끼었나 봐요. 한번 봐 줄래요?'],
+  low:['배가 살살 고파요. 허브 충전해 줄래요?', '허브 배터리가 조금 남았어요. 곧 충전해 줄래요?'], empty:['힘이 다 빠졌어요. 허브를 지금 충전해 줄래요?', '허브 배터리가 거의 없어요! 충전해 줄래요?'],
+  noPower:['허브 배터리가 거의 없어서 바퀴는 못 움직여요. 충전해 줄래요?'], lowFar:['배터리가 적어서 멀리는 못 가요. 저 앞쪽에 있어요!'],
+  tuneGo:['바퀴를 맞춰 볼게요! 벽 보고 왔다 갔다 할 거예요.', '제 바퀴가 얼마나 큰지 재 볼게요!'], tuned:['바퀴를 다 맞췄어요! 이제 더 잘 갈 수 있어요.', '다 쟀어요! 이제 거리를 잘 맞출 수 있어요.'],
+  tunedHalf:['거리는 맞췄는데, 도는 각도는 잘 못 쟀어요.'], tuneWall:['평평한 벽에서 1미터쯤 앞에, 벽을 보게 놓아 줄래요?'],
+  tuneBad:['잰 값이 들쑥날쑥해서 안 바꿨어요. 평평한 벽 앞에서 다시 해 볼까요?'], tuneOld:['허브에 새 코드를 넣어야 바퀴를 맞출 수 있어요.'],
+  detour:['앞이 막혔네요. 돌아갈 길을 찾아볼게요!', '음, 옆으로 돌아가 볼까요?', '길이 막혔어요! 다른 길을 탐험해 볼게요.'],
+  noway:['돌아갈 길이 없어요. 왔던 데로 돌아갈게요!', '이쪽은 다 막혔네요. 다시 돌아갈게요!'], noPath:['가고 싶은데 길이 다 막혔어요. 이쪽으로 와 줄래요?'], cameBack:['보이긴 했는데 길이 다 막혀서 돌아왔어요. 길 좀 터 줄래요?'],
   noWheel:['바퀴가 대답을 안 해요. 연결 좀 봐 줄래요?'], wrong:['바퀴가 거꾸로 도는 것 같아요. 탐사차 창에서 방향을 바꿔 줄래요?'],
   follow:['좋아요, 같이 가요!', '신나요, 갱구당공공님 옆으로 갈게요!'], followOff:['알겠어요, 여기 있을게요.', '네, 여기서 기다릴게요.'],
   came:['갱구당공공님, 저 왔어요!', '짠, 여기까지 왔어요! 뭐 하고 있어요?', '옆에 도착했어요! 같이 놀아요.'],
@@ -369,17 +569,17 @@ async function seek({what, look, say, off:stop}) {
     if (!things && job.kind) { loadThings().catch(() => {}); }
     speak(line1('start'));
     if (job.kind && !things) for (const from = Date.now(); !things && Date.now() - from < 15000;) await pause(200);
-    const from = Date.now(), bad = []; facing1 = 0;
+    const from = Date.now(), bad = []; facing1 = 0; newTrail();
     for (let again = 0; again < 3; again++) {
       const hit = await sweep(job, bad, speak); log(`둘러보기 ${secs(from)}`);
       if (hit?.fail) { await talk; return trouble(hit.fail, line1('noBack')); }
       if (!hit) break;
       // 흐릿하게 본 것은 그쪽을 보며 한 번 더 확인한다
-      if (!canDrive) { await headTo(clamp(turnTo(hit.at - facing1), -70, 70)); if (!hit.sure && !await lookHere(job, 3, 0)) { bad.push(hit.at); continue; } await talk; return line1('there'); }
+      if (!canGo()) { await headTo(clamp(turnTo(hit.at - facing1), -70, 70)); if (!hit.sure && !await lookHere(job, 3, 0)) { bad.push(hit.at); continue; } await talk; return line1('there'); }
       if (hit.sure) speak(line1('going'));
       await headTo(0); const way = turnTo(hit.at - facing1);
       if (!hit.sure) {
-        if (Math.abs(way) > 6) { const r = await wheel('T', way); if (!['ok', 'time'].includes(r.why)) { await talk; return trouble(r.why, line1('noTurn')); } }
+        if (Math.abs(way) > 6) { const r = await rove('T', way); if (!['ok', 'time'].includes(r.why)) { await talk; return trouble(r.why, line1('noTurn')); } }
         const now = await lookHere(job, 3, 0);
         if (!now) { log(`${Math.round(hit.at)}° 쪽은 아니었음`); bad.push(hit.at); continue; }
         speak(line1('going')); const answer = await goTo(job, now.angle, now.far, speak); await talk; return answer;
@@ -387,29 +587,39 @@ async function seek({what, look, say, off:stop}) {
       const answer = await goTo(job, way, hit.far, speak);
       await talk; return answer;
     }
-    await headTo(0); await talk; return canDrive ? line1('none') : line1('noneHead');
+    await headTo(0); await talk; return canGo() ? line1('none') : line1('noneHead');
   } catch (e) {
     if (!(e instanceof Quit)) { stopAll(); tellNote('찾기 오류: ' + e.message); return e.message === 'camera' ? line1('camera') : line1('oops'); }
     return e.message === 'link' ? line1('link') : '';
   } finally { finding = false; off = () => false; job.net.abort(); }
 }
-const trouble = (why, text) => why === 'stuck' ? line1('stuck') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
+const trouble = (why, text) => jammed(why) ? line1('stuck') : why === 'empty' ? line1('noPower') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
 async function goTo(job, angle, far, speak) {
-  let walked = 0, lost = 0, turned = 0, wrong = 0, bumped = false;
+  let gone = 0, lost = 0, turned = 0, wrong = 0, bumped = false, goal = null;
+  const detour = async () => {                               // 막힌 앞을 돌아간다. 계속 가도 되면 '' 를 돌려준다
+    speak(line1('detour')); const why = await around(goal); if (why === 'ok') return '';
+    if (why !== 'noway') return trouble(why, line1('noGo'));
+    speak(line1('noway')); const r = await backTrack(); return r === 'stuck' ? line1('stuck') : line1('cameBack');
+  };
   job.near = true;
   for (let step = 0; step < 30; step++) {
     if (Math.abs(angle) > 6) {
-      const r = await wheel('T', angle); turned = angle; bumped = false;
+      const r = await rove('T', angle); turned = angle; bumped = false;
       if (!['ok', 'time'].includes(r.why)) return trouble(r.why, line1('noTurn'));
     } else {
       turned = 0;
       if (far && far < 270) return line1('found');  // 거리 센서가 못 보는 투명한 병은 보이는 크기로 안다
-      if (walked > 3500) return line1('far');
-      const go = far ? clamp((far - 250) * .6, 70, 350) : 200, r = await wheel('D', go);
-      walked += Math.max(0, r.went); bumped = r.why === 'near'; if (far) far = Math.max(200, far - r.went);
+      if (gone > 3500) return line1('far');
+      if (gone > 1500 && power.level === '적음') return line1('lowFar');
+      const go = far ? clamp((far - 250) * .6, 70, 350) : 200, r = await rove('D', go);
+      if (!goal && far) goal = placeAt(0, far - r.went); gone += Math.max(0, r.went); bumped = r.why === 'near'; if (far) far = Math.max(200, far - r.went);
       if (!['ok', 'near', 'time'].includes(r.why)) return trouble(r.why, line1('noGo'));
       // 앞에 있는 것이 찾던 물건인지, 가는 길을 막은 다른 것인지 가린다
       if (bumped && far && far < 550) return line1('found');
+      if (bumped && far && !await lookHere(job, 2, 0)) {     // 막은 것에 가려 안 보인다
+        const end = await detour(); if (end) return end;
+        const w = wayTo(goal); angle = w.angle; far = w.far; bumped = false;
+      }
     }
     let hit = await lookHere(job, 3, 0);
     if (!hit) {
@@ -423,7 +633,8 @@ async function goTo(job, angle, far, speak) {
     } else lost = 0;
     if (turned && Math.sign(hit.angle) === Math.sign(turned) && Math.abs(hit.angle) > Math.abs(turned) + 8 && ++wrong >= 1)
       return line1('wrong');
-    if (bumped && hit.far > 550) return line1('blocked');
+    if (hit.far) goal = placeAt(hit.angle, hit.far);
+    if (bumped && hit.far > 550) { const end = await detour(); if (end) return end; const w = wayTo(goal); angle = w.angle; far = w.far; bumped = false; turned = 0; continue; }
     if (bumped && Math.abs(hit.angle) <= 12) return line1('found');
     angle = hit.angle; far = hit.far || far; if (Math.abs(angle) <= 6 && hit.by === 'photo' && !hit.far) far = 0;
   }
@@ -434,7 +645,7 @@ async function goTo(job, angle, far, speak) {
    얼굴 화면이 갱구당공공님을 알아보면(person.who) 그쪽으로 달리고, 85cm쯤 앞에 서서 말을 건다.
    멀어지거나 옆으로 가면 다시 다가간다. 얼굴을 놓치면 서서 고개를 돌려 찾는다. 뒷모습은 아직 모른다.
    말을 듣고 대답하는 동안, 창이 열려 있는 동안, 물건을 찾는 동안에는 바퀴를 멈춘다 */
-const STAND = 850, AGAIN = 1150, RAD = Math.PI / 180;        // 서는 거리, 이만큼 멀어지면 다시 간다 (mm)
+const STAND = 850, AGAIN = 1150;                             // 서는 거리, 이만큼 멀어지면 다시 간다 (mm)
 let following = false, followNo = 0, rolling = false, scanning = false, sureAt1 = 0, rollWhy = '', spokeAt1 = {};
 const showFollow = () => { el('carFollow').textContent = following ? '그만 따라가기' : '따라가기'; el('carFollow').classList.toggle('on', following); };
 function followOff() {
@@ -452,6 +663,7 @@ function rollEnd(why) { if (why !== 'ok') rolling = false; rollWhy = why; }
 function follow(yes) {
   if (!yes) { const was = following, going = act.busy; if (going) stopAll(); followOff(); return was ? line1('followOff') : going ? line1('halted') : ''; }
   if (!canDrive) return line1('noWheel');
+  if (power.empty) return line1('noPower');
   if (!canFollow) return line1('oldHub');
   if (!people.some(q => familyId(q.name) === 'ggdgg')) return line1('noFace');
   if (!following) { following = true; halt = false; showFollow(); log('따라가기 켬'); followLoop(++followNo).catch(e => { log('따라가기 오류: ' + e.message); followOff(); }); }
@@ -477,10 +689,10 @@ function sayFollow(k, gap) {                                 // 같은 말을 �
 }
 async function followLoop(no) {
   const mine = () => following && no === followNo && on;
-  let there = false, lostAt = Date.now(), scans = 0, last = 0, noddedAt = 0, blockedAt = 0, toldAt = 0, sharpAt = 0, whoAt = 0, shyUntil = 0;
+  let there = false, lostAt = Date.now(), scans = 0, last = 0, noddedAt = 0, blockedAt = 0, toldAt = 0, sharpAt = 0, whoAt = 0, shyUntil = 0, stayUntil = 0;
   if (!seeing) startEyes();
   loadReader().catch(() => {});
-  if (now1.nod < 15) tell('N28');                            // 낮은 곳에서 사람 얼굴을 보려면 고개를 들어야 한다
+  newTrail(); if (now1.nod < 15) tell('N28');                            // 낮은 곳에서 사람 얼굴을 보려면 고개를 들어야 한다
   while (mine()) {
     await sleep(60);
     if (!mine()) return;
@@ -515,14 +727,22 @@ async function followLoop(no) {
       there = false;
     }
     const wall = now1.front < 520;                           // 다리나 물건이 바로 앞에 있다. 허브도 45cm 앞에서 스스로 선다
-    if (!who && (far < stand || wall) && Math.abs(angle) < 12) { brake(); continue; }
+    if (!who && (far < stand || wall && far < AGAIN + 300) && Math.abs(angle) < 12) { brake(); continue; }
     if ((far < STAND || wall && far < AGAIN + 300) && Math.abs(angle) < 12) {
       there = true; brake(); log(`옆에 옴 ${angle.toFixed(0)}°, ${Math.round(far / 10)}cm`); sayFollow('came', 3); continue;
     }
     // 얼굴이 화면에서 너무 빨리 지나가면 놓치므로, 멀리 있어 작게 보일 때는 천천히 돈다
     const most = clamp((box0?.w || 60) / video().videoWidth * 320, 10, 30), turn = Math.abs(angle) < 4 ? 0 : clamp(angle * .8, -most, most);
     let speed = Math.abs(angle) < 25 && far > stand ? clamp((far - stand) * .35, 50, 160) : 0;
-    if (wall && speed) { blockedAt ||= Date.now(); speed = 0; if (Date.now() - blockedAt > 3000) sayFollow('blocked', 5); } else if (!wall) blockedAt = 0;
+    if (wall && speed) { blockedAt ||= Date.now(); speed = 0; if (Date.now() - blockedAt > 1500 && Date.now() > stayUntil) {
+      brake(); scanning = true; let why = 'stop';
+      try { await pause(400); const goal = placeAt(angle, far); robotFace.say(line1('detour'), true); why = await around(goal); if (why === 'noway') { robotFace.say(line1('noway'), true); why = await backTrack() === 'stuck' ? 'stuck' : why; } }
+      catch (e) { if (!(e instanceof Quit)) throw e; } finally { scanning = false; }
+      if (!mine()) return;
+      if (why === 'stuck') { followOff(); robotFace.say(line1('stuck'), true); return; }
+      if (why !== 'ok') stayUntil = Date.now() + 60e3;       // 길이 없으면 1분은 다시 해 보지 않는다
+      blockedAt = 0; lostAt = Date.now(); continue;
+    } } else if (!wall) blockedAt = 0;
     if (speed || turn) roll(speed, turn); else brake();
     if (Date.now() - toldAt > (blockedAt ? 15000 : 2000)) { toldAt = Date.now(); log(`가는 중 ${angle.toFixed(0)}°, ${Math.round(far / 10)}cm${who ? '' : ', 누구인지 보러'}${blockedAt ? ', 앞이 막힘' : ''}`); }
     await sleep(90);
@@ -609,12 +829,19 @@ function moveWords(text) {
 }
 let moveNo = 0, coming = false;
 function move(text) {
+  if (/^(두기야)?(네|너의?|니)?바퀴(값|크기|를|을|도|좀|한번|다시)*(맞춰|맞추|재|보정|조정)|^(두기야)?(바퀴)?(캘리브레이션|칼리브레이션|보정)(을|좀)?(하자|해)/.test((text || '').replace(/[\s,.!?~]/g, ''))) {
+    if (!on) return {reply:line1('noCar'), mood:'sad'}; if (!canDrive) return {reply:line1('noWheel'), mood:'sad'}; if (power.empty) return {reply:line1('noPower'), mood:'sad'};
+    if (finding || act.busy) return {reply:'지금 하던 것부터 끝낼게요!', mood:'happy'};
+    followOff(); act(async () => { await pause(1500); const s = await calibrate(); say1(s); robotFace.say(s, true); })();
+    return {reply:'네, 바퀴를 맞춰 볼게요!', mood:'happy'};
+  }
   const go = moveWords(text || ''); if (!go) return null;
   const say = (k, mood = 'happy') => ({reply:line1(k), mood});
   if (go.stop) { if (!act.busy && !finding && !following) return null; stopAll(); return say('halted', 'calm'); }
   if (!on) return say('noCar', 'sad');
   if (go.ask) return say('canMove');
   if (!canDrive && go.steps.some(x => 'DTC'.includes(x[0]))) return say('noWheel', 'sad');
+  if (power.empty && go.steps.some(x => 'DTC'.includes(x[0]))) return say('noPower', 'sad');
   if (finding) return say('already');
   followOff(); lastMove = {go, at:Date.now()};
   const no = ++moveNo; if (act.busy) stopAll();              // 움직이는 중에 다른 것을 시키면 하던 것을 멈추고 새것을 한다
@@ -631,7 +858,7 @@ function move(text) {
         else if (kind === 'C') bad = await come();
         else {
           if (Math.abs(now1.pan) > 4) await headTo(0, now1.nod);
-          const r = await wheel(kind, a); if (!['ok', 'time'].includes(r.why)) bad = r.why;
+          const r = await rove(kind, a); if (!['ok', 'time'].includes(r.why)) bad = r.why;
         }
         if (bad) break;
       }
@@ -639,7 +866,7 @@ function move(text) {
     lastMove.at = Date.now();
     if (!bad || bad === 'stop' || no !== moveNo) return;
     for (const from = Date.now(); speech.on && Date.now() - from < 8000;) await sleep(100); // 하던 말이 끝난 뒤에 까닭이나 결과를 말한다
-    robotFace.say(SAY[bad] && !['stuck', 'head', 'link'].includes(bad) ? line1(bad) : trouble(bad, line1('noGo')), true);
+    robotFace.say(SAY[bad] && !['stuck', 'head', 'link', 'empty'].includes(bad) ? line1(bad) : trouble(bad, line1('noGo')), true);
   })();
   return say(go.say);
 }
@@ -649,7 +876,7 @@ async function lookForMe(turnBack) {
   coming = true; await sharpCam(true);
   try {
     for (let half = 0; half < (turnBack ? 2 : 1); half++) {
-      if (half) { await headTo(0, 28); const r = await wheel('T', 180); if (!['ok', 'time'].includes(r.why)) return null; }
+      if (half) { await headTo(0, 28); const r = await rove('T', 180); if (!['ok', 'time'].includes(r.why)) return null; }
       for (const pan of [0, 45, -45]) {
         await headTo(pan, 28);
         for (const from = Date.now(); Date.now() - from < 2200; await pause(60)) { const b = spot(); if (b) { await pause(300); return spot() || b; } }
@@ -660,13 +887,20 @@ async function lookForMe(turnBack) {
 }
 async function come() {
   let b = spot() || await lookForMe(true); if (!b) return 'nobody';
-  coming = true; sharpCam(true);
+  coming = true; sharpCam(true); newTrail();
   try {
-    for (let step = 0; step < 14; step++) {
+    for (let step = 0; step < 18; step++) {
       if (Math.abs(now1.pan) > 4) await headTo(0, now1.nod);
-      if (Math.abs(b.angle) > 10) { const r = await wheel('T', b.angle); if (!['ok', 'time'].includes(r.why)) return r.why; }
+      if (Math.abs(b.angle) > 10) { const r = await rove('T', b.angle); if (!['ok', 'time'].includes(r.why)) return r.why; }
       else if (b.far < 1050) return 'here';
-      else { const r = await wheel('D', clamp((b.far - 850) * .8, 80, 400)); if (r.why === 'near') return b.far < 1600 ? 'here' : 'near'; if (!['ok', 'time'].includes(r.why)) return r.why; }
+      else { const r = await rove('D', clamp((b.far - 850) * .8, 80, 400)); const goal = placeAt(0, b.far - r.went);
+        if (r.why === 'near') {
+          if (b.far - r.went < 900) return 'here';           // 부른 사람의 발 앞
+          robotFace.say(line1('detour'), true); const why = await around(goal);
+          if (why === 'noway') { robotFace.say(line1('noway'), true); const w = await backTrack(); return w === 'stuck' ? 'stuck' : 'noPath'; }
+          if (why !== 'ok') return why;
+        } else if (!['ok', 'time'].includes(r.why)) return r.why;
+      }
       await pause(500);
       let f = null; for (const from = Date.now(); !(f = spot()) && Date.now() - from < 2000;) await pause(60);
       if (!f) return step ? 'missed' : 'nobody';
@@ -681,7 +915,7 @@ async function scan(last, behind, mine) {
   const quit = () => { if (!mine() || covered() || act.busy || ['listen', 'think', 'talk'].includes(stage)) throw new Quit('stop'); };
   const side = last < 0 ? -1 : 1;
   for (let half = 0; half < (behind ? 2 : 1); half++) {
-    if (half) { await headTo(0, 28); quit(); if (now1.front < 250) return false; const r = await wheel('T', 180); if (!['ok', 'time'].includes(r.why)) return false; }
+    if (half) { await headTo(0, 28); quit(); if (now1.front < 250) return false; const r = await rove('T', 180); if (!['ok', 'time'].includes(r.why)) return false; }
     for (const pan of [0, 45 * side, -45 * side]) {
       quit(); await headTo(pan, 28);
       let b = null;                                          // 얼굴이 보이면 누구인지 알 때까지 조금 더 기다린다
@@ -690,7 +924,7 @@ async function scan(last, behind, mine) {
       log(`찾음 ${b.angle.toFixed(0)}°, ${Math.round(b.far / 10)}cm`);
       for (const from = Date.now(); chatting() && Date.now() - from < 8000; await pause(60)) { quit(); b = buddy() || b; } // 인사하는 동안은 그대로 본다
       quit(); await headTo(0, now1.nod); quit();
-      if (Math.abs(b.angle) > 8) await wheel('T', b.angle);
+      if (Math.abs(b.angle) > 8) await rove('T', b.angle);
       return true;
     }
   }
@@ -703,8 +937,8 @@ const act = work => async () => {
   act.busy = true; halt = false;
   try { await work(); } catch (e) { if (!(e instanceof Quit)) say1('문제가 생겼어요: ' + e.message); } finally { act.busy = false; }
 };
-const WHYS = {ok:'다 했어요.', near:'앞에 뭐가 있어서 멈췄어요.', stuck:'바퀴가 걸렸어요.', time:'시간이 오래 걸려 멈췄어요.', head:'고개를 먼저 정면으로 해 주세요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요.'};
-const drive = (kind, value) => act(async () => { const r = await wheel(kind, value); say1(`${WHYS[r.why] || r.why} 허브가 잰 값: ${kind === 'D' ? (r.went / 10).toFixed(0) + 'cm' : r.went + '°'}`); });
+const WHYS = {ok:'다 했어요.', near:'앞에 뭐가 있어서 멈췄어요.', stuck:'바퀴가 걸렸어요.', slip:'바퀴가 헛돈 것 같아요.', empty:'허브 배터리가 거의 없어요. 충전해 주세요.', time:'시간이 오래 걸려 멈췄어요.', head:'고개를 먼저 정면으로 해 주세요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요.'};
+const drive = (kind, value) => act(async () => { const r = await wheel(kind, value); lastTest = r.why === 'ok' && value > 0 ? kind : ''; say1(`${WHYS[r.why] || r.why} 허브가 잰 값: ${kind === 'D' ? (r.went / 10).toFixed(0) + 'cm' : r.went + '°'}`); });
 el('carLink').onclick = connect;
 el('carZero').onclick = () => begin('Z');
 el('carKeep').onclick = () => begin('R');
@@ -714,6 +948,8 @@ el('hR').onclick = act(() => headTo(clamp(now1.pan - 30, -70, 70), now1.nod));
 el('hF').onclick = act(() => headTo(0));
 el('wF').onclick = drive('D', 200); el('wB').onclick = drive('D', -100);
 el('wL').onclick = drive('T', 90); el('wR').onclick = drive('T', -90);
+el('carTune').onclick = act(async () => { say1('바퀴를 맞추는 중이에요. 50초쯤 걸려요.'); const s = await calibrate(); say1(s); robotFace.say(s, true); });
+el('tuneSave').onclick = act(async () => { say1(await tuneByHand(parseFloat(el('tuneIn').value))); el('tuneIn').value = ''; });
 el('carStop').onclick = () => { stopAll(); say1('멈췄어요.'); };
 const showFlips = () => { el('fL').classList.toggle('on', flips[0] === '1'); el('fR').classList.toggle('on', flips[1] === '1'); };
 const flip = i => () => {
@@ -739,5 +975,5 @@ el('carFollow').onclick = () => {
 el('c').addEventListener('pointerdown', () => { if (on && (finding || act.busy || rolling || scanning)) stopAll(); }, true);
 addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
-window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll};
+window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll};
 }
