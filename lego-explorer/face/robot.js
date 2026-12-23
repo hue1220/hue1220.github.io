@@ -86,9 +86,9 @@ function onLine(s) {
   if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
   else if (p[0] === 'S') {
     const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] ? (now1.still || 0) + 1 : 0;
-    now1 = {still, pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), at:Date.now()};
+    now1 = {still, pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), heading:p[7] === undefined ? undefined : +p[7] / 10, at:Date.now()};
     if (!finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}${power.level ? ' · 허브 배터리 ' + power.level : ''}`, true);
-  } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3])) : moveDone?.({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}); }
+  } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3])) : moveDone ? moveDone({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}) : walked(p[1], +p[2]); } // 멈춘 뒤 늦게 온 것도 자리에 더한다
   else if (p[0] === 'W') { tune = {left:+p[1], right:+p[2], gyro:+p[3] / 10, wheel:+p[4] / 10, track:+p[5] / 10, spin:+p[6] / 1000}; tuneCame?.(tune); }
   else if (p[0] === 'B') powerCame(+p[1], p[2] === '1');
   else if (p[0] === 'E') {
