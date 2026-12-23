@@ -49,7 +49,7 @@ el('carLog').onclick = () => { const p = el('carlog'); p.textContent = logLines.
 /* ── 허브와 말하기. 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다 ── */
 const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef', CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
 let device = null, control = null, queue = [], writing = false, text = '', running = false, heartbeat = 0, turnNo = 0;
-let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, halt = false;
+let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, hasFloor = false, halt = false;
 let now1 = {pan:0, nod:0, moving:false, front:2000, at:0}, moveDone = null, headStuck = false;
 let flips = '00';
 try { flips = localStorage.getItem('yunaWheels') || flips; } catch (e) {}
@@ -83,10 +83,10 @@ function onEvent(e) {
 }
 function onLine(s) {
   const p = s.split(',');
-  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
+  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
   else if (p[0] === 'S') {
     const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] ? (now1.still || 0) + 1 : 0;
-    now1 = {still, pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], at:Date.now()};
+    now1 = {still, pan:+p[1], nod:+p[2], moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), at:Date.now()};
     if (!finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}${power.level ? ' · 허브 배터리 ' + power.level : ''}`, true);
   } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3])) : moveDone?.({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}); }
   else if (p[0] === 'W') { tune = {left:+p[1], right:+p[2], gyro:+p[3] / 10, wheel:+p[4] / 10, track:+p[5] / 10, spin:+p[6] / 1000}; tuneCame?.(tune); }
@@ -179,7 +179,7 @@ function begin(how) {
     }
   });
 }
-function stopAll() { halt = true; followOff(); queue = queue.filter(j => j.bytes[0] !== 6); tell('X', true); }
+function stopAll() { halt = true; soloNo++; solo = false; followOff(); queue = queue.filter(j => j.bytes[0] !== 6); tell('X', true); }
 
 /* ── 움직이기. 끝날 때까지 기다린다. 그만하라고 하면 곧바로 멈춘다 ── */
 class Quit extends Error {}
@@ -268,7 +268,7 @@ async function around(goal) {
         await turnBody(turnTo(wayTo(goal).angle + lean * side));
         const free = await room(); log(`${side > 0 ? '왼쪽' : '오른쪽'} ${lean}°: ${free >= 2000 ? '트임' : Math.round(free / 10) + 'cm'}`);
         if (free < 650) continue;
-        const r = await rove('D', 400); if (!['ok', 'near', 'time'].includes(r.why)) return r.why;
+        const r = await rove('D', 400); if (r.why === 'edge') { await rove('D', -100); continue; } if (!['ok', 'near', 'time'].includes(r.why)) return r.why;
         if (r.went > 120) { moved = true; break; }
       }
       if (!moved) { if (switched) return 'noway'; switched = true; side = -side; continue; }
@@ -276,7 +276,7 @@ async function around(goal) {
       const a = ahead1 * RAD, done = (pos.x - start.x) * Math.cos(a) + (pos.y - start.y) * Math.sin(a), rest = (goal.x - start.x) * Math.cos(a) + (goal.y - start.y) * Math.sin(a) - done - 250;
       if (rest > 80) {
         await turnBody(turnTo(ahead1 - pos.th)); if (await room() < 450) continue;
-        const r = await rove('D', Math.min(400, rest)); if (!['ok', 'near', 'time'].includes(r.why)) return r.why;
+        const r = await rove('D', Math.min(400, rest)); if (r.why === 'edge') { await rove('D', -100); continue; } if (!['ok', 'near', 'time'].includes(r.why)) return r.why;
       }
       const w = wayTo(goal); await turnBody(w.angle);
       if (await room() > Math.min(700, Math.max(300, w.far - 150))) { log('돌아왔음, 다시 앞으로'); return 'ok'; }
@@ -527,6 +527,7 @@ const SAY = {
   stuck:['바퀴가 걸렸어요! 저 좀 꺼내 줄래요?', '으앗, 꼼짝을 못 하겠어요. 도와줄래요?', '영차, 영차! 혼자서는 안 되네요. 살짝 들어서 옮겨 줄래요?', '탐험가 두기, 여기서 발이 묶였어요! 뭐가 걸렸는지 봐 줄래요?', '어라, 바퀴 밑에 뭐가 끼었나 봐요. 한번 봐 줄래요?'],
   low:['배가 살살 고파요. 허브 충전해 줄래요?', '허브 배터리가 조금 남았어요. 곧 충전해 줄래요?'], empty:['힘이 다 빠졌어요. 허브를 지금 충전해 줄래요?', '허브 배터리가 거의 없어요! 충전해 줄래요?'],
   noPower:['허브 배터리가 거의 없어서 바퀴는 못 움직여요. 충전해 줄래요?'], lowFar:['배터리가 적어서 멀리는 못 가요. 저 앞쪽에 있어요!'],
+  edge:['앗, 앞에 바닥이 없는 것 같아요! 여기서 멈출게요.', '어, 낭떠러지 같아요! 더는 안 갈래요.'], alone:['알겠어요, 저 혼자 탐험하고 있을게요!', '네! 저는 여기서 혼자 놀고 있을게요!'],
   tuneGo:['바퀴를 맞춰 볼게요! 벽 보고 왔다 갔다 할 거예요.', '제 바퀴가 얼마나 큰지 재 볼게요!'], tuned:['바퀴를 다 맞췄어요! 이제 더 잘 갈 수 있어요.', '다 쟀어요! 이제 거리를 잘 맞출 수 있어요.'],
   tunedHalf:['거리는 맞췄는데, 도는 각도는 잘 못 쟀어요.'], tuneWall:['평평한 벽에서 1미터쯤 앞에, 벽을 보게 놓아 줄래요?'],
   tuneBad:['잰 값이 들쑥날쑥해서 안 바꿨어요. 평평한 벽 앞에서 다시 해 볼까요?'], tuneOld:['허브에 새 코드를 넣어야 바퀴를 맞출 수 있어요.'],
@@ -593,7 +594,7 @@ async function seek({what, look, say, off:stop}) {
     return e.message === 'link' ? line1('link') : '';
   } finally { finding = false; off = () => false; job.net.abort(); }
 }
-const trouble = (why, text) => jammed(why) ? line1('stuck') : why === 'empty' ? line1('noPower') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
+const trouble = (why, text) => why === 'edge' ? line1('edge') : jammed(why) ? line1('stuck') : why === 'empty' ? line1('noPower') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
 async function goTo(job, angle, far, speak) {
   let gone = 0, lost = 0, turned = 0, wrong = 0, bumped = false, goal = null;
   const detour = async () => {                               // 막힌 앞을 돌아간다. 계속 가도 되면 '' 를 돌려준다
@@ -661,12 +662,12 @@ function roll(speed, turn) { rolling = true; if (!queue.length) tell(`V${Math.ro
 function rollEnd(why) { if (why !== 'ok') rolling = false; rollWhy = why; }
 // 두기가 할 말을 돌려준다. 연결되지 않았으면 robotFace.follow 가 null 이다
 function follow(yes) {
-  if (!yes) { const was = following, going = act.busy; if (going) stopAll(); followOff(); return was ? line1('followOff') : going ? line1('halted') : ''; }
+  if (!yes) { const was = following, going = halted() || act.busy; if (going) stopAll(); followOff(); return was ? line1('followOff') : going ? line1('halted') : ''; }
   if (!canDrive) return line1('noWheel');
   if (power.empty) return line1('noPower');
   if (!canFollow) return line1('oldHub');
   if (!people.some(q => familyId(q.name) === 'ggdgg')) return line1('noFace');
-  if (!following) { following = true; halt = false; showFollow(); log('따라가기 켬'); followLoop(++followNo).catch(e => { log('따라가기 오류: ' + e.message); followOff(); }); }
+  soloNo++; solo = false; if (!following) { following = true; halt = false; showFollow(); log('따라가기 켬'); followLoop(++followNo).catch(e => { log('따라가기 오류: ' + e.message); followOff(); }); }
   return line1('follow');
 }
 const covered = () => document.hidden || finding || !box.hidden || !el('who').hidden;
@@ -687,6 +688,27 @@ function sayFollow(k, gap) {                                 // 같은 말을 �
   if (Date.now() - (spokeAt1[k] || 0) < gap * 60e3 || Date.now() - saidAt < 15e3) return;
   spokeAt1[k] = Date.now(); robotFace.say(line1(k), true);
 }
+// 사용자가 "멈춰"나 톡으로 멈춘 것을 알린다(집을 돌아다니던 map.js 가 듣는다). 혼자 놀거나 돌아다니던 중이었으면 true
+let soloNo = 0, solo = false;
+const halted = () => { const was = solo; soloNo++; solo = false; return !!window.yunaCar?.onstop?.() || was; };
+/* "따라오지 마": 그 사람은 따라가지 않고 혼자 논다. 돌아다니기(robotFace.roam)가 있으면 그것을, 없으면 제자리에서 둘러본다 */
+robotFace.alone = () => {
+  if (!on) return ''; if (act.busy) stopAll(); followOff();
+  const text = robotFace.roam?.(true); if (text) return text;
+  playAlone(++soloNo).catch(e => log('혼자 놀기 오류: ' + e.message)); return line1('alone');
+};
+async function playAlone(no) {
+  const mine = () => no === soloNo && on, any = a => a[Math.floor(Math.random() * a.length)]; solo = true;
+  try {
+    for (const from = Date.now(); mine() && Date.now() - from < 600e3;) {
+      for (const at = Date.now(), wait = 4000 + Math.random() * 7000; mine() && Date.now() - at < wait;) await sleep(100);
+      if (!mine() || covered() || chatting() || act.busy || finding) continue;
+      const game = any([[['H', 45, 15], ['W', 900], ['H', 0, 20]], [['H', -45, 15], ['W', 900], ['H', 0, 20]], [['H', 25, 5], ['H', -25, 30], ['H', 0, 20]], [['H', 0, 38], ['W', 1200], ['H', 0, 15]],
+        ...canGo() ? [[['T', 40], ['W', 1200]], [['T', -40], ['W', 1200]], [['T', 90], ['H', 20, 25], ['H', 0, 20]]] : []]);
+      await act(async () => { for (const [kind, a, b] of game) { if (!mine() || chatting()) return; kind === 'W' ? await pause(a) : kind === 'H' ? await headTo(a, b) : await rove(kind, a); } })();
+    }
+  } finally { if (no === soloNo) solo = false; }
+}
 async function followLoop(no) {
   const mine = () => following && no === followNo && on;
   let there = false, lostAt = Date.now(), scans = 0, last = 0, noddedAt = 0, blockedAt = 0, toldAt = 0, sharpAt = 0, whoAt = 0, shyUntil = 0, stayUntil = 0;
@@ -697,6 +719,7 @@ async function followLoop(no) {
     await sleep(60);
     if (!mine()) return;
     if (rollWhy === 'stuck') { rollWhy = ''; followOff(); robotFace.say(line1('stuck'), true); return; }
+    if (rollWhy === 'edge') { rollWhy = ''; followOff(); robotFace.say(line1('edge'), true); return; }
     if (covered() || act.busy) { brake(); lostAt = Date.now(); continue; }
     if (camera() && video().videoWidth < 1000 && Date.now() - sharpAt > 20000) { sharpAt = Date.now(); sharpCam(true); } // 또렷해야 2~3m 떨어진 얼굴을 알아본다
     let b = buddy(), who = !!b;
@@ -837,7 +860,7 @@ function move(text) {
   }
   const go = moveWords(text || ''); if (!go) return null;
   const say = (k, mood = 'happy') => ({reply:line1(k), mood});
-  if (go.stop) { if (!act.busy && !finding && !following) return null; stopAll(); return say('halted', 'calm'); }
+  if (go.stop) { if (!halted() && !act.busy && !finding && !following) return null; stopAll(); return say('halted', 'calm'); }
   if (!on) return say('noCar', 'sad');
   if (go.ask) return say('canMove');
   if (!canDrive && go.steps.some(x => 'DTC'.includes(x[0]))) return say('noWheel', 'sad');
@@ -937,7 +960,7 @@ const act = work => async () => {
   act.busy = true; halt = false;
   try { await work(); } catch (e) { if (!(e instanceof Quit)) say1('문제가 생겼어요: ' + e.message); } finally { act.busy = false; }
 };
-const WHYS = {ok:'다 했어요.', near:'앞에 뭐가 있어서 멈췄어요.', stuck:'바퀴가 걸렸어요.', slip:'바퀴가 헛돈 것 같아요.', empty:'허브 배터리가 거의 없어요. 충전해 주세요.', time:'시간이 오래 걸려 멈췄어요.', head:'고개를 먼저 정면으로 해 주세요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요.'};
+const WHYS = {ok:'다 했어요.', near:'앞에 뭐가 있어서 멈췄어요.', edge:'앞에 바닥이 없는 것 같아 멈췄어요.', stuck:'바퀴가 걸렸어요.', slip:'바퀴가 헛돈 것 같아요.', empty:'허브 배터리가 거의 없어요. 충전해 주세요.', time:'시간이 오래 걸려 멈췄어요.', head:'고개를 먼저 정면으로 해 주세요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요.'};
 const drive = (kind, value) => act(async () => { const r = await wheel(kind, value); lastTest = r.why === 'ok' && value > 0 ? kind : ''; say1(`${WHYS[r.why] || r.why} 허브가 잰 값: ${kind === 'D' ? (r.went / 10).toFixed(0) + 'cm' : r.went + '°'}`); });
 el('carLink').onclick = connect;
 el('carZero').onclick = () => begin('Z');
@@ -950,7 +973,7 @@ el('wF').onclick = drive('D', 200); el('wB').onclick = drive('D', -100);
 el('wL').onclick = drive('T', 90); el('wR').onclick = drive('T', -90);
 el('carTune').onclick = act(async () => { say1('바퀴를 맞추는 중이에요. 50초쯤 걸려요.'); const s = await calibrate(); say1(s); robotFace.say(s, true); });
 el('tuneSave').onclick = act(async () => { say1(await tuneByHand(parseFloat(el('tuneIn').value))); el('tuneIn').value = ''; });
-el('carStop').onclick = () => { stopAll(); say1('멈췄어요.'); };
+el('carStop').onclick = () => { halted(); stopAll(); say1('멈췄어요.'); };
 const showFlips = () => { el('fL').classList.toggle('on', flips[0] === '1'); el('fR').classList.toggle('on', flips[1] === '1'); };
 const flip = i => () => {
   flips = i ? flips[0] + (flips[1] === '1' ? '0' : '1') : (flips[0] === '1' ? '0' : '1') + flips[1];
@@ -972,8 +995,11 @@ el('carFollow').onclick = () => {
   if (following) closeBox();                                 // 창을 열어 두면 달리지 않는다
 };
 // 움직이는 동안 얼굴을 톡 누르면 바로 멈춘다. 따라가기도 꺼진다
-el('c').addEventListener('pointerdown', () => { if (on && (finding || act.busy || rolling || scanning)) stopAll(); }, true);
+el('c').addEventListener('pointerdown', () => { if (on && (finding || act.busy || rolling || scanning || solo || window.yunaCar.roaming)) { halted(); stopAll(); } }, true);
 addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
-window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll};
+window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll,
+  // map.js(집을 돌아다니며 지도 그리기)가 쓰는 것. 사용자가 멈추라고 하면 onstop 을 부른다
+  kit:{headTo, rove, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble,
+    get canGo() { return canGo(); }, get canDrive() { return canDrive; }, get hasFloor() { return hasFloor; }, get busy() { return finding || !!act.busy || rolling || scanning || coming; }}};
 }

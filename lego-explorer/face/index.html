@@ -1488,6 +1488,7 @@ function knownPeople(more) {
 }
 /** "따라와", "멈춰". 탐사차가 이어져 있으면 robot.js가 움직이고 할 말을 글로 돌려준다 */
 function followWords(s) {
+  if (/따라\s*(오|다니)지\s*마/.test(s) && robotFace.alone) { const reply = robotFace.alone(); if (reply) return {reply, mood:'happy'}; } // 가만히 있지 않고 혼자 논다
   const go = robotFace.follow, stop = /따라\s*(오|다니)지\s*마|그만\s*(따라|와|오|가)|^[^가-힣]*(두기야[\s,!.]*)?(멈춰|멈추|정지|스톱|서\s*[!.]*$)/.test(s), come = !stop && /따라\s*(와|오|다녀)|나\s*좀?\s*따라/.test(s);
   if (!stop && !come && !(go && /같이\s*(가|걷|다니)(자|요|줘|$)/.test(s))) return null;
   if (!go) return come ? {reply:'따라가고 싶은데 아직 탐사차랑 안 이어졌어요!', mood:'curious'} : null;
@@ -1812,7 +1813,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 39;
+const VERSION = 40;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
@@ -1829,6 +1830,6 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
   sessionStorage.setItem('yunaFaceNew', v); location.reload();
 }).catch(() => badge('최신인지 확인을 못 했어요', 5000));
 </script>
-<script src="robot.js?v=7"></script>
+<script src="robot.js?v=8"></script>
 </body>
 </html>
