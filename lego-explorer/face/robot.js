@@ -687,7 +687,7 @@ const SAY = {
   here:['왔어요! 저 여기 있어요.', '짠, 다 왔어요!'], nobody:['어디 있어요? 얼굴이 안 보여요.'], missed:['가다가 얼굴을 놓쳤어요. 여기로 와 줄래요?'],
   near:['앞에 뭐가 있어서 더 못 가요!', '앞이 막혔어요. 여기까지만 갈게요!'], halted:['네, 멈췄어요!'],
   noCar:['움직이고 싶은데 아직 탐사차랑 안 이어졌어요!'], canMove:['그럼요! 앞, 뒤, 왼쪽, 오른쪽으로 가고, 끄덕이고, 춤도 춰요. 시켜 봐요!'],
-  noFace:['갱구당공공님 얼굴을 먼저 등록해 줄래요? 그래야 알아보고 갈 수 있어요.'], oldHub:['허브에 새 코드를 넣어야 갈 수 있어요.'],
+  noFace:['갱구당공공님 얼굴을 아직 못 외워서 못 찾아가겠어요.'], oldHub:['허브에 새 코드를 넣어야 갈 수 있어요.'],
   head:['고개가 정면으로 안 와서 못 가겠어요.'], noBack:['뒤로 돌 수가 없어요.'], noTurn:['몸을 돌릴 수가 없어요.'], noGo:['앞으로 갈 수가 없어요.']
 };
 const lastLine = {};
@@ -883,6 +883,7 @@ async function passDoor(job, gap, speak) {                   // 문 가운데 �
     await turnBody(turnTo(gap.th - pos.th));
     if (!asked) { asked = true; const is = await doorState(job); if (is === 'no') return ''; if (is === 'shut') return line1('doorShut'); }
     if (gap.wide < 450) log('문틈이 좁게 재어짐');
+    if (deadline) deadline = Math.max(deadline, Date.now() + 60e3); // 문 가운데까지 왔으면 문턱에서 멈추지 않고 마저 나간다
     await floorGuard(); log(`문으로 나가기: ${Math.round(back / 10)}cm 앞, 비킴 ${Math.round(off1 / 10)}cm`);
     const end = {x:gap.x + OUT * c, y:gap.y + OUT * s}; let again = false;
     for (let step = 0; step < 12; step++) {
@@ -901,8 +902,10 @@ async function passDoor(job, gap, speak) {                   // 문 가운데 �
 }
 async function intoRoom() {                                  // 문짝 뒤나 구석에 있으면 문틀이 안 보인다. 한 바퀴 재어 가장 트인 쪽으로 나온다
   await headTo(0); const all = []; await turnBeams(175, all); await turnBeams(175, all); let best = null;
-  for (let a = 0; a < 360; a += 10) { const near = all.filter(b => Math.abs(turnTo(b.a - a)) < 16); if (!near.length) continue; const d = Math.min(...near.map(b => b.d)); if (!best || d > best.d) best = {a, d}; }
-  if (!best || best.d < 600) return false;
+  // 구석 모서리는 소리가 안 돌아와 멀리 트인 것처럼 보인다. 가장 먼 쪽이 아니라 70cm 넘게 트인 쪽이 가장 넓게 이어진 곳의 가운데로 나온다
+  const far = Array.from({length:36}, (_, i) => { const near = all.filter(b => Math.abs(turnTo(b.a - i * 10)) < 9); return near.length ? Math.min(...near.map(b => b.d)) : 0; });
+  for (let i = 0; i < 36; i++) { let n = 0; while (n < 36 && far[(i + n) % 36] > 700) n++; if (n > 1 && (!best || n > best.n)) best = {n, a:(i + (n - 1) / 2) * 10, d:Math.min(far[(i + (n - 1 >> 1)) % 36], far[(i + (n >> 1)) % 36])}; }
+  if (!best) return false;
   log(`트인 쪽으로: ${Math.round(turnTo(best.a - pos.th))}°, ${Math.round(best.d / 10)}cm`); await turnBody(turnTo(best.a - pos.th));
   for (let left = Math.min(900, best.d - 450); left > 60;) { const go = Math.min(400, left), r = await rove('D', go); if (jammed(r.why)) throw new Bad(r.why); if (r.why !== 'ok') break; left -= go; }
   return true;
