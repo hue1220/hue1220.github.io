@@ -13,7 +13,7 @@ async function ask(body) {
 /* ── 잇기. 서버의 하루 쓰기 횟수를 아끼려고 저절로는 네 번까지만 다시 해 보고, 그다음은 단추를 기다린다 ── */
 const GAPS = [3e3, 30e3, 120e3, 300e3], LOOK = [12, 18, 24, 32, 44];
 let pc = null, ch = null, turn = 0, tries = 0, retry = 0, lastAt = 0;
-function drop() { clearTimeout(retry); retry = 0; const p = pc; pc = ch = null; if (p) { p.onconnectionstatechange = null; p.close(); } fresh = null; draw(); facts(); eyeOff(); }
+function drop() { clearTimeout(retry); retry = 0; const p = pc; pc = ch = null; if (p) { p.onconnectionstatechange = null; p.close(); } fresh = null; parts = []; draw(); facts(); eyeOff(); }
 function fail(text, again = true) {
   drop(); $('again').hidden = false;
   if (again && tries < GAPS.length) { const ms = GAPS[tries++]; say(`${text} ${ms < 60e3 ? ms / 1000 + '초' : ms / 60e3 + '분'} 뒤에 다시 해 볼게요.`); retry = setTimeout(link, ms); }
@@ -47,7 +47,7 @@ async function link() {
 }
 function refused(e) {
   if (e === 'password') { turn++; drop(); forget(); $('pwsay').textContent = '가족 암호가 맞지 않아요.'; return; }
-  fail(e === 'locked' ? '암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.' : e === 'bad' ? '서버에 관제 기능이 아직 올라가지 않았어요.' : e === 'net' ? '인터넷이나 서버에 닿지 않아요.' : '서버가 대답하지 못했어요.', e === 'net');
+  fail(e === 'locked' ? '암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.' : e === 'bad' ? '서버에 관제 기능이 아직 올라가지 않았어요.' : e === 'net' ? '인터넷이나 서버에 닿지 않아요.' : '서버가 대답하지 못했어요.', !['locked', 'bad'].includes(e));
 }
 setInterval(() => { if (ch && Date.now() - lastAt > 12000) fail('두기 소식이 끊겼어요.'); }, 2000);
 addEventListener('pagehide', () => { try { ch?.send('{"t":"bye"}'); } catch (e) {} });
@@ -56,15 +56,17 @@ addEventListener('pagehide', () => { try { ch?.send('{"t":"bye"}'); } catch (e) 
 let parts = [], fresh = null, plan = null, cells = null, told = '';
 function take(b) {
   lastAt = Date.now(); parts.push(b.subarray(2)); if (!b[1]) return;
-  const blob = new Blob(parts, b[0] === 2 ? {type:'image/jpeg'} : {}), kind = b[0]; parts = [];
-  if (kind === 2) return void showEye(blob);
-  blob.text().then(t => {
-    const o = JSON.parse(t); if (!pc) return;
-    if (o.t === 's') { fresh = o; facts(); draw(); }
+  const all = parts; parts = [];
+  if (b[0] === 2) return void showEye(new Blob(all, {type:'image/jpeg'}));
+  try {
+    const whole = new Uint8Array(all.reduce((n, x) => n + x.length, 0)); let n = 0; for (const x of all) { whole.set(x, n); n += x.length; }
+    const o = JSON.parse(new TextDecoder().decode(whole));
+    if (o.t === 's') { fresh = o; walk(o.pos); facts(); draw(); }
+    else if (o.t === 'old') { olds = o.list || []; showLog(); }
     else if (o.t === 'map') { plan = o.none ? null : o; cells = plan && unpack(plan); draw(); }
     else if (o.t === 'log') { join(carLog, o.car); join(faceLog, o.face); showLog(); }
     else if (o.t === 'bye') { turn++; fail(o.why === 'hidden' ? '폰에서 두기 화면이 닫히거나 가려졌어요.' : '다른 창에서 관제 화면을 열어서 여기는 멈췄어요.', o.why === 'hidden'); }
-  }).catch(e => console.warn(e));
+  } catch (e) { console.warn(e); }
 }
 function unpack(o) { const a = new Uint8Array(o.w * o.h); let i = 0; for (const q of o.cells.split(',')) if (q) { const n = q.length > 1 ? parseInt(q.slice(1), 36) : 1; a.fill(+q[0], i, i += n); } return a; }
 
@@ -90,7 +92,7 @@ function rows(s) {
     if (old) out.push(['허브 소식', `${Math.round(s.fresh / 1000)}초째 없음`, 'bad']);
   }
   out.push(['보이는 얼굴', s.here ? `${s.who || '누구인지 모름'}, ${(s.dist / 1000).toFixed(1)}m쯤` : '없음', '']);
-  out.push(['귀', (s.mum ? '조용히 하는 중. ' : '') + s.ear, '']);
+  out.push(['귀', (s.mum ? '조용히 하는 중. ' : '') + s.ear.replace(/^[\s·]+/, ''), '']);
   out.push(['들은 말', s.heard || '아직 없음', '']);
   out.push([s.talking ? '하는 말' : '마지막 한 말', s.said || '아직 없음', '']);
   out.push(['폰', s.late < 40 ? '여유 있음' : s.late < 150 ? '조금 바쁨' : `많이 바쁨 (${s.late}ms 늦음)`, s.late < 150 ? '' : 'warn']);
@@ -103,7 +105,14 @@ function facts() {
   $('facts').replaceChildren(...(s ? rows(s) : []).flatMap(([a, b, c]) => [Object.assign(document.createElement('dt'), {textContent:a}), Object.assign(document.createElement('dd'), {textContent:b, className:c})]));
 }
 
-/* ── 지도 ── */
+/* ── 지도. 이 창을 연 뒤로 간 길은 가는 줄로 잇는다. 자리를 새로 맞추어 훌쩍 뛴 곳은 끊는다 ── */
+let path = [];
+function walk(p) {
+  const last = path.at(-1); if (!p) { if (last) path.push(null); return; }
+  if (last && Math.hypot(p.x - last.x, p.y - last.y) < 30) return;
+  if (last && Math.hypot(p.x - last.x, p.y - last.y) > 600) path.push(null);
+  path.push({x:p.x, y:p.y}); if (path.length > 3000) path.splice(0, 500);
+}
 const NAMES = {person:'사람', chair:'의자', couch:'소파', bed:'침대', 'dining table':'식탁', backpack:'가방', handbag:'가방', suitcase:'여행 가방', bottle:'병', cup:'컵', book:'책', 'potted plant':'화분', 'teddy bear':'인형', 'sports ball':'공', cat:'고양이', dog:'강아지', refrigerator:'냉장고', tv:'텔레비전', laptop:'노트북', vase:'꽃병', toilet:'변기', sink:'싱크대', oven:'오븐', microwave:'전자레인지', bowl:'그릇', guitar:'기타', clock:'시계', bench:'긴 의자', umbrella:'우산', bicycle:'자전거', keyboard:'키보드', mouse:'마우스', 'cell phone':'폰', remote:'리모컨'};
 const FILL = ['', '#37321f', '#6b5f33', '#ffd21f', '#ff9d3b', '#ff5a4f'];
 function draw() {
@@ -116,6 +125,7 @@ function draw() {
   const X = x => ox + ((x - plan.x) / plan.cell + .5) * s, Y = y => h - oy - ((y - plan.y) / plan.cell + .5) * s;
   for (let j = 0; j < plan.h; j++) for (let i = 0; i < plan.w; i++) { const k = cells[j * plan.w + i]; if (k) { g.fillStyle = FILL[k]; g.fillRect(ox + i * s, h - oy - (j + 1) * s, s + .6, s + .6); } }
   g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  g.strokeStyle = 'rgba(255,255,255,.55)'; g.lineWidth = 2; g.beginPath(); let up = true; for (const q of path) { if (!q) up = true; else { g[up ? 'moveTo' : 'lineTo'](X(q.x), Y(q.y)); up = false; } } g.stroke();
   const label = (t, q, size) => { if (!t) return; g.font = `700 ${size}px system-ui,sans-serif`; const half = g.measureText(t).width / 2, x = Math.max(half + 6, Math.min(w - half - 6, X(q.x))), y = Y(q.y); g.lineWidth = 4; g.strokeStyle = '#000'; g.strokeText(t, x, y); g.fillStyle = '#fff'; g.fillText(t, x, y); };
   g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(X(plan.home.x), Y(plan.home.y), 5, 0, 7); g.stroke();
   for (const r of plan.sights) label(NAMES[r.k] || r.k, r, 13); for (const r of plan.things) label(r.name, r, 13); for (const r of plan.rooms) label(r.name, r, 19);
@@ -130,20 +140,25 @@ function draw() {
 addEventListener('resize', draw);
 
 /* ── 기록. 폰은 최근 것만 갖고 있어서, 겹치는 곳을 찾아 이어 붙인다 ── */
-const carLog = [], faceLog = []; let hearing = false;
+const carLog = [], faceLog = []; let olds = [];
 function join(all, add) {
   if (!add?.length) return;
   let k = Math.min(all.length, add.length); while (k && !add.slice(0, k).every((t, i) => t === all[all.length - k + i])) k--;
   all.push(...add.slice(k)); if (all.length > 2000) all.splice(0, all.length - 2000);
 }
+function lines() {
+  const v = $('which').value;
+  if (v !== 'old') return (v === 'face' ? faceLog : carLog).slice(-400).reverse();
+  return olds.length ? olds.slice().reverse().flatMap(o => ['■ ' + o.when, ...o.car.slice().reverse(), ...(o.face.length ? ['□ 듣기 기록'] : []), ...o.face.slice().reverse()]) : ['폰에 남은 지난번 기록이 없어요.'];
+}
 function showLog() {
   const box = $('log'), keep = box.scrollTop > 30 ? box.scrollHeight - box.scrollTop : 0;
-  box.replaceChildren(...(hearing ? faceLog : carLog).slice(-400).reverse().map(t => { const li = document.createElement('li'), m = t.match(/^(\d\d:\d\d) ([\s\S]*)$/); li.append(Object.assign(document.createElement('time'), {textContent:m ? m[1] : ''}), Object.assign(document.createElement('span'), {textContent:m ? m[2] : t, className:/들은 말|^말로/.test(m ? m[2] : t) ? 'hear' : ''})); return li; }));
+  box.replaceChildren(...lines().map(t => { const li = document.createElement('li'), m = t.match(/^(\d\d:\d\d) ([\s\S]*)$/); li.append(Object.assign(document.createElement('time'), {textContent:m ? m[1] : ''}), Object.assign(document.createElement('span'), {textContent:m ? m[2] : t, className:/들은 말|^말로/.test(m ? m[2] : t) ? 'hear' : ''})); return li; }));
   if (keep) box.scrollTop = box.scrollHeight - keep;         // 옛 기록을 읽는 동안에는 밀리지 않게
 }
-$('which').onclick = () => { hearing = !hearing; $('which').textContent = hearing ? '탐사차 기록 보기' : '듣기 기록 보기'; $('which').setAttribute('aria-pressed', hearing); $('log').scrollTop = 0; showLog(); };
+$('which').onchange = () => { $('log').scrollTop = 0; showLog(); };
 $('copy').onclick = async () => {
-  const text = ['[지금] ' + (fresh ? doing(fresh) : '이어지지 않음'), ...(fresh ? rows(fresh).map(r => r[0] + ': ' + r[1]) : []), '', '[탐사차 기록, 분:초]', ...carLog.slice(-150), '', '[듣기 기록]', ...faceLog.slice(-40)].join('\n');
+  const text = ['[지금] ' + (fresh ? doing(fresh) : '이어지지 않음'), ...(fresh ? rows(fresh).map(r => r[0] + ': ' + r[1]) : []), '', '[탐사차 기록, 분:초]', ...carLog.slice(-150), '', '[듣기 기록]', ...faceLog.slice(-40), ...olds.slice(-1).flatMap(o => ['', `[지난번 기록: ${o.when}]`, ...o.car.slice(-150), '듣기 기록', ...o.face.slice(-40)])].join('\n');
   const ok = await navigator.clipboard.writeText(text).then(() => true, () => false); $('copy').textContent = ok ? '복사했어요' : '복사 안 됨'; setTimeout(() => { $('copy').textContent = '복사'; }, 2000);
 };
 

@@ -1,6 +1,7 @@
 'use strict';
 /* 두기 관제 화면의 폰 쪽. PC에서 ../watch/ 를 열고 가족 암호를 넣으면 두기의 상태, 지도, 기록, 카메라 장면을 보여 준다.
-   서버에는 "PC가 부르는지"만 물어보고, 이어진 뒤의 자료는 폰에서 PC로 바로 간다(WebRTC, 암호화됨). 어디에도 저장하지 않는다.
+   서버에는 "PC가 부르는지"만 물어보고, 이어진 뒤의 자료는 폰에서 PC로 바로 간다(WebRTC, 암호화됨). PC와 서버에는 남기지 않는다.
+   앱을 닫아도 까닭을 알 수 있게 최근 세 번의 글 기록만 이 폰 안(localStorage dugiLogs)에 남긴다.
    얼굴 정보는 보내지 않는다(누구인지 이름만). 카메라 장면은 PC에서 켰을 때만 보내고, 그동안 화면 구석에 작은 빨간 점을 켠다.
    다른 파일의 값은 읽기만 한다. index.html, robot.js, map.js 를 고쳐 이름이 바뀌어도 그 칸만 빈다 */
 {
@@ -23,6 +24,43 @@ async function poll() {
   } catch (e) { mark('관제 화면 잇기 실패: ' + e.name); } finally { asking = false; }
 }
 setInterval(poll, POLL); setTimeout(poll, 3000);
+
+/* ── 지난번 기록. 닫히기 바로 전까지 남도록 바뀔 때마다(5초에 한 번까지) 적는다 ── */
+const STORE = 'dugiLogs', KEEP = 3, mine = {at:Date.now(), ver:0, car:[], face:[]};
+const olds = get(() => JSON.parse(localStorage.getItem(STORE) || '[]').filter(o => o && Array.isArray(o.car) && Array.isArray(o.face)), []) || [];
+function join(all, add, most) {                              // 폰은 최근 것만 갖고 있어서, 겹치는 곳을 찾아 이어 붙인다
+  let k = Math.min(all.length, add.length); while (k && !add.slice(0, k).every((t, i) => t === all[all.length - k + i])) k--;
+  all.push(...add.slice(k)); if (all.length > most) all.splice(0, all.length - most);
+}
+let keptAs = '';
+function keep() {
+  join(mine.car, get(() => window.yunaCar.log, []), 400); join(mine.face, get(() => notes, []), 80); mine.ver = get(() => VERSION, 0);
+  const now = [mine.car.length, mine.car.at(-1), mine.face.length, mine.face.at(-1)].join('|');
+  if (now === keptAs || mine.car.length + mine.face.length < 4) return; // 새 판을 받느라 바로 다시 열린 것은 한 번으로 치지 않는다
+  mine.end = Date.now();
+  for (let n = KEEP - 1; n >= 0; n--) if (get(() => { localStorage.setItem(STORE, JSON.stringify([...olds.slice(olds.length - Math.min(n, olds.length)), mine])); return true; })) { keptAs = now; return; } // 자리가 모자라면 옛것부터 버린다
+}
+setInterval(keep, 5000);
+const when = o => { const d = t => new Date(t), hm = t => d(t).toTimeString().slice(0, 5); return `${d(o.at).getMonth() + 1}/${d(o.at).getDate()} ${hm(o.at)}~${hm(o.end || o.at)}, ${o.ver}판`; };
+const written = o => [`[${when(o)}]`, '탐사차 기록(분:초)', ...o.car, '', '듣기 기록', ...o.face].join('\n');
+/* 탐사차 창의 "기록" 아래에 지난번 것과 복사 단추를 붙인다 */
+const pre = document.getElementById('carlog'), btn = document.getElementById('carLog');
+if (pre && btn) {
+  const more = document.createElement('div'); more.hidden = true;
+  more.innerHTML = '<div class="g"><button id="logOld" class="plain">지난번 기록 보기</button><button id="logCopy" class="plain">모두 복사</button></div><pre id="oldlog" hidden style="margin:7px 0 0;font-size:12px;white-space:pre-wrap"></pre>';
+  pre.before(more); const old = more.querySelector('pre'), [see, copy] = more.querySelectorAll('button');
+  btn.addEventListener('click', () => { more.hidden = pre.hidden; });
+  see.onclick = () => {
+    old.hidden = !old.hidden; see.textContent = old.hidden ? '지난번 기록 보기' : '지난번 기록 접기';
+    old.textContent = olds.length ? olds.slice().reverse().map(o => `[${when(o)}]\n` + (o.car.length ? o.car : o.face).slice(-60).reverse().join('\n')).join('\n\n') : '아직 남은 기록이 없어요.';
+  };
+  copy.onclick = async () => {
+    keep(); const text = [...olds.slice(1 - KEEP), mine].map(written).join('\n\n');
+    let ok = await get(() => navigator.clipboard.writeText(text).then(() => true, () => false), false);
+    if (!ok) { const t = Object.assign(document.createElement('textarea'), {value:text}); more.append(t); t.select(); ok = get(() => document.execCommand('copy'), false); t.remove(); }
+    copy.textContent = ok ? '복사했어요' : '복사 안 됨'; setTimeout(() => { copy.textContent = '모두 복사'; }, 2000);
+  };
+}
 
 /* ── 잇기 ── */
 let pc = null, line = null, timers = [], eye = false, eyeBusy = false, sent = {};
@@ -52,7 +90,7 @@ const gathered = p => new Promise(ok => { if (p.iceGatheringState === 'complete'
 function begin(me, ch) {
   if (me !== pc || line) return;
   line = ch; sent = {}; mark('관제 화면(PC)과 이어짐');
-  status(); logs(); chart();
+  put({t:'old', list:olds.slice(1 - KEEP).map(o => ({when:when(o), car:o.car, face:o.face}))}); status(); logs(); chart();
   timers = [setInterval(status, 500), setInterval(logs, 1000), setInterval(chart, 2000), setInterval(look, SEE_MS)];
 }
 function order(text) {
@@ -131,7 +169,7 @@ function look() {
   const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight)); pic.width = Math.round(v.videoWidth * k); pic.height = Math.round(v.videoHeight * k); pg.drawImage(v, 0, 0, pic.width, pic.height);
   pic.toBlob(async b => { try { if (b && eye) push(2, new Uint8Array(await b.arrayBuffer())); } finally { eyeBusy = false; } }, 'image/jpeg', .6);
 }
-document.addEventListener('visibilitychange', () => { if (document.hidden && pc) { put({t:'bye', why:'hidden'}); setTimeout(close, 100); } });
-addEventListener('pagehide', () => { put({t:'bye', why:'hidden'}); close(); });
-window.dugiWatch = {poll, close, get on() { return !!line; }, get eye() { return eye; }};
+document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); if (document.hidden && pc) { put({t:'bye', why:'hidden'}); setTimeout(close, 100); } });
+addEventListener('pagehide', () => { keep(); put({t:'bye', why:'hidden'}); close(); });
+window.dugiWatch = {poll, close, keep, olds, get on() { return !!line; }, get eye() { return eye; }};
 }
