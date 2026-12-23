@@ -426,6 +426,18 @@ async function findOnce(kind, v = video(), middle = false) {      // middle: 가
   }
   return found;
 }
+// 지금 장면에 보이는 것 모두. map.js 가 눈표로 쓴다. angle 은 카메라 가운데에서 왼쪽이 +, far(키 mm)는 거리 어림, tint 는 노란색일 때만
+async function detect() {
+  if (!things || !camera()) return [];
+  const v = video(), k = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight)); shot.width = Math.round(v.videoWidth * k); shot.height = Math.round(v.videoHeight * k); sg1.drawImage(v, 0, 0, shot.width, shot.height);
+  await sleep(15); check();
+  return things.detect(shot).detections.map(d => {
+    const b = d.boundingBox, x0 = Math.max(0, Math.round(b.originX + b.width * .25)), y0 = Math.max(0, Math.round(b.originY + b.height * .25)), w = Math.max(1, Math.min(shot.width - x0, Math.round(b.width / 2))), h = Math.max(1, Math.min(shot.height - y0, Math.round(b.height / 2)));
+    const px = sg1.getImageData(x0, y0, w, h).data; let yellow = 0, all = 0;
+    for (let i = 0; i < px.length; i += 16) { const [r, g, u] = [px[i], px[i + 1], px[i + 2]], top = Math.max(r, g, u), gap = top - Math.min(r, g, u); all++; if (top > 70 && gap > top * .4 && u < g && r >= g * .95 && g > r * .62) yellow++; }
+    return {k:d.categories[0].categoryName, score:d.categories[0].score, angle:angleOf((b.originX + b.width / 2) / shot.width * 2 - 1), far:tall => farOf(b.height / k, tall), tint:yellow > all * .45 ? 'yellow' : ''};
+  });
+}
 const angleOf = x => { const v = video(); return -Math.atan(x / 2 * v.videoWidth / (LENS * Math.max(v.videoWidth, v.videoHeight))) * 180 / Math.PI; }; // 왼쪽이 +
 const farOf = (high, tall) => LENS * Math.max(video().videoWidth, video().videoHeight) * tall / Math.max(high, 1);
 
@@ -1021,6 +1033,7 @@ addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
 window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll,
   // map.js(집을 돌아다니며 지도 그리기)가 쓰는 것. 사용자가 멈추라고 하면 onstop 을 부른다
-  kit:{headTo, rove, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble,
+  kit:{headTo, rove, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, ready,
+    get eyes() { return !!(things && camera()); },
     get canGo() { return canGo(); }, get canDrive() { return canDrive; }, get hasFloor() { return hasFloor; }, get busy() { return finding || !!act.busy || rolling || scanning || coming; }}};
 }
