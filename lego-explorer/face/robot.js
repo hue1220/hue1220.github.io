@@ -11,7 +11,7 @@ const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const tellNote = text => { try { note(text); } catch (e) {} log(text); };
 const logLines = [];
-const log = text => { logLines.push(new Date().toTimeString().slice(3, 8) + ' ' + text); if (logLines.length > 60) logLines.shift(); };
+const log = text => { logLines.push(new Date().toTimeString().slice(3, 8) + ' ' + text); if (logLines.length > 150) logLines.shift(); };
 
 /* ── 창 ── */
 document.head.append(Object.assign(document.createElement('style'), {textContent:`
@@ -34,9 +34,10 @@ box.innerHTML = `<p id="carsay" role="status" aria-live="polite">허브를 켜�
 <div class="g"><button id="nU" class="plain">카메라 조금 위로</button><button id="nD" class="plain">조금 아래로</button></div>
 <div class="g"><button id="fL" class="plain">왼 바퀴 거꾸로</button><button id="fR" class="plain">오른 바퀴 거꾸로</button></div>
 <div class="g"><button id="carTune">바퀴 맞추기</button><input id="tuneIn" type="number" inputmode="decimal" placeholder="자로 잰 값" aria-label="자로 잰 값" style="min-width:0;min-height:44px;font-size:16px;padding:0 8px;box-sizing:border-box"><button id="tuneSave" class="plain">잰 값 넣기</button></div>
+<div class="g"><button id="carShake" class="plain">덜 떨리는 속도 찾기</button></div><div class="g" id="paces" hidden style="display:none"></div>
 <div class="g"><button id="carFind">음료병 찾기</button><button id="carFollow">따라가기</button><button id="carStop" class="stop">멈춤</button></div></div>
 <div class="g"><button id="carOff" class="plain" hidden>연결 끊기</button><button id="carLog" class="plain">기록</button><button id="carClose">닫기</button></div>
-<pre id="carlog" hidden style="margin:0;font-size:12px;white-space:pre-wrap;max-height:260px;overflow:auto"></pre>`;
+<pre id="carlog" hidden style="margin:0;font-size:12px;white-space:pre-wrap;max-height:none"></pre>`;
 el('who').append(box);
 const line = (text, quiet) => { el('carsay').textContent = text; if (!quiet) log(text); };
 const part = name => { for (const k of ['A', 'B', 'C']) { el('car' + k).hidden = k !== name; el('car' + k).style.display = k !== name ? 'none' : 'grid'; } el('carOff').hidden = name === 'A'; };
@@ -45,7 +46,9 @@ const closeBox = () => { box.hidden = true; closeWho(); };
 openBtn.onclick = () => { show('car'); rest(); box.hidden = false; };
 el('carClose').onclick = closeBox;
 for (const id of ['talk', 'reg']) el(id).addEventListener('click', () => { box.hidden = true; }, true);
-el('carLog').onclick = () => { const p = el('carlog'); p.textContent = logLines.slice(-18).join('\n'); p.hidden = !p.hidden; };
+el('carLog').onclick = () => { const p = el('carlog'); p.hidden = !p.hidden; showLog(); };
+const showLog = () => { const p = el('carlog'); if (p.hidden) return; const t = logLines.slice(-40).reverse().join('\n'); if (p.textContent !== t) p.textContent = t; }; // 최근 것이 맨 위
+setInterval(showLog, 700);
 
 /* ── 허브와 말하기. 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다 ── */
 const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef', CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
@@ -54,6 +57,7 @@ let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canF
 let now1 = {pan:0, nod:0, moving:false, front:2000, at:0}, moveDone = null, headStuck = false;
 // 카메라가 정면을 보려면 허브가 아는 0도보다 얼마나 더 들어야 하는지(도). 폰에서만 셈하므로 허브 코드는 그대로다
 let trim = 0; try { trim = clamp(+localStorage.getItem('dugiNod') || 0, 0, 20); } catch (e) {}
+let pace = 0; try { pace = +localStorage.getItem('dugiPace') || 0; } catch (e) {} // 앞뒤로 갈 때 덜 떨리는 속도(mm/초). 0이면 허브가 정한 속도
 const keepTrim = v => { trim = v; try { localStorage.setItem('dugiNod', v); } catch (e) {} };
 const nodTo = v => tell('N' + Math.round(clamp(v + trim, 0, 45)));
 let flips = '00';
@@ -164,7 +168,7 @@ async function connect() {
       await send([0], true).catch(() => {}); drop();
       return say1(got === 'motor' ? '고개 모터를 못 찾았어요. 좌우는 C, 끄덕임은 D에 꽂혔는지 봐 주세요.' : '허브에 두기 탐사차 코드(hub_yuna.py)를 넣어 주세요.');
     }
-    heartbeat = setInterval(beat, 300); tell('K'); tell('C' + flips);
+    heartbeat = setInterval(beat, 300); tell('K'); tell('C' + flips); if (pace) tell('A' + pace);
     const away = Math.abs(saved.pan) > 3 || Math.abs(saved.nod - trim) > 3;
     el('carKeep').hidden = !away;
     line(away ? `연결됐어요! 지난번엔 ${saved.pan < 0 ? '오른쪽' : '왼쪽'} ${Math.abs(saved.pan)}°, 위 ${saved.nod - trim}°였어요. 지금 정면인가요?` : '연결됐어요! 고개와 폰이 정면을 보고 있나요?');
@@ -194,6 +198,7 @@ function begin(how) {
   tell(how); on = true; halt = false; now1.at = Date.now(); part('C');
   // "정면이에요"를 누르면 허브는 지금 높이를 0도로 새로 센다. 이미 맞춘 만큼 들려 있었으면 그만큼 뺀다
   if (how === 'Z') { const left = trim - saved.nod; keepTrim(left > 0 && left <= 20 ? left : 0); now1.pan = 0; now1.nod = -trim; } else Object.assign(now1, {pan:saved.pan, nod:saved.nod - trim});
+  tell('P0'); nodTo(0);                                      // 한 번 움직이라고 해야 고개 모터가 힘을 주고 버틴다. 안 그러면 달릴 때 덜렁거린다
   say1(canDrive ? '준비됐어요! 바닥에 놓고 바퀴부터 시험해 주세요.' : '고개만 움직일 수 있어요. 바퀴(F, B)와 거리 센서(E)를 봐 주세요.');
   robotFace.seek = seek; robotFace.follow = follow;
   if (canDrive) askTune().then(async t => {
@@ -942,7 +947,7 @@ function move(text) {
     if (no !== moveNo || !on) return;
     let bad = '';
     await act(async () => {
-      log('말로 움직이기: ' + go.steps.map(x => x[0] + x.slice(1).map(v => v === null ? '-' : Math.round(v)).join('/')).join(' '));
+      log(`들은 말 "${text.slice(0, 30)}"`); log('말로 움직이기: ' + go.steps.map(x => x[0] + x.slice(1).map(v => v === null ? '-' : Math.round(v)).join('/')).join(' '));
       for (const [kind, a, b] of go.steps) {
         if (kind === 'W') await pause(a);
         else if (kind === 'H') await headTo(a === null ? now1.pan : a, b === null ? now1.nod : b);
@@ -1047,11 +1052,41 @@ el('nU').onclick = lift(2); el('nD').onclick = lift(-2);
 el('wF').onclick = drive('D', 200); el('wB').onclick = drive('D', -100);
 el('wL').onclick = drive('T', 90); el('wR').onclick = drive('T', -90);
 el('carTune').onclick = act(async () => { say1('바퀴를 맞추는 중이에요. 1분쯤 걸려요.'); const s = await calibrate(); say1(s); robotFace.say(s, true); });
+// 덜 떨리는 속도 찾기: 네 가지 속도로 조금씩 가 보며 폰의 움직임 센서로 떨림을 잰다. 센서를 못 쓰면 사람이 보고 고른다
+const PACES = [45, 70, 100, 140];
+const setPace = i => { pace = PACES[i]; try { localStorage.setItem('dugiPace', pace); } catch (e) {} tell('A' + pace); el('paces').querySelectorAll('button').forEach((b, n) => b.classList.toggle('on', n === i)); };
+el('paces').innerHTML = PACES.map((p, i) => `<button class="plain">${i + 1}번</button>`).join('');
+el('paces').querySelectorAll('button').forEach((b, i) => { b.onclick = () => { setPace(i); say1(`${i + 1}번 속도로 다닐게요. (초속 ${PACES[i] / 10}cm)`); }; });
+el('carShake').onclick = act(async () => {
+  let asked = null; try { asked = window.DeviceMotionEvent?.requestPermission?.(); } catch (e) {} // 아이폰은 누른 바로 그때만 허락을 물을 수 있다
+  try { await asked; } catch (e) { log('움직임 센서를 못 씀: ' + e.message); }
+  if (!canGo() || !canFollow) return say1('바퀴를 움직일 수 없어요. 연결과 배터리를 봐 주세요.');
+  await headTo(0, 0); if (await room() < 750) return say1('앞을 1m쯤 비워 주세요.');
+  const shakes = []; let all = null; const feel1 = e => { const r = e.rotationRate; if (all && r) all.push([r.alpha || 0, r.beta || 0, r.gamma || 0]); };
+  addEventListener('devicemotion', feel1);
+  try {
+    for (const [i, speed] of PACES.entries()) {
+      say1(`${i + 1}번 속도예요. 고개를 봐 주세요.`); robotFace.say(`${['일', '이', '삼', '사'][i]} 번이에요!`, true); await pause(1300);
+      const from = {...pos}, began = Date.now(); rollWhy = '';
+      while (Date.now() - began < 1900 && !['near', 'stuck', 'edge', 'head'].includes(rollWhy)) { if (Date.now() - began > 600) all ||= []; roll(speed, 0); await pause(60); }
+      const got = all || []; all = null; brake(); await pause(700);
+      const mean = [0, 1, 2].map(k => got.reduce((a, x) => a + x[k], 0) / got.length);
+      if (got.length > 15) { shakes[i] = Math.sqrt(got.reduce((a, x) => a + (x[0] - mean[0]) ** 2 + (x[1] - mean[1]) ** 2 + (x[2] - mean[2]) ** 2, 0) / got.length); log(`${i + 1}번 초속 ${speed / 10}cm: 떨림 ${shakes[i].toFixed(1)}`); }
+      if (rollWhy === 'stuck' || rollWhy === 'edge') return say1(WHYS[rollWhy]);
+      for (let left = Math.hypot(pos.x - from.x, pos.y - from.y); left > 20; left -= 150) await wheel('D', -Math.min(left, 150));
+      await pause(400);
+    }
+  } finally { removeEventListener('devicemotion', feel1); all = null; if (rolling) brake(); }
+  el('paces').hidden = false; el('paces').style.display = 'grid';
+  if (shakes.filter(x => x > 0).length === 4) { const best = shakes.indexOf(Math.min(...shakes)); setPace(best); say1(`${best + 1}번이 제일 덜 떨렸어요. 그 속도로 다닐게요. 다른 번호를 눌러 바꿔도 돼요.`); }
+  else say1('몇 번이 제일 덜 떨렸나요? 번호를 눌러 주세요.');
+});
 el('tuneSave').onclick = act(async () => { say1(await tuneByHand(parseFloat(el('tuneIn').value))); el('tuneIn').value = ''; });
 el('carStop').onclick = () => { halted(); stopAll(); say1('멈췄어요.'); };
 const showFlips = () => { el('fL').classList.toggle('on', flips[0] === '1'); el('fR').classList.toggle('on', flips[1] === '1'); };
 const setFlips = f => { flips = f; try { localStorage.setItem('yunaWheels', f); } catch (e) {} showFlips(); tell('C' + f); };
 const flip = i => () => {
+  if (act.busy || finding || now1.moving) return say1('움직이는 중에는 못 바꿔요. 다 서면 눌러 주세요.');
   setFlips( i ? flips[0] + (flips[1] === '1' ? '0' : '1') : (flips[0] === '1' ? '0' : '1') + flips[1]);
   say1('바퀴 방향을 바꿨어요. 다시 움직여 보세요.');
 };
