@@ -306,6 +306,7 @@ async function settled() { for (const at = now().at, from = Date.now(); now().at
 let quit = false;
 async function step(kind, value) {                           // 한 번 움직이고 지도에 적는다
   if (quit) throw new Stop();
+  if (Math.abs(now().pan) > 5) await kit().headTo(0, 0);     // 고개가 8도 넘게 옆을 보면 허브가 바퀴를 굴리지 않는다
   const p = kit().pos, a = {...p}, h0 = compass(), r = await kit().rove(kind, value);
   if (Math.abs(r.went) > 15) rolled = true; else if (!good(r.why)) { failed = r.why; log(`바퀴 ${kind}${Math.round(value)}: ${r.why}`); }
   if (h0 !== null) {
@@ -462,7 +463,7 @@ async function glance(m) {                                // m: 적을 지도. �
       if (half) await step('T', 180 * (glanceWay = -glanceWay));
       for (const pan of [45, 0, -45]) {
         if (quit) throw new Stop();
-        await k.headTo(pan, headLow ? 0 : 15); await k.ready(400); const e = k.feel ? await k.feel() : null; if (e) looks.push({e, th:p.th + pan, x:p.x, y:p.y}); // 15도 들면 1.5m 높이 벽에 걸린 것도 1.6m 앞부터 들어온다
+        await k.headTo(pan, headLow ? 0 : 8); await k.ready(400); const e = k.feel ? await k.feel() : null; if (e) looks.push({e, th:p.th + pan, x:p.x, y:p.y}); // 조금만 들어 벽 위쪽도 들어오게 한다
         for (const d of await k.detect()) {
           const b = BIG[d.k]; if (!b || d.score < .45) continue;
           const th = p.th + pan + d.angle, hit = m ? m.ray(p.x, p.y, th) : {wall:false}, far = hit.wall ? hit.far : clamp(d.far(b[2]), 400, 5000), x = p.x + far * Math.cos(th * RAD), y = p.y + far * Math.sin(th * RAD);
@@ -471,7 +472,7 @@ async function glance(m) {                                // m: 적을 지도. �
         }
       }
     }
-  } finally { if (!quit) await k.headTo(0, 0); }
+  } catch (e) { if (!(e instanceof Stop) || quit || help) throw e; log('사진 살피기를 다 못 하고 이어 감'); } finally { if (!quit) await k.headTo(0, 0); } // 다 못 봤다고 처음부터 다시 돌면 제자리에서만 돈다
   if (out.length) log('본 것: ' + out.map(o => `${o.tint ? '노란 ' : ''}${BIG[o.k][0]} ${Math.round(o.far / 100) / 10}m${o.near ? '' : '(다른 방일 수도)'}`).join(', '));
   if (m) {
     m.views = [...(m.views || []).filter(v => Math.hypot(v.x - p.x, v.y - p.y) > 300), {x:Math.round(p.x), y:Math.round(p.y), at:Date.now()}].slice(-60);
