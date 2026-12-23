@@ -270,7 +270,28 @@ async function slipped(kind, got, was, front0) {
 }
 const SAME_SCENE = .12;
 const jammed = why => why === 'stuck' || why === 'slip';
-async function rove(kind, value) { const r = await wheel(kind, value); return jammed(r.why) ? {...r, why:'stuck'} : r; }
+/* 걸리거나 막혔을 때 뒤로 물러난다. 뒤에는 센서가 없어서 방금 앞으로 지나온 만큼(came) 안에서만, 10cm씩 나누어 간다.
+   몸을 돌린 뒤라 지나온 길을 모르면 8cm까지만. 4cm 넘게 빠져나왔으면 true */
+const BACK = 200; let came = 0, freed = [];
+async function backOff(mm = BACK) {
+  let left = Math.min(mm, Math.max(80, came)), moved = 0;
+  while (left >= 30) {
+    const r = await wheel('D', -Math.min(100, left)); moved += Math.max(0, -r.went); left -= 100;
+    if (!['ok', 'time'].includes(r.why)) break;
+  }
+  log(`뒤로 물러남 ${Math.round(moved / 10)}cm`); return moved >= 40;
+}
+/* 바퀴를 굴린다. 걸리거나 헛돌면 스스로 뒤로 빠져나와 본다. 빠져나오면 앞으로 가던 것은 앞이 막힌 것('near', freed)으로 알리고, 돌던 것은 한 번 더 돌아 본다.
+   못 빠져나오거나 1분 안에 네 번째 걸리면 'stuck': 부른 쪽이 도와 달라고 한다 */
+async function rove(kind, value) {
+  let r = await wheel(kind, value); if (!jammed(r.why)) return r;
+  const went = r.went; log(`걸림(${kind}${Math.round(value)}): ${r.why === 'slip' ? '헛돎' : '바퀴가 안 돎'}`);
+  freed = freed.filter(t => Date.now() - t < 60e3);
+  if (kind === 'D' && value < 0 || freed.length >= 3 || !await backOff()) return {...r, why:'stuck'};
+  freed.push(Date.now()); if (freed.length === 1) robotFace.say(line1('freed'), true);
+  if (kind === 'D') return {...r, went:0, why:'near', freed:true};
+  r = await wheel(kind, value - went); return jammed(r.why) ? {...r, why:'stuck'} : {...r, went:r.went + went, freed:true};
+}
 
 /* ── 막힌 길 돌아가기 ──
    거리 센서는 몸 앞에 하나뿐이라 몸을 돌려 옆을 잰다. 바퀴와 자이로로 어림한 자리(pos)로 가던 곳을 잊지 않는다.
@@ -279,7 +300,8 @@ async function rove(kind, value) { const r = await wheel(kind, value); return ja
 const RAD = Math.PI / 180, pos = {x:0, y:0, th:0}; let trail = [];
 const newTrail = () => { trail = [{x:pos.x, y:pos.y}]; };
 function walked(kind, went, turn = 0) {                      // 몸의 자리를 고쳐 적는다. V(따라가기)는 돈 각도의 반쯤 방향으로 갔다고 본다
-  if (kind === 'T') { pos.th += went; return; }
+  if (kind === 'T') { pos.th += went; if (Math.abs(went) > 20) came = 0; return; } // 돈 뒤에는 뒤쪽이 지나온 길이 아니다
+  came = Math.abs(turn) > 20 ? 0 : clamp(came + went, 0, 600);
   const a = (pos.th + turn / 2) * Math.PI / 180; pos.x += went * Math.cos(a); pos.y += went * Math.sin(a); pos.th += turn;
   if (Math.abs(went) > 60) trail.push({x:pos.x, y:pos.y}); if (trail.length > 60) trail.splice(1, 1);
 }
@@ -306,7 +328,7 @@ const ga1 = w => { const c = w.charCodeAt(w.length - 1) - 0xAC00; return w + (c 
 // 막히면 먼저 뒤로 물러나 무엇이 막았는지 보고 말한 뒤(speak) 돌아간다. what: 이미 아는 이름
 async function around(goal, speak = null, what = '') {
   const ahead0 = pos.th + wayTo(goal).angle;
-  if (now1.front < 450) { const r = await rove('D', -120); if (r.why === 'stuck') return 'stuck'; }
+  if (now1.front < 450) await backOff();
   await turnBody(turnTo(ahead0 - pos.th)).catch(e => { if (!(e instanceof Bad)) throw e; });
   const by = what ? {name:what, angle:0, sure:true} : await blocker().then(b => b?.name === '사람' && !finding ? null : b, e => { if (e instanceof Quit) throw e; return null; }); // 따라가는 중에 보이는 사람은 막은 것이 아니라 가려는 곳이다
   log(`막은 것: ${by ? by.name + (by.sure ? '' : '?') + (by.angle ? ` ${Math.round(by.angle)}°` : '') : '모름'}, 앞 ${Math.round(now1.front / 10)}cm`);
@@ -405,7 +427,7 @@ async function calibrate() {                                 // 끝나면 할 �
   await headTo(0, 0); let far = await wallFar();
   if (far < 600 || far > 1500) return line1('tuneWall');
   robotFace.say(line1('tuneGo'), true); newTrail();
-  let fixed = false; const sizes = [], move = async (kind, value) => { const r = await rove(kind, value); if (!['ok', 'near', 'time'].includes(r.why)) throw new Bad(r.why); await pause(500); const t = await askTune(); if (!t) throw new Bad('link'); return t; };
+  let fixed = false; const sizes = [], move = async (kind, value) => { const r = await wheel(kind, value); if (!['ok', 'near', 'time'].includes(r.why)) throw new Bad(r.why); await pause(500); const t = await askTune(); if (!t) throw new Bad('link'); return t; };
   try {
     fixed = await fixWheels(far); far = await wallFar();
     for (const mm of [300, -150, -150, 300, -150, -150]) {
@@ -632,6 +654,7 @@ const SAY = {
   tunedHalf:['거리는 맞췄는데, 도는 각도는 잘 못 쟀어요.'], tuneWall:['평평한 벽에서 1미터쯤 앞에, 벽을 보게 놓아 줄래요?'],
   tuneBad:['잰 값이 들쑥날쑥해서 안 바꿨어요. 평평한 벽 앞에서 다시 해 볼까요?'], tuneOld:['허브에 새 코드를 넣어야 바퀴를 맞출 수 있어요.'],
   nearBy:['앞이 막혀서 더는 못 가요. 저기 앞에 있어요!'],
+  freed:['어이쿠, 걸렸어요! 뒤로 빠져나왔으니 다른 쪽으로 가 볼게요.', '으앗, 바퀴가 걸렸네요. 살짝 물러날게요!', '어라, 뭐에 걸렸어요. 뒤로 가서 다시 해 볼게요!'],
   detour:['앞이 막혔네요. 돌아갈 길을 찾아볼게요!', '음, 옆으로 돌아가 볼까요?', '길이 막혔어요! 다른 길을 탐험해 볼게요.'],
   noway:['돌아갈 길이 없어요. 왔던 데로 돌아갈게요!', '이쪽은 다 막혔네요. 다시 돌아갈게요!'], noPath:['가고 싶은데 길이 다 막혔어요. 이쪽으로 와 줄래요?'], cameBack:['보이긴 했는데 길이 다 막혀서 돌아왔어요. 길 좀 터 줄래요?'],
   noWheel:['바퀴가 대답을 안 해요. 연결 좀 봐 줄래요?'], wrong:['바퀴가 거꾸로 도는 것 같아요. 탐사차 창에서 방향을 바꿔 줄래요?'],
@@ -802,6 +825,10 @@ async function goTo(job, angle, far, speak) {
         await turnBody(-at);
       }
       const r = await rove('D', go); // 멀어서 크기를 모르거나 가까워서 잘렸다. 앞에 닿으면 허브가 멈춘다
+      if (r.freed) {                                         // 바퀴가 걸렸다가 뒤로 빠져나왔다. 그 자리를 돌아서 간다
+        if (!goal) goal = placeAt(0, far || 900); const end = await detour(); if (end) return end;
+        const now = await peek(job), w = wayTo(goal); angle = now ? now.angle : w.angle; far = now ? now.far || 0 : far ? w.far : 0; bumped = false; turned = 0; continue;
+      }
       if (!goal && far) goal = placeAt(0, far - r.went); gone += Math.max(0, r.went); bumped = r.why === 'near'; if (far) far = Math.max(200, far - r.went);
       if (!['ok', 'near', 'time'].includes(r.why)) return trouble(r.why, line1('noGo'));
       // 앞에 있는 것이 찾던 물건인지, 가는 길을 막은 다른 것인지 가린다
@@ -931,7 +958,14 @@ async function followLoop(no) {
   while (mine()) {
     await sleep(60);
     if (!mine()) return;
-    if (rollWhy === 'stuck') { rollWhy = ''; followOff(); robotFace.say(line1('stuck'), true); return; }
+    if (rollWhy === 'stuck') {                               // 바퀴가 걸렸다. 뒤로 빠져나와 돌아서 가 보고, 안 되면 도와 달라고 한다
+      rollWhy = ''; brake(); scanning = true; let why = 'stuck'; freed = freed.filter(t => Date.now() - t < 60e3);
+      try { await pause(300); const now = buddy(); if (freed.length < 3 && await backOff()) { freed.push(Date.now()); why = now ? await around(placeAt(now.angle, now.far), s => robotFace.say(s, true)) : 'ok'; } }
+      catch (e) { if (!(e instanceof Quit)) throw e; why = ''; } finally { scanning = false; }
+      if (!mine()) return;
+      if (why === 'stuck') { followOff(); robotFace.say(line1('stuck'), true); return; }
+      if (why === 'noway') stayUntil = Date.now() + 60e3; blockedAt = 0; lostAt = Date.now(); continue;
+    }
     if (rollWhy === 'edge') { rollWhy = ''; followOff(); robotFace.say(line1('edge'), true); return; }
     if (covered() || act.busy) { brake(); lostAt = Date.now(); continue; }
     if (camera() && video().videoWidth < 1000 && Date.now() - sharpAt > 20000) { sharpAt = Date.now(); sharpCam(true); } // 또렷해야 2~3m 떨어진 얼굴을 알아본다
@@ -1337,7 +1371,7 @@ addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
 window.yunaCar = {get on() { return on; }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll,
   // map.js(집을 돌아다니며 지도 그리기)가 쓰는 것. 사용자가 멈추라고 하면 onstop 을 부른다
-  kit:{headTo, rove, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready,
+  kit:{headTo, rove, backOff, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready,
     get eyes() { return !!(things && camera()); },
     get canGo() { return canGo(); }, get canDrive() { return canDrive; }, get hasFloor() { return hasFloor; }, get busy() { return finding || !!act.busy || rolling || scanning || coming; }}};
 }
