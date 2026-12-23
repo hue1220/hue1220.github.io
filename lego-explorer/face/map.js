@@ -1,0 +1,497 @@
+'use strict';
+/* 두기가 집 안을 돌아다니며 지도 그리기. robot.js 다음에 불러 쓴다.
+   robotFace.roam(true/false) 켜고 끄기, "돌아다녀", "지도 보여 줘", "여기는 거실이야" 같은 말, 탐사차 창의 단추.
+   충전 중, 배터리 부족, 사람과 이야기할 때, 창이 열려 있을 때는 쉬고, 끝나면 스스로 다시 다닌다.
+   앞 거리 센서 하나로 재는 대강의 지도다. 지도는 이 폰 안에만 저장하고 어디로도 보내지 않는다. */
+{
+/* ── 지도: 5cm 칸으로 나눈 가로세로 16m. 길이는 mm, 각도는 도(왼쪽 +) ── */
+const CELL = 50, N = 320, HALF = N / 2, RAD = Math.PI / 180;
+const EYE = 110;                                             // 몸 가운데에서 거리 센서까지
+const BODY = 160;                                            // 몸 가운데에서 가장 먼 모서리까지
+const EDGE = 1, BEEN = 2, STUCK = 4;                         // 바닥 끝, 지나간 곳, 바퀴가 걸린 곳
+const turnTo = a => ((a + 180) % 360 + 360) % 360 - 180, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const disc = r => { const all = [], n = Math.ceil(r / CELL); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) if (Math.hypot(i, j) * CELL <= r) all.push(j * N + i); return all; };
+class HomeMap {
+  constructor() { this.odds = new Float32Array(N * N); this.mark = new Uint8Array(N * N); this.rooms = []; this.home = {x:0, y:0, th:0}; this.last = {x:0, y:0, th:0}; this.made = Date.now(); this.grown = 1000; this.sights = []; this.links = []; this.things = []; this.asks = []; } // sights: 카메라 눈표, links: 방과 문을 잇는 길 (다음 판에서 채운다). things: 사람이 이름을 알려 준 물건, asks: 물어볼 것을 적어 둔 수첩
+  at(x, y) { const i = Math.round(x / CELL) + HALF, j = Math.round(y / CELL) + HALF; return i < 6 || j < 6 || i >= N - 6 || j >= N - 6 ? -1 : j * N + i; }
+  spot(c) { return {x:(c % N - HALF) * CELL, y:(Math.floor(c / N) - HALF) * CELL}; }
+  wall(c) { return this.odds[c] > .5; }
+  free(c) { return this.odds[c] < -.3 || !!(this.mark[c] & BEEN); }
+  // 거리 한 번 잰 것. 센서는 넓게 퍼지므로 부채꼴로 적는다. 2m 는 "안 보임"이고, 비스듬한 벽도 안 보이니 조금만 믿는다
+  beam(p, th, far) {
+    const none = far >= 1900, end = none ? 900 : far, sx = p.x + EYE * Math.cos(th * RAD), sy = p.y + EYE * Math.sin(th * RAD), clear = new Set(), hit = new Map();
+    for (let a = -12; a <= 12; a += 3) {
+      const cx = Math.cos((th + a) * RAD), cy = Math.sin((th + a) * RAD);
+      for (let t = 0; t < end - 60; t += 35) { const c = this.at(sx + t * cx, sy + t * cy); if (c < 0 || none && this.odds[c] > 1) break; clear.add(c); }
+      if (!none) { const c = this.at(sx + (far + 15) * cx, sy + (far + 15) * cy); if (c >= 0) hit.set(c, Math.max(hit.get(c) || 0, Math.abs(a) <= 6 ? .9 : .35)); }
+    }
+    for (const c of clear) if (!hit.has(c)) this.odds[c] = none ? Math.min(this.odds[c], Math.max(-.7, this.odds[c] - .2)) : Math.max(-2, this.odds[c] - (this.odds[c] > 1.5 ? .2 : .4)); // 안 보였다는 것은 약한 증거다
+    for (const [c, w] of hit) this.odds[c] = Math.min(4, Math.max(this.odds[c], -.4) + w); // 한 번이라도 되돌아온 소리는 믿는다
+  }
+  stamp(x, y, r, f) { const c = this.at(x, y); if (c >= 0) for (const d of disc(r)) f(c + d); }
+  been(a, b) {                                               // 몸이 지나간 자리는 확실히 빈 곳이다
+    const n = Math.ceil(Math.hypot(b.x - a.x, b.y - a.y) / CELL) || 1;
+    for (let i = 0; i <= n; i++) this.stamp(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, 110, c => { this.mark[c] |= BEEN; this.odds[c] = Math.min(this.odds[c], -1.5); });
+  }
+  ahead(p, far, kind) {                                      // 바로 앞의 막힌 것. kind: 0 물건, EDGE, STUCK
+    for (let s = -60; s <= 60; s += 30) {
+      const c = this.at(p.x + far * Math.cos(p.th * RAD) - s * Math.sin(p.th * RAD), p.y + far * Math.sin(p.th * RAD) + s * Math.cos(p.th * RAD));
+      if (c >= 0) { this.mark[c] = this.mark[c] & ~BEEN | kind; this.odds[c] = Math.max(this.odds[c], 2); }
+    }
+  }
+  // 지금 자리에서 갈 수 있는 모든 칸까지의 길. 벽 가까이는 조금 비싸게 친다
+  paths(p, range) {
+    const shut = new Uint8Array(N * N), near = disc(BODY), wide = disc(BODY + 90), from = this.at(p.x, p.y);
+    for (let c = N * 6; c < N * (N - 6); c++) if (this.wall(c) || this.mark[c] & (EDGE | STUCK)) { const i = c % N; if (i > 5 && i < N - 6) { for (const d of wide) shut[c + d] |= 1; for (const d of near) shut[c + d] |= 2; if (this.mark[c] & (EDGE | STUCK)) for (const d of near) shut[c + d] |= 4; } }
+    if (from >= 0) for (const d of disc(200)) if (!(shut[from + d] & 4) && !this.wall(from + d)) shut[from + d] &= ~2; // 지금 서 있는 곳은 벗어날 수 있어야 한다
+    const cost = new Float32Array(N * N).fill(Infinity), prev = new Int32Array(N * N).fill(-1), rows = [[from]];
+    const h = this.home, ok = c => { if (shut[c] & 2 || !this.free(c)) return false; const s = this.spot(c); return Math.hypot(s.x - h.x, s.y - h.y) <= range; };
+    if (from < 0) return {cost, prev, ok};
+    cost[from] = 0;
+    for (let k = 0; k < rows.length; k++) for (const c of rows[k] || []) {          // 값이 작은 묶음부터(묶음 하나는 25mm)
+      if (Math.floor(cost[c] / 25) !== k) continue;
+      for (const [d, w] of [[1, 50], [-1, 50], [N, 50], [-N, 50], [N + 1, 71], [N - 1, 71], [1 - N, 71], [-N - 1, 71]]) {
+        const e = c + d, v = cost[c] + w * (shut[e] & 1 ? 2.5 : 1);
+        if (v < cost[e] && ok(e)) { cost[e] = v; prev[e] = c; (rows[Math.floor(v / 25)] ||= []).push(e); }
+      }
+    }
+    return {cost, prev, ok};
+  }
+  // 아는 곳과 모르는 곳의 경계 가운데 가까우면서 넓은 곳. 이미 가 본 곳(tried)은 뺀다
+  border(way, tried) {
+    const seen = new Uint8Array(N * N); let best = null;
+    const isEdge = c => way.cost[c] < Infinity && [1, -1, N, -N].some(d => Math.abs(this.odds[c + d]) < .15 && !this.mark[c + d]);
+    for (let c = N * 6; c < N * (N - 6); c++) {
+      if (seen[c] || !isEdge(c)) continue;
+      const group = [c]; seen[c] = 1;
+      for (let k = 0; k < group.length; k++) for (const d of [1, -1, N, -N, N + 1, N - 1, 1 - N, -N - 1]) { const e = group[k] + d; if (!seen[e] && isEdge(e)) { seen[e] = 1; group.push(e); } }
+      const open = group.filter(e => { const s = this.spot(e); return !tried.some(t => Math.hypot(t.x - s.x, t.y - s.y) < 350); });
+      if (open.length < 4) continue;
+      const to = open.reduce((a, e) => way.cost[e] < way.cost[a] ? e : a), value = way.cost[to] - Math.min(open.length, 25) * 40;
+      if (!best || value < best.value) best = {...this.spot(to), value, size:open.length};
+    }
+    return best;
+  }
+  // 목표까지의 길에서 곧게 갈 수 있는 가장 먼 곳
+  next(way, p, goal) {
+    let c = this.at(goal.x, goal.y); if (c < 0 || way.cost[c] === Infinity) return null;
+    const line = []; for (; c >= 0; c = way.prev[c]) line.push(this.spot(c));
+    for (const s of line) {
+      const n = Math.ceil(Math.hypot(s.x - p.x, s.y - p.y) / 40); let clear = true;
+      for (let i = 1; i <= n && clear; i++) { const e = this.at(p.x + (s.x - p.x) * i / n, p.y + (s.y - p.y) * i / n); clear = way.cost[e] < Infinity; }
+      if (clear && n) return s;
+    }
+    return line.at(-2) || null;
+  }
+  // 한 바퀴 잰 것이 지도와 얼마나 맞는지(0~1). 벽이 잰 자리에 있으면 1, 빈 곳이면 0
+  fit(beams, x, y, th) {
+    let sum = 0;
+    for (const b of beams) {
+      const a = (th + b.a) * RAD, c = this.at(x + (EYE + b.far + 15) * Math.cos(a), y + (EYE + b.far + 15) * Math.sin(a)); if (c < 0) continue;
+      let top = this.odds[c] > .5 ? 1 : 0; if (!top) for (const d of [1, -1, N, -N, N + 1, N - 1, 1 - N, -N - 1]) if (this.odds[c + d] > .5) { top = .6; break; }
+      sum += top || (Math.abs(this.odds[c]) < .15 ? .15 : 0);
+    }
+    return sum / beams.length;
+  }
+  // 미끄러져 어긋난 자리를 조금 고친다. 확실히 더 잘 맞을 때만
+  settle(beams, p, wide = 1) {
+    const good = beams.filter(b => b.far < 1700); if (good.length < 8) return null;
+    const now = this.fit(good, p.x, p.y, p.th); let best = {score:now, x:p.x, y:p.y, th:p.th, rank:now + .06};
+    for (let dt = -8 * wide; dt <= 8 * wide; dt += 2) for (let dx = -150 * wide; dx <= 150 * wide; dx += 50) for (let dy = -150 * wide; dy <= 150 * wide; dy += 50) {
+      const score = this.fit(good, p.x + dx, p.y + dy, p.th + dt), rank = score - (Math.hypot(dx, dy) / 1500 + Math.abs(dt) / 100) / wide;
+      if (rank > best.rank) best = {score, x:p.x + dx, y:p.y + dy, th:p.th + dt, rank};
+    }
+    return best.score >= .5 ? {...best, was:now} : null;
+  }
+  // 다시 켰을 때 지도에서 내 자리 찾기: 처음 자리와 마지막 자리 둘레만 본다. 헷갈리면 null
+  locate(beams, facing = null) {                               // facing: 들어 옮기는 동안에도 자이로가 잰 방향. 180도 뒤집힌 답을 가려 준다
+    const good = beams.filter(b => b.far < 1700); if (good.length < 8) return null;
+    const all = [];
+    for (const s of [this.home, this.last]) for (let dx = -400; dx <= 400; dx += 100) for (let dy = -400; dy <= 400; dy += 100) for (let th = 0; th < 360; th += 8) {
+      const x = s.x + dx, y = s.y + dy, c = this.at(x, y); if (c < 0 || !this.free(c)) continue;
+      const score = this.fit(good, x, y, s.th + th), close = 1 - Math.min(1, Math.hypot(dx, dy) / 400) * .5 - Math.min(1, Math.abs(turnTo(th)) / 40) * .5;
+      all.push({x, y, th:s.th + th, score, rank:score + close * .12 + (facing === null ? 0 : .3 * Math.max(0, 1 - Math.abs(turnTo(s.th + th - facing)) / 45))});
+    }
+    // 비슷한 것끼리 묶어 가장 나은 여섯 곳만 자세히 맞춰 본다
+    all.sort((a, b) => b.rank - a.rank); const top = [], apart = (p, q) => Math.hypot(q.x - p.x, q.y - p.y) > 250 || Math.abs(turnTo(q.th - p.th)) > 25;
+    for (const q of all) { if (top.every(p => apart(p, q))) top.push(q); if (top.length === 6) break; }
+    const fine = top.map(q => { let best = q; for (let dt = -8; dt <= 8; dt += 2) for (let dx = -75; dx <= 75; dx += 25) for (let dy = -75; dy <= 75; dy += 25) { const score = this.fit(good, q.x + dx, q.y + dy, q.th + dt); if (score > best.score) best = {...q, x:q.x + dx, y:q.y + dy, th:q.th + dt, score, rank:score + q.rank - q.score}; } return best; }).sort((a, b) => b.rank - a.rank);
+    this.tale = fine.slice(0, 3).map(q => `${Math.round(q.x)},${Math.round(q.y)},${Math.round(turnTo(q.th))}° ${q.score.toFixed(2)}`).join(' / ');
+    const [one, two] = fine; return one && one.score >= .55 && (!two || one.rank - two.rank > .06) ? one : null;
+  }
+  roomAt(p, far = 2500) { return this.rooms.map(r => ({...r, far:Math.hypot(r.x - p.x, r.y - p.y)})).filter(r => r.far < far).sort((a, b) => a.far - b.far)[0] || null; }
+  size() { let n = 0; for (let c = 0; c < N * N; c++) if (this.free(c)) n++; return n * CELL * CELL / 1e6; } // 다닐 수 있다고 본 바닥 넓이(m²)
+  pack() {
+    let s = ''; for (let c = 0; c < N * N; c++) s += String.fromCharCode(Math.round((this.odds[c] + 4) * 7.75) << 0 | (this.mark[c] & 1) << 6 | (this.mark[c] & 2) << 6 | (this.mark[c] & 4) << 6);
+    // 이어지는 같은 칸을 줄인다
+    let out = ''; for (let i = 0; i < s.length;) { let k = 1; while (k < 9999 && s[i + k] === s[i]) k++; out += s.charCodeAt(i).toString(36) + (k > 1 ? '*' + k.toString(36) : '') + ','; i += k; }
+    return JSON.stringify({v:1, cells:out, rooms:this.rooms, home:this.home, last:this.last, made:this.made, grown:this.grown, sights:this.sights, links:this.links, things:this.things, asks:this.asks});
+  }
+  static open(text) {
+    const o = JSON.parse(text), m = new HomeMap(); if (o.v !== 1) throw new Error('지도 모양이 다름'); let c = 0;
+    for (const q of o.cells.split(',')) { if (!q) continue; const [v, k] = q.split('*').map(x => parseInt(x, 36)); for (let i = 0; i < (k || 1); i++, c++) { m.odds[c] = (v & 63) / 7.75 - 4; if (Math.abs(m.odds[c]) < .07) m.odds[c] = 0; m.mark[c] = v >> 6; } }
+    return Object.assign(m, {rooms:o.rooms, home:o.home, last:o.last, made:o.made, grown:o.grown || 1000, sights:o.sights || [], links:o.links || [], things:o.things || [], asks:o.asks || []});
+  }
+}
+
+/* ── 저장 ── */
+const KEEP = 'dugiMap', OLD = 'dugiMapOld';
+const read = k => { try { return localStorage.getItem(k); } catch (e) { return null; } }, write = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } };
+let map = null, savedAt = 0;
+try { const t = read(KEEP); if (t) map = HomeMap.open(t); } catch (e) { map = null; }
+function save(now) { if (!map || !now && Date.now() - savedAt < 10000) return; savedAt = Date.now(); if (placed) map.last = {...kit().pos}; if (!write(KEEP, map.pack())) log('지도 저장 못 함'); }
+function fresh() { if (map) write(OLD, map.pack()); map = new HomeMap(); tried = []; done = false; }
+
+/* ── 말 ── */
+const SAY = {
+  go:['좋아요, 탐험하러 가요! 지도도 그릴게요.', '신나요, 집을 한 바퀴 돌아볼게요!', '네, 두기 탐험대 출발이에요!'],
+  alone:['알겠어요, 저 혼자 탐험하고 있을게요!', '네, 저는 돌아다니며 지도를 그릴게요!'],
+  off:['네, 탐험은 여기까지 할게요!', '알겠어요, 이제 가만히 있을게요.'],
+  done:['갈 수 있는 데는 다 가 봤어요! 지도를 보여 달라고 해 봐요.', '와, 지도를 다 그렸어요! 이제 놀러 다닐게요.'],
+  small:['앞이랑 옆이 다 막혔어요. 넓은 데로 옮겨 줄래요?'],
+  edge:['으앗, 바닥이 없어요! 돌아갈게요.', '여기는 낭떠러지예요. 지도에 적어 둘게요!'],
+  stuck:['바퀴가 걸렸어요! 저 좀 꺼내 줄래요?', '으앗, 꼼짝을 못 하겠어요. 도와줄래요?'],
+  tired:['배가 고파서 처음 자리로 돌아갈게요.'], hungry:['저 왔어요! 이제 충전해 줄래요?'],
+  charge:['네, 충전할 때는 가만히 있을게요. 다 되면 다시 가자고 해 줘요!'], eating:['지금은 충전하고 있어요. 다 되면 탐험할게요!'], low:['배터리가 적어서 탐험은 못 해요. 충전해 줄래요?'],
+  lift:['어, 저 날고 있어요!', '우와, 높다! 살살 내려 줘요.'], lost:['여기가 지도에서 어디인지 모르겠어요. 처음 자리에 앞을 보게 놓고 "돌아다녀"라고 해 줄래요?'], found:['아, 여기 알아요! 이어서 그릴게요.'],
+  noCar:['돌아다니고 싶은데 아직 탐사차랑 안 이어졌어요!'], noWheel:['바퀴가 대답을 안 해요. 연결 좀 봐 줄래요?'],
+  where:['저 궁금한 게 있어요! 여기는 어디예요?', '여기는 처음 보는 곳이에요. 이름이 뭐예요?'], whereMap:['저 궁금한 게 있어요! 지도에서 물음표 친 데는 어디예요?'],
+  what:['전에는 없던 게 생겼어요! 지도에 물음표 친 데 있는 건 뭐예요?', '어, 지난번엔 길이었는데 뭐가 막고 있어요. 물음표 친 데 저게 뭐예요?'], later:['네, 괜찮아요! 다음에 또 물어볼게요.'], noMap:['아직 지도가 없어요. 돌아다니라고 해 주면 그려 볼게요!'],
+  show:['짠, 제가 그린 지도예요!', '여기 봐요! 노란 줄이 벽이에요.'], wipe:['새 지도를 그릴게요! 옛 지도는 하나 남겨 둘게요.'], unsure:['지금 제가 지도 어디에 있는지 잘 모르겠어요.']
+};
+const turnOf = {}, line = k => { const a = SAY[k]; turnOf[k] = turnOf[k] === undefined ? Math.floor(Math.random() * a.length) : (turnOf[k] + 1) % a.length; return a[turnOf[k]]; };
+robotFace.lines = [...(robotFace.lines || []), ...Object.values(SAY).flat()];
+const say = k => { log('말: ' + k); robotFace.say(line(k), true); };
+
+/* ── 돌아다니기 ── */
+const car = () => window.yunaCar, kit = () => window.yunaCar.kit, log = t => { try { kit().log('지도: ' + t); } catch (e) {} };
+const sleep = ms => new Promise(ok => setTimeout(ok, ms));
+const RANGES = [1000, 3000, 7000];                           // 처음 자리에서 이만큼 안에서만(mm)
+let want = false, no = 0, placed = false, unsure = false, tried = [], done = false, state = '', restUntil = 0, help = false, meal = false, low = 0, lifted = 0, talkedAt = 0, faceFrom = 0, waitUntil = 0, floorAt = 0, gate = 0, lookedAt = null;
+let range = +read('dugiRange') || RANGES[1], news = 0, self = read('dugiSelf') === 'yes';
+const now = () => car().state;
+const floorOk = () => gate > 0;                              // 바닥 센서로 끝을 알아챌 수 있을 때만 멀리 간다
+const reach = () => Math.min(map?.grown || RANGES[0], floorOk() ? range : RANGES[0]); // 1m 안을 다 알면 50cm씩 넓혀 간다
+class Stop extends Error {}
+const face = () => { try { return person.here; } catch (e) { return false; } };
+const talking = () => kit().chatting();
+function hold() {                                            // 지금 다니면 안 되는 까닭. 없으면 ''
+  const t = Date.now(), k = kit(), p = k.power;
+  if (!car().on) { placed = false; return 'off'; }
+  if (talking()) { talkedAt = t; faceFrom = 0; return 'talk'; }
+  if (k.covered() || k.busy || car().following) return 'busy';
+  if (p.charging || meal) { if (!floorOk()) placed = false; return 'charge'; } // 바닥 센서가 있으면 들렸는지 알 수 있다
+  if (p.empty) return 'low';
+  if (low === 2) { if (p.mv < 7400) return 'low'; low = 0; if (!floorOk()) placed = false; }
+  if (help) return 'help';
+  if (lost && !lifted) return 'lost';
+  if (lifted) return 'lift';
+  if (t - talkedAt < 12000 || t < waitUntil) return 'talk';                   // 말이 끝난 뒤 조금 기다린다
+  if (face()) { faceFrom ||= t; if (t - faceFrom < 25000) return 'face'; } else faceFrom = 0; // 말없이 마주 보기만 하면 25초 뒤 다시 간다
+  if (t < restUntil) return 'rest';
+  return '';
+}
+function watchLift() {                                       // 가만히 있는데 바닥이 안 보이면 누가 든 것이다
+  if (!floorOk() || !car().on || now().moving || Date.now() - now().at > 1000) { floorAt = 0; return; }
+  if (now().floor >= 0 && now().floor < gate) { floorAt = Math.max(1, floorAt || Date.now()); if (!lifted && Date.now() - floorAt > 1500) { lifted = Date.now(); placed = false; help = false; lost = false; log('들림'); if (want) say('lift'); } }
+  else { floorAt = 0; if (lifted && Date.now() - lifted > 1500) { lifted = 0; talkedAt = Date.now() - 8000; log('내려놓음'); } }
+}
+async function floorStart() {                                // 지금 바닥의 밝기로 바닥 끝 기준을 정한다. 너무 어둡게 보이면 못 쓴다
+  gate = 0; kit().tell('G0'); if (!kit().hasFloor) return;
+  const all = []; for (let at = 0, from = Date.now(); all.length < 5 && Date.now() - from < 3000; await kit().pause(40)) if (now().at !== at) { at = now().at; if (now().floor >= 0) all.push(now().floor); }
+  const mid = all.sort((a, b) => a - b)[all.length >> 1]; if (all.length > 2 && mid >= 8) { gate = clamp(Math.round(mid * .25), 3, 15); kit().tell('G' + gate); }
+  log(`바닥 밝기 ${mid ?? '모름'}, 끝 기준 ${gate || '못 씀'}`);
+}
+const good = why => ['ok', 'time', 'near'].includes(why);
+/* 자이로 방향. 앞으로 갈 때도 몸이 조금씩 휘므로, 허브가 보내는 방향으로 몸의 각도를 고친다.
+   허브가 달린 쪽에 따라 부호가 다를 수 있어 제자리에서 크게 돌 때 알아낸다 */
+let sign = 0, north = 0;
+const compass = () => { const h = now().heading; return h === undefined || !isFinite(h) || !car().on ? null : h * spinFix(); };
+const spinFix = () => { const v = +(read('dugiTune') || '').split(',')[2] / 1000; return v > .9 && v < 1.1 ? v : 1; }; // '바퀴 맞추기'로 잰 자이로 배율
+const setNorth = () => { const h = compass(); north = h === null || !sign ? null : kit().pos.th - sign * h; };
+async function settled() { for (const at = now().at, from = Date.now(); now().at <= at && Date.now() - from < 700;) await sleep(20); }
+let quit = false;
+async function step(kind, value) {                           // 한 번 움직이고 지도에 적는다
+  if (quit) throw new Stop();
+  const p = kit().pos, a = {...p}, h0 = compass(), r = await kit().rove(kind, value);
+  if (h0 !== null) {
+    await settled(); const h1 = compass();
+    if (h1 !== null && kind === 'T' && Math.abs(r.went) > 60 && Math.abs(h1 - h0) > 40) { const to = Math.sign(h1 - h0) * Math.sign(r.went); if (to !== sign) { sign = to; north = null; } }
+    if (h1 !== null && sign && north !== null) {
+      p.th = north + sign * h1;
+      if (kind === 'D') { const m = (a.th + p.th) / 2 * RAD; p.x = a.x + r.went * Math.cos(m); p.y = a.y + r.went * Math.sin(m); }
+    } else setNorth();
+  }
+  if (kind === 'D') map.been(a, p);
+  if (r.why === 'stop') throw new Stop();
+  if (r.why === 'near') { const f = EYE + 60 + clamp(now().front, 60, 260), x = p.x + f * Math.cos(p.th * RAD), y = p.y + f * Math.sin(p.th * RAD), c = map.at(x, y); if (c >= 0 && map.mark[c] & BEEN && map.made < Date.now() - 600e3) wonder('what', x, y); }
+  if (r.why === 'near') map.ahead(p, EYE + 15 + clamp(now().front, 60, 260), 0);
+  if (r.why === 'edge') {
+    map.ahead(p, 165, EDGE); log('바닥 끝'); const b = {...p}; const q = await kit().rove('D', -100); map.been(b, p);
+    if (Date.now() - edgeSaid > 60000) { edgeSaid = Date.now(); say('edge'); }
+    if (q.why === 'stuck') return q;
+  }
+  if (r.why === 'stuck') { map.ahead(p, 130, STUCK); help = true; log('걸림'); say('stuck'); throw new Stop(); }
+  if (['link', 'none', 'empty', 'head'].includes(r.why)) throw new Stop();
+  return r;
+}
+let edgeSaid = 0;
+// 한 바퀴 돌며 재기. 새 허브 코드는 도는 동안의 각도를 알려 줘서 쉬지 않고 재고, 아니면 45도씩 멈춰서 잰다
+async function turnRead(angle, take) {                       // 도는 동안 허브가 보내는 각도와 앞 거리를 받는다
+  let at = now().at, over = false;
+  const watch = setInterval(() => { const s = now(); if (over || s.at === at) return; at = s.at; if (s.moving && Math.abs(s.went) > 3) take(s.went, s.front); }, 25);
+  try { return await step('T', angle); } finally { over = true; clearInterval(watch); }
+}
+// 처음 가는 쪽은 좌우도 살핀다. 정면만 재면 비스듬한 모서리와 가는 다리를 놓쳐 옆구리가 닿는다
+async function peek() {
+  const p = kit().pos;
+  for (const a of [32, -64, 32]) {
+    const base = p.th, r = await turnRead(a, (went, far) => map.beam(p, base + went, far)); if (r.why === 'edge') return false;
+    if (a !== 32 || p.th > base + 20) map.beam(p, p.th, await kit().room());
+  }
+  return true;
+}
+const known = (p, to) => { const n = Math.ceil(Math.min(400, Math.hypot(to.x - p.x, to.y - p.y)) / 40), a = Math.atan2(to.y - p.y, to.x - p.x); for (let i = 1; i <= n; i++) { const c = map.at(p.x + i * 40 * Math.cos(a), p.y + i * 40 * Math.sin(a)); if (c >= 0 && !(map.mark[c] & BEEN)) return false; } return true; };
+let spinWay = -1;
+async function around360() {
+  const p = kit().pos, beams = [], from = p.th; spinWay = -spinWay; // 늘 한쪽으로만 돌면 자이로의 작은 오차가 쌓이므로 번갈아 돈다
+  if (kit().hasFloor || now().went !== undefined) {
+    for (let half = 0; half < 2; half++) {
+      const base = p.th, r = await turnRead(180 * spinWay, (went, far) => beams.push({a:turnTo(base - from + went), far}));
+      if (r.why === 'edge') break;
+    }
+  } else for (let i = 0; i < 8; i++) { beams.push({a:turnTo(p.th - from), far:await kit().room()}); if ((await step('T', 45 * spinWay)).why === 'edge') break; }
+  return {beams, from};
+}
+async function look() {                                      // 재고, 어긋난 자리를 고치고, 지도에 적기
+  const h = compass(), facing = !placed && north !== null && sign && h !== null ? north + sign * h : null; if (!placed) north = null;
+  const p = kit().pos, {beams, from} = await around360(), was = {x:p.x, y:p.y, th:from};
+  if (!placed) {
+    const old = map && map.size() > .5; let seen = old && map.locate(beams, facing); if (old) log('자리 찾기 ' + (map.tale || '잰 것이 적음'));
+    if (old && !seen && trust) seen = {...map.home, score:0}; trust = false; // 처음 자리에 놓았다고 믿는다
+    if (old && !seen) { lost = true; say('lost'); throw new Stop(); }
+    if (seen) { Object.assign(p, {x:seen.x, y:seen.y, th:p.th - from + seen.th}); log(`지도에서 자리 찾음 ${seen.score.toFixed(2)}`); if (seen.score) say('found'); }
+    else {
+      fresh(); Object.assign(p, {x:0, y:0, th:p.th - from});
+    }
+    placed = true; unsure = false; tried = []; kit().newTrail();
+    Object.assign(was, {x:p.x, y:p.y, th:seen ? seen.th : 0});
+  } else {
+    // 자이로와 바퀴가 대개 더 정확하다. 갑자기 멈췄거나 지도와 전혀 안 맞을 때만 고친다(가짜 집에서 늘 고치면 어긋남이 두 배였다)
+    const seen = map.settle(beams, was, unsure ? 2 : 1), fix = seen && (unsure || seen.was < .35 && seen.score > .6) ? seen : null;
+    if (fix) { log(`자리 고침 ${Math.round(Math.hypot(fix.x - was.x, fix.y - was.y) / 10)}cm ${Math.round(fix.th - was.th)}° (${fix.was.toFixed(2)}→${fix.score.toFixed(2)})`); p.x = fix.x; p.y = fix.y; p.th += fix.th - was.th; Object.assign(was, {x:fix.x, y:fix.y, th:fix.th}); kit().newTrail(); }
+    unsure = false;
+  }
+  setNorth();
+  for (const b of beams) map.beam(was, was.th + b.a, b.far);
+  map.been(was, was); lookedAt = {x:p.x, y:p.y}; if (map.size() > 1) wonder('where', p.x, p.y); save(); draw();
+}
+const farFrom = q => Math.hypot(q.x - kit().pos.x, q.y - kit().pos.y);
+// 목표까지. 막히면 지도에 적고 길을 다시 찾는다. 'ok' 또는 'noway'
+async function goTo(goal, close = 120) {
+  const p = kit().pos; let bumps = 0, peeked = null;
+  for (let i = 0; i < 40; i++) {
+    if (farFrom(goal) < close) return 'ok';
+    const way = map.paths(p, reach() + 300), to = map.next(way, p, goal); if (!to) return 'noway';
+    const angle = turnTo(Math.atan2(to.y - p.y, to.x - p.x) / RAD - p.th);
+    if (Math.abs(angle) > 6) { if ((await step('T', angle)).why === 'edge') continue; }
+    if (!known(p, to) && !(peeked && Math.hypot(p.x - peeked.x, p.y - peeked.y) < 60 && Math.abs(turnTo(p.th - peeked.th)) < 40)) { const was = {...p}; const fine = await peek(); peeked = was; if (fine) continue; }
+    if (quit) throw new Stop();
+    const free = await kit().room(); map.beam(p, p.th, free);
+    if (free < 260) { map.ahead(p, EYE + 15 + free, 0); if (++bumps > 6) return 'noway'; if (free < 150) await step('D', -60); continue; }
+    const r = await step('D', clamp(farFrom(to), 50, 400));
+    if (r.why === 'near' && ++bumps > 6) return 'noway';
+    draw(); save();
+  }
+  return 'noway';
+}
+// "안방으로 가": 아는 길로 간다. 문이 닫혔으면 다른 길을 찾고, 없으면 말한다
+let errand = null, lost = false, trust = false;       // lost: 지도에서 내 자리를 못 찾아 기다림. trust: 처음 자리에 놓았다고 했음
+async function deliver() {
+  const {room} = errand, why = await goTo(room, 250); errand = null; log(`${room.name} 가기: ${why}`); if (why === 'ok') map.last = {...kit().pos};
+  robotFace.say(why === 'ok' ? `${room.name}에 왔어요!` : `${room.name}으로 가는 길이 막혔어요. 문이 닫혔나 봐요!`, true); restUntil = Date.now() + 15000;
+}
+async function chunk() {                                     // 한 가지 일: 둘러보기, 새 곳으로 가기, 놀러 가기
+  await kit().headTo(0, 25);
+  if (!placed) await floorStart();
+  if (!placed || unsure) return look();
+  const p = kit().pos;
+  if (errand && !low) return deliver();
+  if (low) { await goTo(map.home, 200); low = 2; say('hungry'); return; } // 1: 처음 자리로 가는 중, 2: 충전을 기다림
+  const way = map.paths(p, reach()), goal = map.border(way, tried);
+  if (goal && news < 3) {                                    // 새 곳을 세 번 넓히면 아는 곳에서 한 번 논다
+    news++; done = false; log(`새 곳 ${Math.round(goal.x / 10)},${Math.round(goal.y / 10)} 칸 ${goal.size}`);
+    const why = await goTo(goal, 200); tried.push({x:goal.x, y:goal.y}); if (tried.length > 200) tried.shift();
+    if (why === 'ok' || !lookedAt || farFrom(lookedAt) > 400) await look();
+    return;
+  }
+  if (!goal && map.grown < (floorOk() ? range : RANGES[0]) && map.size() > .6) { map.grown += 500; log(`넓히기 ${map.grown / 1000}m`); return; }
+  if (!goal && !done) { done = true; save(true); const big = map.size(); log(`다 돌아봄, 바닥 ${big.toFixed(1)}m²`); say(big < .6 ? 'small' : 'done'); restUntil = Date.now() + 15000; return; }
+  news = 0; await play(way); if (goal) return;
+  if (Math.random() < .4) await look();                      // 가구가 옮겨졌으면 지도도 고친다
+  if (Math.random() < .3) tried = [];                        // 가끔 못 간 곳도 다시 가 본다
+  restUntil = Date.now() + 20000 + Math.random() * 40000;
+}
+async function play(way) {                                   // 이미 아는 곳 안에서만 논다
+  const spots = []; for (let c = 0; c < N * N; c += 7) if (way.cost[c] > 400 && way.cost[c] < 2500) spots.push(c);
+  if (spots.length) await goTo(map.spot(spots[Math.floor(Math.random() * spots.length)]), 200);
+  const k = kit(), game = Math.floor(Math.random() * 4); log('놀기 ' + game);
+  if (game === 0) { for (const pan of [45, -45, 0]) { await k.headTo(pan, 30); await k.pause(700); } }
+  else if (game === 1) { for (const a of [35, -70, 35]) await step('T', a); for (const nod of [38, 18, 30]) await k.headTo(0, nod); }
+  else if (game === 2) { spinWay = -spinWay; for (let i = 0; i < 2; i++) await step('T', 180 * spinWay); }
+  else { await k.headTo(0, 45); await k.pause(900); await k.headTo(30, 20); await k.pause(700); await k.headTo(0, 30); }
+}
+async function life(me) {
+  let worked = 0;
+  while (want && me === no) {
+    await sleep(150); if (!want || me !== no) return;
+    if (!car()?.kit) continue;
+    watchLift(); state = hold(); if (state) { if (state !== 'rest') worked = 0; askName(); continue; }
+    const p = kit().power;
+    if (p.low >= 2 && !low) { low = placed && map ? 1 : 2; say(low === 1 ? 'tired' : 'low'); continue; }
+    worked ||= Date.now();
+    if (Date.now() - worked > 60000) { worked = 0; restUntil = Date.now() + 3000; continue; } // 허브가 2초 쉬어야 배터리를 제대로 잰다
+    await work(chunk);
+  }
+}
+async function work(job) {
+  let ended = false, begun = false, sent = 0; quit = false;
+  const guard = setInterval(() => {                          // 말을 걸면 바로 선다. 고개를 돌리던 중이면 다음 바퀴 움직임부터 안 한다(step)
+    if (talking() || kit().covered()) { quit = true; talkedAt = Date.now(); }
+    if (quit && now().moving && Date.now() - sent > 500) { sent = Date.now(); kit().tell('X', true); }
+  }, 100);
+  try {
+    await kit().act(async () => { begun = true; try { await job(); ended = true; } catch (e) { if (e instanceof Stop) { ended = true; if (quit) unsure = placed; } else throw e; } })();
+    if (begun && !ended) unsure = placed;                    // 갑자기 멈췄으면 얼마나 갔는지 정확하지 않다
+  } finally { clearInterval(guard); }
+}
+/* 궁금한 것 묻기. 새로운 곳과 달라진 곳을 만나면 수첩(map.asks)에 적어 두었다가, 아는 사람을 만나 이야기가 끝났을 때 하나만 묻는다.
+   10분에 하나, 같은 것은 두 번까지, 다시 물을 때는 하루 뒤에. 대답은 지도에 이름으로 남는다 */
+const ASK_GAP = 10 * 60e3, DAY = 24 * 3600e3;
+let asking = null, lastAsk = 0;
+function wonder(kind, x, y) {
+  const near = (q, far) => Math.hypot(q.x - x, q.y - y) < far;
+  if (kind === 'where' ? map.rooms.some(q => near(q, 2500)) : map.things.some(q => near(q, 400))) return;
+  if (map.asks.some(q => q.kind === kind && near(q, kind === 'where' ? 2500 : 600)) || map.asks.length > 30) return;
+  map.asks.push({kind, x:Math.round(x), y:Math.round(y), times:0, at:0}); log(`궁금한 것 적음: ${kind} ${Math.round(x / 10)},${Math.round(y / 10)}`);
+}
+function askName() {
+  if (!['talk', 'face'].includes(state) || talking() || asking || !placed || !map || !face()) return;
+  const t = Date.now(); if (t - lastAsk < ASK_GAP || t - talkedAt < 3000 || state === 'face' && t - faceFrom < 4000) return;
+  try { if (!person.who || familyId(person.who) === 'ggdgg') return; } catch (e) { return; }  // 갱구당공공님만 있으면 마이크가 꺼져 있어 대답을 못 듣는다
+  const q = map.asks.filter(a => a.times < 2 && t - a.at > DAY).sort((a, b) => farFrom(a) - farFrom(b))[0]; if (!q) return;
+  q.times++; q.at = lastAsk = t; asking = q; waitUntil = t + 25000; save(true);
+  const here = q.kind === 'where' && farFrom(q) < 700; if (!here) showMap(); say(q.kind === 'what' ? 'what' : here ? 'where' : 'whereMap');
+  setTimeout(() => { if (asking === q) asking = null; }, 60000);
+}
+function roam(yes, how = 'go') {                             // 할 말을 돌려준다
+  if (!yes) { const was = want; want = false; errand = null; no++; if (car()?.kit?.busy && was) kit().stopAll(); save(true); show(); return was ? line('off') : ''; }
+  if (!car()?.on || !car().kit) return line('noCar');
+  if (!kit().canDrive) return line('noWheel');
+  const p = kit().power; meal = false; help = false; restUntil = 0; if (lost) { lost = false; trust = true; } tried = [];
+  if (!want) { want = true; faceFrom = 0; life(++no).catch(e => { log('오류 ' + e.message); want = false; show(); }); }
+  show(); talkedAt = Date.now() - 6000;
+  return p.charging ? line('eating') : p.empty || p.low >= 2 ? line('low') : line(how);
+}
+robotFace.roam = yes => roam(yes, 'alone');
+function stopped() { errand = null; if (!want) return false; log('멈추라고 함'); want = false; no++; unsure = placed; save(true); show(); return true; }
+if (car()) car().onstop = stopped;
+// 허브가 이어지면 스스로 시작(고른 사람만). 켜기를 고르지 않으면 단추나 말로만 시작한다
+let wasOn = false, onAt = 0;
+setInterval(() => {
+  const is = !!car()?.on; if (is && !wasOn) { onAt = Date.now(); placed = false; } if (!is && wasOn) { placed = false; gate = 0; north = null; sign = 0; }
+  wasOn = is; if (is && self && onAt && !want && Date.now() - onAt > 20000) { onAt = 0; roam(true); }
+}, 1000);
+
+/* ── 말로 시키기. robotFace.move 앞에서 먼저 듣는다 ── */
+const ROOMS = /(방|거실|부엌|주방|화장실|욕실|침실|서재|베란다|발코니|현관|복도|마루|창고|다용도실|교실)$/;
+function words(text) {
+  const t = (text || '').replace(/[\s,.!?~"'“”‘’]/g, '').replace(/^두기야/, ''), as = (reply, mood = 'happy') => reply ? {reply, mood} : null;
+  if (t.length > 40) return null;
+  if (shownMap && /^(응|네)?(알겠어|알았어|됐어|오케이|닫아|꺼|그만|고마워|이제됐어)(줘|요)?(고마워)?$/.test(t)) { hideMap(); return as('네!'); }
+  if (want && /^(그만|그만해|멈춰|정지|스톱|가만히있어|움직이지마)(줘|요|봐)?$|(돌아다니|탐험하|탐험)(지마|그만)|그만(돌아다|탐험)/.test(t)) return as(roam(false), 'calm');
+  if (/^(지도)?(를)?새(로운)?지도(를)?(그려|만들)|^지도(를)?(새로|처음부터|다시)(그려|만들)|^새로지도/.test(t)) { if (!car()?.on) return as(line('noCar'), 'sad'); fresh(); placed = false; lost = false; lookedAt = null; map = null; const s = roam(true); return as(want ? line('wipe') : s); }
+  if (/^(우리|집|네가|니가|너가|그린|만든|지금|지금까지|방|이제)*지도(를|좀|한번)*(보여|봐|띄워|보자|보고싶|보여줄)/.test(t)) return showMap() ? as(line('show')) : as(line('noMap'), 'curious');
+  if (/^(이제|나|지금)?(너)?(를)?충전(할게|하자|할거야|할시간|해줄게|중이야|시킬게)/.test(t) && want) { meal = true; if (kit().busy) kit().stopAll(); return as(line('charge')); }
+  if (/^(이제)?충전(이)?(다)?(됐어|했어|끝났어|끝)/.test(t) && meal) return as(roam(true));
+  const name = t.match(/^(?:여기|이곳|여긴|이방|여기가|여기는)(?:은|는|가|이)?(.{1,12}?)(?:이야|야|이에요|예요|이다|이라고해|라고해|이라고불러|라고불러|이지|이거든)?$/), short = asking && t.match(/^(?:음|어|응|아)*(?:거기|거긴|그건|그거|저건|저기|이건|여기|여긴|물음표)?(?:은|는|가|이)?(.{1,12}?)(이야|야|이에요|예요|이다|이지|지|이라고해|라고해)?$/);
+  const plainRoom = m => m && ROOMS.test(m[1]) && !/(어느|무슨|어디|누구|몇|어떤)/.test(m[1]) ? m[1] : '';
+  if (asking && /^(음|어)*(나도)?(몰라|모르겠|글쎄|나중에|비밀|안알려)/.test(t)) { asking = null; waitUntil = 0; return as(line('later')); }
+  if (short && asking.kind === 'what' && short[2] && !/(뭐|무엇|어디|누구|왜|몰라|안녕)/.test(short[1])) {
+    const q = asking; asking = null; waitUntil = 0; map.asks = map.asks.filter(a => a !== q); map.things.push({name:short[1], x:q.x, y:q.y, at:Date.now()}); save(true); draw();
+    return as(`아하, ${short[1]}! 지도에 적어 둘게요. 알려 줘서 고마워요!`);
+  }
+  const room = plainRoom(name) || plainRoom(short);
+  if (room) {
+    if (!car()?.on || !placed || !map) return null;          // 지도 밖이면 보통 대화로 넘긴다
+    const q = !name && asking?.kind === 'where' ? asking : null, spot = q || {...kit().pos}; asking = null; waitUntil = 0;
+    map.asks = map.asks.filter(a => a !== q && (a.kind !== 'where' || Math.hypot(a.x - spot.x, a.y - spot.y) > 2500));
+    map.rooms = map.rooms.filter(r => Math.hypot(r.x - spot.x, r.y - spot.y) > 800 && (r.name !== room || q)); if (!map.rooms.some(r => r.name === room)) map.rooms.push({name:room, x:spot.x, y:spot.y}); save(true); draw();
+    return as([`아하, ${q ? '거기가' : '여기가'} ${room}! 지도에 적었어요.`, `${room}, 기억할게요! 지도에 써 뒀어요.`][Math.random() * 2 | 0]);
+  }
+  if (/^(뭐|뭐가|궁금한거|궁금한게|물어볼거|물어볼게)(궁금해|있어|없어|뭐야)+$/.test(t) && map && placed) { const n = map.asks.filter(a => a.times < 2).length; if (n) { lastAsk = 0; talkedAt = Date.now(); map.asks.forEach(a => { if (a.times < 2) a.at = 0; }); return as(`궁금한 게 ${n}개 있어요!`, 'curious'); } }
+  if (map?.rooms.length && /^(지금|너|너는|넌|두기|여기|여기는|여기가|여긴)*(지금)?어디(야|에요|예요|있어|있니|에있어|니)*$/.test(t)) {
+    if (!placed) return as(line('unsure'), 'curious'); const r = map.roomAt(kit().pos, 6000); return r ? as(r.far < 1500 ? `여기는 ${r.name}이에요!` : `${r.name}에서 ${Math.round(r.far / 1000)}미터쯤 떨어진 데예요!`) : null;
+  }
+  const dest = map?.rooms.find(r => new RegExp(`^(이제|그럼|다시|혼자|너)*${r.name}(으로|로|에|까지)(좀|가서|한번)*(가|이동|다녀|갔다|출발)(줘|봐|자|라|와|해|요|볼래|줄래|해줘|있어)*$`).test(t));
+  if (dest) {
+    if (!car()?.on) return as(line('noCar'), 'sad'); if (!placed) return as(line('unsure'), 'curious');
+    const s = roam(true); if (!want || kit().power.empty || kit().power.charging || kit().power.low >= 2) return as(s, 'sad'); errand = {room:dest}; return as(`네, ${dest.name}으로 갈게요!`);
+  }
+  if (/(지마|지말|않|못|했|왜|어때|언제|얼마)/.test(t)) return null;
+  if (/^(이제|그럼|다시|혼자서?|너|좀|가서|계속|집|집안|방|우리집|여기저기|이리저리|을|를|에서|에|한번)*(돌아다녀|돌아다니면서|돌아다니고|탐험(해|하|시작|가)|순찰(해|하|돌)|산책(해|하|가|다녀)|지도(를|좀|도)?(그려|만들|작성))/.test(t)) return as(roam(true));
+  return null;
+}
+const move1 = robotFace.move; robotFace.move = text => words(text) || move1?.(text) || null;
+
+/* ── 지도 보여 주기 ── */
+document.head.append(Object.assign(document.createElement('style'), {textContent:`
+#dugimap{position:fixed;inset:0;z-index:30;background:#000;display:none;touch-action:manipulation}#dugimap.up{display:block}#dugimap canvas{width:100%;height:100%;display:block}`}));
+const view = document.createElement('div'); view.id = 'dugimap'; view.setAttribute('role', 'img'); view.setAttribute('aria-label', '두기가 그린 집 지도'); const cv = document.createElement('canvas'); view.append(cv); document.body.append(view);
+let shownMap = 0;
+function showMap() { if (!map || map.size() < .2) return false; view.classList.add('up'); clearTimeout(shownMap); shownMap = setTimeout(hideMap, 30000); draw(); return true; }
+function hideMap() { clearTimeout(shownMap); shownMap = 0; view.classList.remove('up'); }
+// 움직이는 동안의 톡은 멈춤이 먼저다
+view.addEventListener('pointerdown', e => { e.preventDefault(); if (car()?.on && (kit().busy || car().moving)) { kit().stopAll(); stopped(); } else setTimeout(hideMap, 50); });
+function draw() {
+  if (!shownMap || !map) return;
+  const w = view.clientWidth, h = view.clientHeight, dpr = Math.min(3, devicePixelRatio || 1); cv.width = w * dpr; cv.height = h * dpr;
+  const g = cv.getContext('2d'); g.scale(dpr, dpr);
+  let x0 = N, x1 = 0, y0 = N, y1 = 0;
+  for (let c = 0; c < N * N; c++) if (map.free(c) || map.wall(c)) { const i = c % N, j = c / N | 0; x0 = Math.min(x0, i); x1 = Math.max(x1, i); y0 = Math.min(y0, j); y1 = Math.max(y1, j); }
+  x0 -= 2; x1 += 3; y0 -= 2; y1 += 3; const pad = 26, s = Math.min((w - pad * 2) / (x1 - x0), (h - pad * 2) / (y1 - y0), 12), ox = (w - (x1 - x0) * s) / 2, oy = (h - (y1 - y0) * s) / 2;
+  const X = x => ox + (x / CELL + HALF - x0 + .5) * s, Y = y => h - oy - (y / CELL + HALF - y0 + .5) * s;
+  for (let j = y0; j <= y1; j++) for (let i = x0; i <= x1; i++) {
+    const c = j * N + i, fill = map.mark[c] & EDGE ? '#ff5a4f' : map.mark[c] & STUCK ? '#ff9d3b' : map.wall(c) ? '#ffd21f' : map.mark[c] & BEEN ? '#5a5030' : map.free(c) ? '#37321f' : ''; if (!fill) continue;
+    g.fillStyle = fill; g.fillRect(ox + (i - x0) * s, h - oy - (j - y0 + 1) * s, s + .6, s + .6);
+  }
+  g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+  const label = (t, x, y, size) => { g.font = `700 ${size}px system-ui,sans-serif`; const half = g.measureText(t).width / 2; x = clamp(x, half + 8, w - half - 8); g.lineWidth = 5; g.strokeStyle = '#000'; g.strokeText(t, x, y); g.fillStyle = '#fff'; g.fillText(t, x, y); };
+  const hx = X(map.home.x), hy = Y(map.home.y); g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.arc(hx, hy, 5, 0, 7); g.stroke();
+  for (const r of map.rooms) label(r.name, X(r.x), Y(r.y), 20);
+  for (const r of map.things) label(r.name, X(r.x), Y(r.y), 14);
+  if (asking) label('?', X(asking.x), Y(asking.y), 38);
+  if (placed && car()?.on) {                                 // 두기: 노란 두 눈이 앞을 본다
+    const p = kit().pos, r = Math.max(11, BODY / CELL * s); g.save(); g.translate(X(p.x), Y(p.y)); g.rotate(-p.th * RAD); g.fillStyle = '#fff'; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill();
+    g.fillStyle = '#000'; for (const e of [-1, 1]) { g.beginPath(); g.arc(r * .45, e * r * .38, r * .2, 0, 7); g.fill(); } g.restore();
+  }
+  const m = 1000 / CELL * s; g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(16, h - 14); g.lineTo(16 + m, h - 14); g.stroke(); g.textAlign = 'left'; g.font = '600 14px system-ui,sans-serif'; g.fillStyle = '#fff'; g.fillText('1m', 16, h - 26);
+}
+setInterval(draw, 1000);
+
+/* ── 탐사차 창의 단추 ── */
+const setBox = document.getElementById('carC');
+const row = document.createElement('div'); row.className = 'g'; row.innerHTML = '<button id="mapGo">돌아다니기</button><button id="mapSee" class="plain">지도 보기</button><button id="mapFar" class="plain"></button><button id="mapSelf" class="plain"></button>';
+const el = id => document.getElementById(id), tellBox = t => { try { kit().say1(t); } catch (e) {} };
+if (setBox) {
+  setBox.prepend(row);
+  el('mapGo').onclick = () => { const s = roam(!want); tellBox(s); robotFace.say(s); if (want) el('carClose').click(); };
+  el('mapSee').onclick = () => { if (!showMap()) tellBox(line('noMap')); };
+  el('mapFar').onclick = () => { range = RANGES[(RANGES.indexOf(range) + 1) % RANGES.length]; write('dugiRange', range); tried = []; done = false; show(); tellBox(`처음 자리에서 ${range / 1000}m 안에서만 다닐게요.${range > 1000 ? ' 바닥 센서가 안 되면 1m 안에서만 다녀요.' : ''}`); };
+  el('mapSelf').onclick = () => { self = !self; write('dugiSelf', self ? 'yes' : 'no'); onAt = 0; show(); tellBox(self ? '다음부터 허브가 이어지면 스스로 돌아다닐게요.' : '돌아다니라고 할 때만 다닐게요.'); };
+}
+// 쉬는 동안의 톡도 멈춤으로 듣게 robot.js 에 알린다(roaming)
+function show() { if (car()) car().roaming = want; if (!setBox) return; el('mapGo').textContent = want ? '그만 다니기' : '돌아다니기'; el('mapGo').classList.toggle('on', want); el('mapFar').textContent = range / 1000 + 'm 안'; el('mapSelf').textContent = self ? '저절로: 켬' : '저절로: 끔'; el('mapSelf').classList.toggle('on', self); }
+show();
+window.dugiMap = {HomeMap, words, roam, showMap, hideMap, get map() { return map; }, get want() { return want; }, get state() { return state; }, get placed() { return placed; }, get gate() { return gate; }, set range(v) { range = v; }};
+}
