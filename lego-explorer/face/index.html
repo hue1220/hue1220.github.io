@@ -1661,7 +1661,9 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
       let r = await (toMe(room) ? patient(t, send()) : send());
       if (!t.off && ['net', 'groq', 'server'].includes(r.error)) { note('다시 보냄: ' + r.error); await wait(700); if (!t.off) r = await send(); }
       if (t.off) break;
-      if (r.ok && OFTEN[r.wait]) {                           // 오래 걸리는 일: 짧은 말을 하는 동안 서버가 일한다
+      if (r.ok) robotFace.heard = r.heard;                   // 탐사차 기록에 남길 원래 들은 말
+      const goal = r.ok && !r.kept && !NOTE.test(r.heard) && robotFace.goal?.(r.heard) || ''; // "기타 찾아서 그쪽으로 가 봐": 서버가 무엇으로 알아들었든 탐사차가 찾아간다
+      if (r.ok && !goal && OFTEN[r.wait]) {                           // 오래 걸리는 일: 짧은 말을 하는 동안 서버가 일한다
         const first = r, work = askServer({...ask, text:r.heard, web:r.wait === 'web'}, t.net = new AbortController()); let done = false; work.then(() => { done = true; });
         await speakTo(t, often(r.wait)); if (!done && !t.off) setStage('think');
         r = await patient(t, work);
@@ -1692,11 +1694,12 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
             after = g.name && !nameTaken(g.name) ? () => startShots(g.name, true) : () => ask('askname'); break; // 이름을 못 들었거나 이미 있는 이름이면 화면에 적는다
           }
         }
-        const self = r.kept || NOTE.test(r.heard) ? null : cardWords(r.heard) || followWords(r.heard) || robotFace.move?.(r.heard) || selfAnswer(r.heard, r.left) || r.act && robotFace.move?.(r.act) || null, asksWho = !!self || r.person || WHO.test(r.heard) && !/찾아/.test(r.heard);
+        const self = goal || r.kept || NOTE.test(r.heard) ? null : cardWords(r.heard) || followWords(r.heard) || robotFace.move?.(r.heard) || selfAnswer(r.heard, r.left) || r.act && !/찾아/.test(r.heard) && robotFace.move?.(r.act) || null, asksWho = !!self || !goal && r.person || WHO.test(r.heard) && !/찾아/.test(r.heard);
         if (!asksWho) usedLine(r); if (r.audio && !asksWho) { await keepClip(r.reply, r.audio).catch(() => {}); if (!pal) keepReply(r.reply, r.audio).catch(() => {}); } // 손님 이름이 든 말은 남기지 않는다
         t.first = '';
         if (self) { r.reply = self.reply; t.mood = self.mood; }
         else if (asksWho) { lastTopic = {id:'people', at:Date.now()}; const who = await whoHere(t); r.reply = who.is === 'stranger' && g?.name ? `${g.name}이라고 했잖아요! 오늘 처음 만났어요.` : whoLine(who); t.mood = who.name ? 'happy' : 'curious'; }
+        else if (goal) { r.web = r.card = null; t.mood = 'happy'; note('찾아갈 것: ' + goal); r.reply = await seeThing(t, goal); if (r.reply) lastSeen = {text:r.reply, at:Date.now()}; }
         else if (!r.web && (r.look || /찾아\s*(봐|보)/.test(r.heard)) || SEE.test(r.heard) && !r.fixed && !r.web) { r.reply = await seeThing(t, r.heard); if (r.reply) lastSeen = {text:(t.first ? t.first.split(/(?<=!)/)[0] + ' ' : '') + r.reply, at:Date.now()}; }
         if (t.off) break;
         if (r.card && CARDS[r.card.kind] && !asksWho && !(r.card.private && visitor())) showCard(r.card, Date.now() - (performance.now() - from));
@@ -1898,7 +1901,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 55;
+const VERSION = 56;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
@@ -1915,7 +1918,7 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
   sessionStorage.setItem('yunaFaceNew', v); location.reload();
 }).catch(() => badge('최신인지 확인을 못 했어요', 5000));
 </script>
-<script src="robot.js?v=16"></script>
+<script src="robot.js?v=17"></script>
 <script src="map.js?v=6"></script>
 </body>
 </html>

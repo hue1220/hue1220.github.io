@@ -221,6 +221,7 @@ async function headTo(pan, nod = 0) {
   const from = Date.now(), there = () => Math.abs(now1.pan - pan) < 3 && Math.abs(now1.nod - nod) < 3;
   now1.still = 0; await pause(120);
   while (Date.now() - from < 9000 && !headStuck && (now1.at < from + 120 || !there() && (now1.still < 3 || Date.now() - from < 1200))) await pause(30); // 늦게 온 옛 소식에 속지 않게, 안 움직인다는 소식이 이어질 때만 멈춘 것으로 본다
+  if (Math.abs(now1.pan - pan) >= 8) log(`고개가 ${Math.round(pan)}°까지 못 가고 ${Math.round(now1.pan)}°에서 멈춤${headStuck ? '(걸림)' : ''}`);
   return !headStuck && Math.abs(now1.pan - pan) < 8;
 }
 let facing1 = 0;                                             // 찾기 시작한 뒤로 몸이 돈 각도(왼쪽 +)
@@ -420,8 +421,10 @@ const THINGS = [                                             // [부르는 말, 
   [/병(?!원|아리)|페트|음료수|생수|콜라|사이다/, 'bottle', 220], [/컵|머그|잔(?=[을이 ]|$)/, 'cup', 100],
   [/곰\s*인형|테디/, 'teddy bear', 250], [/공(?=[을이 ]|$)|축구공|농구공/, 'sports ball', 200],
   [/의자/, 'chair', 850], [/가방|배낭/, 'backpack', 400], [/화분/, 'potted plant', 350], [/그릇/, 'bowl', 80],
-  [/바나나/, 'banana', 100], [/사과/, 'apple', 80], [/오렌지|귤/, 'orange', 70], [/강아지/, 'dog', 350], [/고양이/, 'cat', 250]
+  [/바나나/, 'banana', 100], [/사과/, 'apple', 80], [/오렌지|귤/, 'orange', 70], [/강아지/, 'dog', 350], [/고양이/, 'cat', 250],
+  [/소파|쇼파/, 'couch', 800], [/침대/, 'bed', 600], [/텔레비전|티비|tv/i, 'tv', 600], [/냉장고/, 'refrigerator', 1700], [/식탁|책상|테이블|탁자/, 'dining table', 730]
 ];
+const TALLS = [[/기타|우쿨렐레/, 1000], [/피아노/, 1000], [/책장|책꽂이|옷장/, 1800], [/선풍기/, 900], [/청소기/, 1000], [/자전거/, 1000], [/스탠드/, 1400], [/휴지통|쓰레기통/, 350]]; // 폰이 모르는 물건은 사진으로 찾는다. 대략 키(mm)를 알면 거리를 어림한다
 let things = null, thingsWait = null;
 function loadThings() {
   return thingsWait ||= (async () => {
@@ -480,10 +483,11 @@ async function feel() {
   return feeler.embed(shot).embeddings[0].quantizedEmbedding.slice();
 }
 const angleOf = x => { const v = video(); return -Math.atan(x / 2 * v.videoWidth / (LENS * Math.max(v.videoWidth, v.videoHeight))) * 180 / Math.PI; }; // 왼쪽이 +
+const cutOff = (high, y) => high > .9 || y - high < -.97 || y + high > .97; // 화면 위나 아래에서 잘렸는지. high 는 화면에서 차지하는 높이(0~1), y 는 가운데(-1~1)
 const farOf = (high, tall) => LENS * Math.max(video().videoWidth, video().videoHeight) * tall / Math.max(high, 1);
 
 let asks = [];                                               // 사진을 보낸 때. 무료 한도가 1분에 3장이라 아껴 쓴다
-const mayAsk1 = (keep = 0) => { asks = asks.filter(a => Date.now() - a < 62000); return asks.length < (typeof paid !== 'undefined' && paid ? 8 : 3) - keep; };
+const mayAsk1 = (keep = 0) => { asks = asks.filter(a => Date.now() - a < 62000); return asks.length < (typeof paid !== 'undefined' && paid ? 20 : 3) - keep; };
 // 지금 보는 쪽에 있으면 {angle, far, score, by}, 없으면 null
 const secs = from => ((Date.now() - from) / 1000).toFixed(1) + '초';
 async function ready(ms) {                                   // 멈춘 뒤 흔들림이 가라앉고 새 장면이 올 때까지
@@ -503,7 +507,7 @@ async function lookHere(job, tries = 3, keep = 1) {
     }
     const best = marks.filter(enough).map(m => ({...m, rank:m.score - (job.near ? Math.abs(m.x) * .5 : 0)})).sort((a, b) => b.rank - a.rank)[0];
     log(`봄 ${secs(from)}: ${best ? `${angleOf(best.x).toFixed(0)}°, ${Math.round(farOf(best.high, job.tall) / 10)}cm, ${best.score.toFixed(2)}` : '안 보임'}`);
-    if (best) return {angle:angleOf(best.x), far:farOf(best.high, job.tall), score:best.score, by:'phone'};
+    if (best) return {angle:angleOf(best.x), far:job.tall >= 400 && cutOff(best.high / video().videoHeight, best.y) ? 0 : farOf(best.high, job.tall), score:best.score, by:'phone'}; // 가까이 간 큰 물건은 잘려 보여서 거리를 모른다
   }
   if (job.noAsk) return null;
   if (!mayAsk1(job.kind && things ? keep : 0)) {
@@ -511,7 +515,7 @@ async function lookHere(job, tries = 3, keep = 1) {
     for (const from = Date.now(); !mayAsk1() && Date.now() - from < 65000;) await pause(300); // 폰이 모르는 물건은 사진 차례를 기다린다
   }
   const r = await askPhoto(job);
-  return r && r.found ? {angle:r.x == null ? 0 : angleOf(r.x), far:r.size && job.tall ? farOf(r.size * video().videoHeight, job.tall) : 0, score:1, by:'photo'} : null;
+  return r && r.found ? {angle:r.x == null ? 0 : angleOf(r.x), far:r.size && job.tall && !(job.tall >= 400 && cutOff(r.size, r.y ?? 0)) ? farOf(r.size * video().videoHeight, job.tall) : 0, score:1, by:'photo'} : null;
 }
 const copyOf = max => {                                      // 지금 장면을 붙잡아 둔다. 살피는 동안 고개를 먼저 돌리려고
   const v = video(), k = Math.min(1, max / Math.max(v.videoWidth, v.videoHeight)), c = document.createElement('canvas');
@@ -532,7 +536,7 @@ async function sweep(job, bad, speak) {
       const r = await askFind(job.what, sheetOf([...frames, frames[0]].map((f, i) => i < 3 ? f.c : copyLast(f.c))), true, job.net);
       if (r.error === 'looks') job.noAsk = true;
       log(`묶은 사진 ${secs(from)}: ${r.ok ? r.found ? '있음' : '없음' : '오류 ' + r.error}`);
-      if (r.ok && r.found && r.x != null) { const f = frames[r.late % 3]; take({at:f.at + angleOf(r.x), far:r.size && job.tall ? LENS * Math.max(w, h) * job.tall / (r.size * h) : 0, score:.8, sure:true}); }
+      if (r.ok && r.found && r.x != null) { const f = frames[r.late % 3]; take({at:f.at + angleOf(r.x), far:r.size && job.tall && !(job.tall >= 400 && cutOff(r.size, r.y ?? 0)) ? LENS * Math.max(w, h) * job.tall / (r.size * h) : 0, score:.8, sure:true}); }
     } catch (e) { log('묶은 사진 오류: ' + e.message); }
   };
   const good = () => best && best.score > .33;
@@ -635,14 +639,14 @@ let finding = false;
 const LOOKS = [0, 50, -50];                                  // 처음 도는 순서. 뒤에서는 -50, 0, 50
 async function seek({what, look, say, off:stop}) {
   if (finding) return line1('already');
-  const kind = THINGS.find(k => k[0].test(what)), job = {look, kind:kind?.[1], tall:kind?.[2], near:false, noAsk:!password, what, net:new AbortController()}; // 암호가 없으면 사진을 보내지 않는다. 틀린 암호로 세면 서버가 잠긴다
+  const kind = THINGS.find(k => k[0].test(what)), job = {look, kind:kind?.[1], tall:kind?.[2] || TALLS.find(k => k[0].test(what))?.[1], near:false, noAsk:!password, what, net:new AbortController()}; // 암호가 없으면 사진을 보내지 않는다. 틀린 암호로 세면 서버가 잠긴다
   finding = true; brake(); while (scanning) await sleep(50);  // 따라가던 중이면 하던 움직임이 끝나기를 기다린다
   halt = false; off = stop || (() => false);
   let talk = Promise.resolve();
   const speak = s => { talk = talk.then(() => halt || off() ? 0 : say(s)).catch(() => {}); return talk; };
   try {
     if (!things && job.kind) { loadThings().catch(() => {}); }
-    speak(line1('start'));
+    log(`찾기 시작: ${what.slice(0, 30)}${robotFace.heard ? ` (들은 말 "${robotFace.heard.slice(0, 40)}")` : ''}`); speak(line1('start'));
     if (job.kind && !things) for (const from = Date.now(); !things && Date.now() - from < 15000;) await pause(200);
     const from = Date.now(), bad = []; facing1 = 0; newTrail();
     for (let again = 0; again < 3; again++) {
@@ -686,7 +690,7 @@ async function goTo(job, angle, far, speak) {
       if (far && far < 270) return line1('found');  // 거리 센서가 못 보는 투명한 병은 보이는 크기로 안다
       if (gone > 3500) return line1('far');
       if (gone > 1500 && power.level === '적음') return line1('lowFar');
-      const go = far ? clamp((far - 250) * .6, 70, 350) : 200, r = await rove('D', go);
+      const go = far ? clamp((far - 250) * .6, 70, 350) : job.tall >= 400 ? 300 : 200, r = await rove('D', go); // 멀어서 크기를 모르거나 가까워서 잘렸다. 앞에 닿으면 허브가 멈춘다
       if (!goal && far) goal = placeAt(0, far - r.went); gone += Math.max(0, r.went); bumped = r.why === 'near'; if (far) far = Math.max(200, far - r.went);
       if (!['ok', 'near', 'time'].includes(r.why)) return trouble(r.why, line1('noGo'));
       // 앞에 있는 것이 찾던 물건인지, 가는 길을 막은 다른 것인지 가린다
@@ -711,7 +715,7 @@ async function goTo(job, angle, far, speak) {
     if (hit.far) goal = placeAt(hit.angle, hit.far);
     if (bumped && hit.far > 550) { const end = await detour(); if (end) return end; const w = wayTo(goal); angle = w.angle; far = w.far; bumped = false; turned = 0; continue; }
     if (bumped && Math.abs(hit.angle) <= 12) return line1('found');
-    angle = hit.angle; far = hit.far || far; if (Math.abs(angle) <= 6 && hit.by === 'photo' && !hit.far) far = 0;
+    angle = hit.angle; far = hit.far || far; if (!hit.far && (job.tall >= 400 || Math.abs(angle) <= 6 && hit.by === 'photo')) far = 0;
   }
   return line1('hard');
 }
@@ -911,7 +915,7 @@ function moveWords(text) {
   // 방금 고개를 움직였는데 "아니, 위쪽"처럼 고쳐 말하면 방향만 말해도 알아듣는다
   const fix = lastMove.go && Date.now() - lastMove.at < 30000 && /^(up|down|left|right|look)/.test(lastMove.go.say) && t.replace(/^(아니야|아니요|아니|그게아니라|거기말고|(왼|오른|위|아래)쪽말고)+/, '').match(/^(위|위쪽|윗쪽|아래|아래쪽|왼쪽|오른쪽|정면|앞)(이야|이라고|이요|요|말이야|이라니까|으로|로|을|를)*$/);
   if (fix) t = fix[1] + '봐'; else if (/^아니/.test(t) && /봐|보|돌|가|들|숙/.test(t)) t = t.replace(/^(아니야|아니요|아니)/, '');
-  t = t.replace(/[윗웟웃]쪽/g, '위쪽').replace(/바라(?=[봐보])/g, '').replace(/(쪽|위|아래|쪽을|쪽으로|위를|위로|아래를|아래로)좀(?=봐|보)/g, '$1').replace(/보라고(요|했어|했잖아|했는데)?$|보라니까$|보랬잖아$/, '봐').replace(/왼편|왼켠/g, '왼쪽')
+  t = t.replace(/[윗웟웃]쪽/g, '위쪽').replace(/바라(?=[봐보])/g, '').replace(/(쪽|위|아래|쪽을|쪽으로|위를|위로|아래를|아래로)좀(?=봐|보)/g, '$1').replace(/보라고(요|했어|했잖아|했는데)?$|보라니까$|보랬잖아$/, '봐').replace(/(가|봐|와|돌아|들어|숙여|돌려|춰|멈춰|움직여)라(고|니까)(요|했어|했잖아)?$/, '$1').replace(/(으로|로|에|이리)오라(고|니까)요?$/, '$1와').replace(/(들|들으|숙이|돌리|돌|추|멈추|움직이|끄덕이)라(고|니까)(요|했어|했잖아)?$/, (all, v) => ({들:'들어', 들으:'들어', 숙이:'숙여', 돌리:'돌려', 돌:'돌아', 추:'춰', 멈추:'멈춰', 움직이:'움직여', 끄덕이:'끄덕여'})[v]).replace(/왼편|왼켠/g, '왼쪽')
     .replace(/^(위쪽|위|아래쪽|아래)(으로|로)(고개|머리)(를|좀)*(돌려|들어|올려|숙여|내려|움직여)/, '$1봐').replace(/^(고개|머리)(를|좀|조금)*(위쪽|위|아래쪽|아래)(으로|로)(돌려|움직여)?(?=$|줘|봐)/, '$3봐');
   t = t.replace(/좌회전/g, '왼쪽으로돌아').replace(/우회전/g, '오른쪽으로돌아').replace(/뒤돌아/g, '뒤로돌아');
   const parts = t.replace(/(갔다가|가고나서|가고|간다음에?|간뒤에?|가서)/g, '가|').replace(/(돌고나서|돌고|돈다음에?|돌아서|돌았다가)/g, '돌아|')
@@ -929,6 +933,21 @@ function moveWords(text) {
   }
   if (fix && all[0].steps[0][0] === 'H' && all[0].steps[0][1] === null) all[0].steps = [['H', 0, all[0].steps[0][2]]]; // 잘못 돌아간 고개를 되돌리며
   return all.length === 1 ? all[0] : {say:'combo', steps:all.flatMap(x => x.steps)};
+}
+/* "기타를 찾아서 기타 쪽으로 가 봐", "의자 앞으로 가": 찾아갈 물건 이름. 아니면 ''
+   방 이름은 지도(map.js)가, "뒤쪽으로 가"는 moveWords 가, 사람과 인터넷에서 찾을 것은 다른 데가 맡는다 */
+const NOT_THING = /사진|영상|노래|음악|정보|뉴스|소식|날씨|검색|인터넷|방법|맛집|가격|뜻|정답|일정|메모|수첩|번호|하는\s*법|는\s*법|이름|누구|사람|엄마|아빠|갱구당|마스터|퀸|아저씨|아줌마|친구|방$|거실|주방|부엌|현관|화장실|욕실|침실|서재|베란다|발코니|연구실|작업실|복도|학교|회사|집$|병원|마트|가게|식당|역$/;
+const NOT_PLACE = /^(앞|뒤|왼|오른|좌|우|옆|위|윗|아래|밑|이|그|저|요|내|네|나|너|니|제|우리|반대|양|바깥|밖|안|여기|거기|저기|어느|어디|아무|다른|맞은|한|벽|휴|두기|정면|중앙|가운데|구석|끝|\d.*)$/;
+const TO = '(?:(?:이|가)?\\s*있는\\s*(?:데|곳|쪽|방향)|\\s*(?:쪽|앞|옆|곁|근처|가까이))(?:까지|으로|로|에)?|\\s*(?:한테|에게)(?:로)?|까지', WALK = '(?:(?:좀|한\\s*번|천천히|빨리|얼른|가까이)\\s*)*(?:가|다가|이동|달려|와|움직)';
+function goal(text) {
+  let t = (text || '').replace(/[,.!?~"'“”‘’]/g, ' ').replace(/\s+/g, ' ').trim().replace(/^((두기야|두기|뚜기야|야|자|그럼|이제|아니|이\s?방에서|이\s?방\s?안에서|방에서|방\s?안에서|여기서|여기에서|저기서|집에서|주변에서|한번|다시|가서|좀|더|조금|천천히|똑바로|빨리|얼른|쭉|곧장|계속)\s+)+/, '');
+  if (t.length > 45 || /지\s*(마|말)|못|안\s*가|왜|언제|았|었|했|려면|으면/.test(t)) return '';
+  const a = t.match(/^(.{1,16}?)(?:을|를|좀|도|이|가)?\s*(?:어디\s*(?:에\s*)?있(?:는지|나)\s*)?(?:좀\s*|한\s*번\s*)*찾아\s*(?:서|가|봐|보|줘|주|라|와|내|다가|$)/), b = !a && t.match(new RegExp(`^(.{1,14}?)(?:${TO})\\s*${WALK}`));
+  const name = (a || b)?.[1].trim().replace(/^(저|이|그|내|우리|제)\s+/, '').replace(/^키타$/, '기타');
+  if (!name || name.replace(/\s/g, '').length > 12 || NOT_THING.test(name) || NOT_PLACE.test(name)) return '';
+  if (/^(뭐|뭘|무엇|무언가|아무거나|길|답|다른 거|이거|그거|저거|나|너|휴|두기)$/.test(name)) return '';
+  if (b && (moveWords(text) || /돌아|돌고|만큼/.test(name) || /(쪽|편|바퀴|센티|미터|걸음|cm|도)$/.test(name))) return '';
+  return (name === '기타' ? '기타(줄이 여섯 개인 악기)' : name) + ' 찾아봐';
 }
 let moveNo = 0, coming = false;
 function move(text) {
@@ -953,10 +972,10 @@ function move(text) {
     if (no !== moveNo || !on) return;
     let bad = '';
     await act(async () => {
-      log(`들은 말 "${text.slice(0, 30)}"`); log('말로 움직이기: ' + go.steps.map(x => x[0] + x.slice(1).map(v => v === null ? '-' : Math.round(v)).join('/')).join(' '));
+      { const h = robotFace.heard || ''; log(h && h !== text ? `들은 말 "${h.slice(0, 40)}" → AI가 고른 동작 "${text.slice(0, 20)}"` : `들은 말 "${text.slice(0, 40)}"`); } log('말로 움직이기: ' + go.steps.map(x => x[0] + x.slice(1).map(v => v === null ? '-' : Math.round(v)).join('/')).join(' '));
       for (const [kind, a, b] of go.steps) {
         if (kind === 'W') await pause(a);
-        else if (kind === 'H') await headTo(a === null ? now1.pan : a, b === null ? now1.nod : b);
+        else if (kind === 'H') { const p = a === null ? now1.pan : a, n = b === null ? now1.nod : b; if (!await headTo(p, n)) await headTo(p, n); } // 한 번 걸리면 다시 해 본다
         else if (kind === 'L') { const f = spot(); if (f) await headTo(clamp(f.angle, -70, 70), clamp(now1.nod + f.up, 0, 45)); else bad = await lookForMe(false) ? '' : 'nobody'; }
         else if (kind === 'C') bad = await come();
         else {
@@ -973,7 +992,7 @@ function move(text) {
   })();
   return say(go.say);
 }
-robotFace.move = move;
+robotFace.move = move; robotFace.goal = text => robotFace.seek ? goal(text) : '';
 // 부른 사람 찾기: 고개를 돌려 얼굴을 찾는다. 누구든 좋다. 보인 얼굴의 자리(없으면 null)
 async function lookForMe(turnBack) {
   coming = true; await sharpCam(true);
