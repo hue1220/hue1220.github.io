@@ -306,10 +306,16 @@ async function step(kind, value) {                           // 한 번 움직�
     if (q.why === 'stuck') return q;
   }
   if (r.why === 'stuck') { map.ahead(p, 130, STUCK); help = true; task = errand = null; log('걸림'); say('stuck'); throw new Stop(); }
+  if (r.why === 'slip' || r.why === 'wrong') {                // 헛돌았거나 한쪽 바퀴가 거꾸로 돌아 몸이 돌았다. 한 번은 자리를 다시 재고 이어 가고, 거듭되면 도움을 청한다
+    unsure = true; log(r.why === 'slip' ? '헛돎' : '몸이 돎'); if (++odd < 2) throw new Stop();
+    odd = 0; help = true; task = errand = null; if (r.why === 'slip') { map.ahead(p, 130, STUCK); say('stuck'); } else robotFace.say(kit().trouble('wrong'), true);
+    throw new Stop();
+  }
+  if (kind === 'D' && Math.abs(r.went) > 60) odd = 0;
   if (['link', 'none', 'empty', 'head'].includes(r.why)) throw new Stop();
   return r;
 }
-let edgeSaid = 0;
+let edgeSaid = 0, odd = 0;                                    // odd: 헛돌거나 몸이 돈 것이 거듭된 수
 // 한 바퀴 돌며 재기. 새 허브 코드는 도는 동안의 각도를 알려 줘서 쉬지 않고 재고, 아니면 45도씩 멈춰서 잰다
 async function turnRead(angle, take) {                       // 도는 동안 허브가 보내는 각도와 앞 거리를 받는다
   let at = now().at, over = false;
@@ -422,7 +428,7 @@ async function glance(m) {                                // m: 적을 지도. �
       if (half) await step('T', 180 * (glanceWay = -glanceWay));
       for (const pan of [45, 0, -45]) {
         if (quit) throw new Stop();
-        await k.headTo(pan, 15); await k.ready(250); const e = k.feel ? await k.feel() : null; if (e) looks.push({e, th:p.th + pan, x:p.x, y:p.y}); // 15도 들면 1.5m 높이 벽에 걸린 것도 1.6m 앞부터 들어온다
+        await k.headTo(pan, 15); await k.ready(400); const e = k.feel ? await k.feel() : null; if (e) looks.push({e, th:p.th + pan, x:p.x, y:p.y}); // 15도 들면 1.5m 높이 벽에 걸린 것도 1.6m 앞부터 들어온다
         for (const d of await k.detect()) {
           const b = BIG[d.k]; if (!b || d.score < .45) continue;
           const th = p.th + pan + d.angle, hit = m ? m.ray(p.x, p.y, th) : {wall:false}, far = hit.wall ? hit.far : clamp(d.far(b[2]), 400, 5000), x = p.x + far * Math.cos(th * RAD), y = p.y + far * Math.sin(th * RAD);
