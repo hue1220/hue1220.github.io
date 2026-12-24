@@ -1309,11 +1309,14 @@ const WIDE1 = /벽|문|창|커튼|장$|장롱|책꽂이|냉장고|소파|침대|
 async function goOn(kind, way = 1) {
   if (Math.abs(now1.pan) > 4) await headTo(0, now1.nod);
   if (kind === 'D') await floorGuard();
-  let went = 0, blocks = 0, seen = null, way0 = pos.th; const net = new AbortController(), speak = s => robotFace.say(s, true); log(kind === 'D' ? '계속 가기' : '계속 돌기');
+  let went = 0, blocks = 0, seen = null, seenAt2 = 0, way0 = pos.th; const net = new AbortController(), speak = s => robotFace.say(s, true); log(kind === 'D' ? '계속 가기' : '계속 돌기');
   try {
     while (went < (kind === 'D' ? 10000 : 3600)) {
-      if (kind === 'D' && now1.front < 1100 && now1.front > 400 && camera()) seen = copyOf(768); // 너무 가까우면 무엇인지 안 보이니 다가가는 중의 장면을 붙잡아 둔다
-      const r = await rove(kind, kind === 'D' ? 400 : 180 * way); went += Math.abs(r.went);
+      const look = () => { if (now1.front < 1100 && now1.front > 400 && camera() && Date.now() - seenAt2 > 700) { seen = copyOf(768); seenAt2 = Date.now(); } }; // 너무 가까우면 무엇인지 안 보이니 다가가는 중의 장면을 붙잡아 둔다
+      if (kind === 'D') look();
+      const long = kind === 'D' && canFollow && now1.front > 560; // 앞이 트였으면 서지 않고 이어 달린다. 48cm 앞에서 서면 거기부터 살살 다가간다
+      const r = long ? await rove('G', Math.min(3000, 10000 - went), () => { look(); return 0; }) : await rove(kind, kind === 'D' ? 400 : 180 * way); went += Math.abs(r.went);
+      if (long && r.why === 'near' && !r.freed) continue;
       if (kind === 'D' && r.why === 'near') {
         if (++blocks > 12) return 'noPath';
         if (canNear && !r.freed && now1.front > 125) { tell('Q100'); try { await rove('D', 140); } finally { if (on) tell('Q220'); } } // 새 허브 코드면 10cm 앞까지 다가선다
