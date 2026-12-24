@@ -43,7 +43,7 @@ class HomeMap {
   // 앞으로 갈 길(폭 2*side)이 모두 빈 곳으로 확인됐는지
   lane(p, far, side, bold = false) {                         // bold: 앞 센서가 트였다고 하면, 옆이 아직 모르는 칸이어도 벽만 없으면 간다
     const c = Math.cos(p.th * RAD), k = Math.sin(p.th * RAD);
-    for (let f = 100; f <= far; f += 45) for (let s = -side; s <= side; s += 45) { const e = this.at(p.x + f * c - s * k, p.y + f * k + s * c); if (e < 0 || this.wall(e) || !bold && !this.free(e)) return false; }
+    for (let f = 100; f <= far; f += 45) for (let s = -side; s <= side; s += 45) { const e = this.at(p.x + f * c - s * k, p.y + f * k + s * c); if (e < 0 || (bold ? this.mark[e] & (STUCK | EDGE) || this.odds[e] > 2.5 && s > -100 && s < 100 && f < 330 : this.wall(e) || !this.free(e))) return false; }
     return true;
   }
   // 지금 자리에서 갈 수 있는 모든 칸까지의 길. 벽 가까이는 조금 비싸게 친다
@@ -266,7 +266,7 @@ function chatNow() {
   // "두기야" 하고 부르면 소음으로 여기던 것을 풀고 멈춰서 듣는다. 비슷한 소리(hintAt)면 3.5초만 멈춰 본다
   // 부른 뒤에 다니라고 시켰으면(urged) 부른 것은 끝난 일이다. 안 그러면 "네!" 하고도 17초를 서 있는다(80판에서 그랬음)
   // 12/24 21:57 사용자: "두기야"라고 하면 탐사를 멈추고 듣는 데 집중하고, 지시한 것만 하고, "계속 탐사해"라고 할 때까지 가만히 있는다
-  const at = window.robotFace?.calledAt || 0; if (t - at < 5000 && at > urged) { noiseTill = 0; pauseFor = 12000; standBy('"두기야" 듣고 탐사를 멈춤'); return true; }
+  const at = window.robotFace?.calledAt || 0; if (t - at < 5000 && at > urged) { noiseTill = 0; pauseFor = 12000; if (want) { const job = !!task; standBy('"두기야" 듣고 탐사를 멈춤'); if (!job) calledOnly = at; } return true; }
   if (t - (window.robotFace?.hintAt || 0) < 3500) { pauseFor = Math.min(pauseFor, 500); return true; }
   if (!f) { if (talking()) { pauseFor = soon && t - urged < 15000 ? 1500 : 12000; return true; } return false; }
   if (voiced() || f === 'talk') { if (!answered) pauseFor = soon ? hearAt && t - urged > 15000 ? 4000 : 1500 : 8000; answered = true; return true; }
@@ -452,7 +452,7 @@ async function look() {                                      // 재고, 어긋�
    앞 센서가 막힐 때까지 간다. 한 번의 한도는 다니는 반경과 같다(처음 5m, 반경이 늘면 함께). 새 장소에서는 재고 살피기보다 먼저 한다 */
 let outing = 0, long1 = false;
 async function dash(least) {
-  const p = kit().pos, most = reach(); let best = null;
+  const p = kit().pos, most = reach(), pick = () => { let best = null;
   for (let a = 0; a < 360; a += 15) {
     const rays = [-12, 0, 12].map(d => map.ray(p.x, p.y, p.th + a + d, most)), far = Math.min(...rays.map(q => q.wall ? q.far : Math.max(q.far, 2000)));
     if (far < least) continue;
@@ -460,8 +460,14 @@ async function dash(least) {
     const v = far * (1 - .7 * old / Math.max(1, n)) - Math.abs(turnTo(a)) * 3;
     if (!best || v > best.v) best = {a:turnTo(a), far, v};
   }
-  if (!best) return false; log(`길게 쭉: ${Math.round(best.a)}° ${Math.round(best.far / 10)}cm`);
-  if (Math.abs(best.a) > 6) await step('T', best.a);
+  return best; };
+  let best = pick(); if (!best) return false;
+  for (let n = 0; ; n++) {                                   // 돌아서 보니 막혔으면 그 자리에서 그다음으로 트인 쪽을 고른다. 세 번까지
+    log(`길게 쭉: ${Math.round(best.a)}° ${Math.round(best.far / 10)}cm`);
+    if (Math.abs(best.a) > 6) { const base = p.th; await turnRead(best.a, (went, f) => map.beam(p, base + went, f)); }
+    await settled(); if (now().front >= 800) break; map.beam(p, p.th, now().front);
+    if (n >= 2 || !(best = pick())) { log(`길게 쭉 그만: 앞 ${Math.round(now().front / 10)}cm`); return false; }
+  }
   const from = {...p}, th = p.th * RAD; let end = ''; stopWhy = '';
   for (let i = 0; i < 3; i++) {                              // 잠깐 끊겨도 앞이 트였으면 이어 간다
     const left = most - Math.hypot(p.x - from.x, p.y - from.y); if (left < 400 || careful(p)) break;
@@ -928,19 +934,19 @@ function roam(yes, how = 'go') {                             // 할 말을 돌�
   document.getElementById('carClose')?.click(); urged = Date.now();
   if (car().finding) { log('찾던 것을 그만두고 돌아다님'); kit().stopAll(); }
   const p = kit().power; meal = false; help = false; restUntil = 0; tried = [];
-  if (!want) { want = true; faceFrom = 0; const me = ++no; const again = e => { log('오류 ' + e.message); if (!want || me !== no) return; kit()?.say1?.('돌아다니다 문제가 생겼어요: ' + e.message); return sleep(3000).then(() => want && me === no ? life(me).catch(again) : null); }; life(me).catch(again); }
+  waiting = 0; if (!want) { want = true; faceFrom = 0; const me = ++no; const again = e => { log('오류 ' + e.message); if (!want || me !== no) return; kit()?.say1?.('돌아다니다 문제가 생겼어요: ' + e.message); return sleep(3000).then(() => want && me === no ? life(me).catch(again) : null); }; life(me).catch(again); }
   show(); talkedAt = Date.now(); pauseFor = 1500; noiseTill = Date.now() + 60000; hearAt = 0; rolled = false; stillTold = nestTold = false; roost = null; failed = ''; waitUntil = 0;
   return p.charging ? line('eating') : p.empty || p.low >= 2 ? line('low') : line(how);
 }
 robotFace.roam = yes => roam(yes, 'alone');
-function stopped() { errand = task = null; if (!want) return false; log('멈추라고 함'); want = false; no++; unsure = placed; save(true); show(); return true; }
+function stopped() { calledOnly = 0; errand = task = null; if (!want) return false; log('멈추라고 함'); want = false; no++; unsure = placed; save(true); show(); return true; }
 if (car()) car().onstop = stopped;
 // 허브가 이어지면 스스로 시작(고른 사람만). 켜기를 고르지 않으면 단추나 말로만 시작한다
 let wasOn = false, onAt = 0;
 setInterval(() => {
   if (car()) car().quiet = !!task?.go;                       // 심부름 동안에는 불을 약하게 켜고 어둡다는 말을 하지 않는다(robot.js). 어떻게 끝나든 풀린다
   const is = !!car()?.on; if (is && !wasOn) { onAt = Date.now(); placed = false; } if (!is && wasOn) { placed = false; gate = 0; north = null; sign = 0; }
-  wasOn = is; if (is && self && onAt && !want && Date.now() - onAt > 20000) { onAt = 0; roam(true); }
+  wasOn = is; if (is && self && onAt && !want && !waiting && Date.now() - onAt > 20000) { onAt = 0; roam(true); }
 }, 1000);
 
 /* ── 말로 시키기. robotFace.move 앞에서 먼저 듣는다 ── */
@@ -1060,12 +1066,19 @@ function stopWord(text) {
   return /[멈먼][춰쳐처추]|정지(해|$)|스톱|스탑|그만(해|하|좀|돌|움|가|다|있|$)|가만(히)?(좀)?(있|서)|(움직이|돌아다니|돌|가)지(좀)?마|^(거기|그대로|이제|좀)*(서|서있어|서봐|서줘|서라)$/.test(t);
 }
 const standBy = why => { if (!want) return; want = false; no++; unsure = placed; errand = task = null; save(true); show(); log(why); waiting = Date.now(); onAt = 0; badge(); };
+let calledOnly = 0;                                           // 탐사하다가 이름만 듣고 멈춘 때. 30초 동안 아무 지시가 없으면 하던 탐사를 잇는다(12/24 22:02 사용자). 멈추라거나 다른 말을 들었으면 0
+setInterval(() => {
+  if (!calledOnly) return; const t = Date.now(), f = face1(); if (want || !car()?.on) { calledOnly = 0; return; }
+  calledOnly = Math.max(calledOnly, window.robotFace?.calledAt || 0); if (kit().busy || f === 'talk') { if (t - calledOnly > 3000) calledOnly = 0; return; } // 시킨 일을 하거나 대답하는 중이면 지시를 받은 것이다
+  if (t - calledOnly > 30000 && !voiced() && f !== 'think') { calledOnly = 0; log('이름만 듣고 30초 조용해서 하던 탐사를 이어 감'); roam(true); }
+}, 500);
 let waiting = 0;                                             // 멈추고 다음 말을 기다리는 중
 function badge() {                                           // 고장 난 것이 아니라 기다리는 것임을 8초만 작게 보여 준다
   try { let b = document.getElementById('waitNote'); if (!b) { b = document.createElement('div'); b.id = 'waitNote'; b.style.cssText = 'position:fixed;left:50%;bottom:7%;transform:translateX(-50%);color:#8a7a3a;font:500 17px system-ui;z-index:5;pointer-events:none;transition:opacity .5s'; document.body.append(b); }
   b.textContent = '기다리는 중 · "계속 탐사해"라고 하면 다시 다녀요'; b.style.opacity = 1; clearTimeout(badge.off); badge.off = setTimeout(() => { b.style.opacity = 0; }, 8000); } catch (e) {}
 }
 const move1 = robotFace.move; robotFace.move = text => {
+  if ((text || '').replace(/[\s,.!?~]/g, '').replace(/^(두기야|두기|야)+/, '')) calledOnly = 0; // 이름 말고 무슨 말이든 들었으면(못 알아들었어도) 기다린다
   const fast = car()?.speedWords?.(text); if (fast) return fast;
   if (stopWord(text) && (want || kit()?.busy || car()?.moving)) { const got = move1?.('멈춰'); standBy('멈추라고 함'); if (kit()?.busy) kit().stopAll(); return got || {reply:line('off'), mood:'calm'}; }
   if (!want && waiting && /^(두기야|두기)?(이제|다시|그럼|하던거|하던일)*계속(하던거|하던일|다시)?(해|다녀|돌아|움직여|놀아|하자|해도돼|다녀도돼)(줘|라|요|봐)?$/.test((text || '').replace(/[\s,.!?~]/g, ''))) return {reply:roam(true), mood:want ? 'happy' : 'sad'};
