@@ -330,7 +330,7 @@ const compass = () => { const h = now().heading; return h === undefined || !isFi
 const spinFix = () => { const v = +(read('dugiTune') || '').split(',')[2] / 1000; return v > .9 && v < 1.1 ? v : 1; }; // '바퀴 맞추기'로 잰 자이로 배율
 const setNorth = () => { const h = compass(); north = h === null || !sign ? null : kit().pos.th - sign * h; };
 async function settled() { for (const at = now().at, from = Date.now(); now().at <= at && Date.now() - from < 700;) await sleep(20); }
-let quit = false;
+let quit = false, soft = false;
 async function step(kind, value, steer) {                           // 한 번 움직이고 지도에 적는다
   if (quit) throw new Stop();
   if (Math.abs(now().pan) > 5) await kit().headTo(0, 0);     // 고개가 8도 넘게 옆을 보면 허브가 바퀴를 굴리지 않는다
@@ -348,7 +348,7 @@ async function step(kind, value, steer) {                           // 한 번 �
   if (kind === 'T') spun += Math.abs(r.went); if (!spunAt || Math.hypot(p.x - spunAt.x, p.y - spunAt.y) > 250) { spun = 0; spunAt = {x:p.x, y:p.y}; }
   if (kind === 'D') { map.been(a, r.at || p); if (r.at) map.been(r.at, p); }
   if (r.why === 'stop') throw new Stop();
-  if (r.freed && r.why === 'near') { map.ahead(r.at || p, 330, STUCK); log('걸렸다가 빠져나옴' + (r.moved ? ', 트인 쪽으로 옮김' : '')); return r; } // r.at: rove 가 20cm쯤 물러났던 자리. 그 뒤에 둘러보고 트인 쪽으로 옮겨 섰을 수 있다
+  if (r.freed && r.why === 'near') { map?.ahead(r.at || p, 330, STUCK); log('걸렸다가 빠져나옴' + (r.moved ? ', 트인 쪽으로 옮김' : '')); jammedAt(); return r; } // r.at: rove 가 20cm쯤 물러났던 자리. 그 뒤에 둘러보고 트인 쪽으로 옮겨 섰을 수 있다
   if (r.why === 'near') { const f = EYE + 60 + clamp(now().front, 60, 260), x = p.x + f * Math.cos(p.th * RAD), y = p.y + f * Math.sin(p.th * RAD), c = map.at(x, y); if (c >= 0 && map.mark[c] & BEEN && map.made < Date.now() - 600e3) wonder('what', x, y); }
   if (r.why === 'near') map.ahead(p, EYE + 15 + clamp(now().front, 60, 260), 0);
   if (r.why === 'edge') {
@@ -356,7 +356,8 @@ async function step(kind, value, steer) {                           // 한 번 �
     if (Date.now() - edgeSaid > 60000) { edgeSaid = Date.now(); say('edge'); }
     if (q.why === 'stuck') return q;
   }
-  if (r.why === 'stuck') { map.ahead(p, 130, STUCK); help = true; task = errand = null; log('걸림'); say('stuck'); throw new Stop(); }
+  if (soft && (r.why === 'stuck' || r.why === 'slip')) return r; // 갇힘 탈출 중에는 스스로 다음 수를 고른다
+  if (r.why === 'stuck') { map?.ahead(p, 130, STUCK); log('걸림'); if (!trap) trap = {x:p.x, y:p.y, tries:0, bad:[]}; else if (++trap.stuck > 6) { trap.stuck = 0; help = true; task = errand = null; say('stuck'); } trap.stuck ||= 0; throw new Stop(); }
   if (r.why === 'slip' || r.why === 'wrong') {                // 헛돌았거나 한쪽 바퀴가 거꾸로 돌아 몸이 돌았다. 한 번은 자리를 다시 재고 이어 가고, 거듭되면 도움을 청한다
     unsure = true; log(r.why === 'slip' ? '헛돎' : '몸이 돎'); if (++odd < 2) throw new Stop();
     odd = 0; help = true; task = errand = null; if (r.why === 'slip') { map.ahead(p, 130, STUCK); say('stuck'); } else robotFace.say(kit().trouble('wrong'), true);
@@ -472,6 +473,65 @@ async function escape(beams, base, force) {
   await step('T', turnTo(base + (a + b) * 5 - p.th));
   for (let i = 0; i < 3; i++) { await settled(); const f = await kit().room(); map.beam(p, p.th, f); if (f < 350) break; const r = await step('D', careful(p) ? STEP : clamp(f - 250, 100, 300)); if (r.why !== 'ok') break; }
   return Math.hypot(p.x - out.x, p.y - out.y) > 150;
+}
+/* 갇힘 탈출(12/24 사용자 "갇힘 이나 막힘이 감지될때 탈출하는 것이 약하네"). 점점 세게 한다:
+   들어온 길을 거꾸로 길게 물러나기 → 한 바퀴 재기 → 트인 쪽부터 차례로 나가 보기. 가다 걸린 쪽은 적어 두고 다시 고르지 않는다. 60cm 벗어나면 성공 */
+let trap = null, jam2 = [];                                  // trap: {x, y, tries, bad: [가 봤다가 막힌 방향]}
+function jammedAt() {                                        // 걸릴 때마다. 1분 안에 가까이에서 두 번째면 갇힌 것이다
+  const p = kit().pos, t = Date.now(); jam2 = jam2.filter(j => t - j.at < 60000); const near = jam2.some(j => Math.hypot(j.x - p.x, j.y - p.y) < 700); jam2.push({x:p.x, y:p.y, at:t});
+  if (near && !trap) { trap = {x:p.x, y:p.y, tries:0, bad:[]}; log('같은 데서 또 걸림'); }
+}
+async function reverse(most) {                               // 뒤 센서가 없으니 지나온 바닥으로만. 갇힌 채 켜졌으면 30cm까지
+  const p = kit().pos; let gone = 0;
+  while (gone < most) {
+    const c = map.at(p.x - 170 * Math.cos(p.th * RAD), p.y - 170 * Math.sin(p.th * RAD)), was = c >= 0 && map.mark[c] & BEEN; if (c >= 0 && map.mark[c] & EDGE || !was && (gone >= (trap?.tries > 1 ? 750 : 300) || careful(p))) break;
+    const a = {...p}, r = await kit().rove('D', -150); map.been(a, p); gone += Math.abs(r.went); if (r.why === 'stop') throw new Stop(); if (Math.abs(r.went) < 100) break;
+  }
+  return gone;
+}
+/* 몸을 돌릴 자리도 없을 때: 뒤로, 조금 틀기, 앞으로를 섞는다. 잘 움직이는 것은 거듭하고, 막히면 다른 것으로 바꾼다(좁은 데서 차를 빼듯이) */
+async function shuffle(out) {
+  const p = kit().pos; let way = trap.tries % 2 ? 1 : -1, last = -1, act = 0; const from = {...p};
+  for (let n = 0; n < 14 && !out(); n++) {
+    let ok = false;
+    if (act === 0) ok = await reverse(150) > 90;
+    else if (act === 2) ok = now().front > 280 && (await step('D', 120)).why === 'ok';
+    else { const r = await step('T', (act === 1 ? way : -way) * 35); ok = r.why === 'ok' && !r.freed; }
+    if (ok && act % 2 === 0) continue;                       // 앞뒤로 잘 가면 그대로 더 간다
+    if (ok && last === act) { act = 0; last = -1; continue; }
+    last = act; if (!ok || act % 2) act = (act + 1) % 4;
+  }
+  log(`비비고 나오기: ${Math.round(Math.hypot(p.x - from.x, p.y - from.y) / 10)}cm`);
+}
+async function breakout() {
+  const p = kit().pos, t = trap; t.tries++; const out = () => Math.hypot(p.x - t.x, p.y - t.y) > 600;
+  if (t.tries > 1 && t.tries % 3 === 0) t.bad = [];
+  soft = true;
+  try {
+    const back = await reverse(300 * Math.min(3, t.tries)); log(`갇힘 탈출 ${t.tries}: 뒤로 ${Math.round(back / 10)}cm`);
+    if (!out() || t.tries > 1) {
+      const by = Array(24).fill(null); let from = p.th, base = p.th, seen = 0;
+      for (const turn of [180, 180]) { base = p.th; const r = await turnRead(turn * spinWay, (went, far) => { const i = Math.round((((base - from + went) % 360) + 360) % 360 / 15) % 24; by[i] = Math.min(by[i] ?? 9999, far); map.beam(p, base + went, far); }); seen += Math.abs(r.went); if (r.why !== 'ok') break; }
+      spinWay = -spinWay;
+      if (seen < 200) await shuffle(out);
+      else for (let n = 0; n < 5 && !out(); n++) {
+        let best = null;
+        for (let i = 0; i < 24; i++) {
+          const far = Math.min(by[i] ?? 0, 1500), side = Math.min(by[(i + 1) % 24] ?? far, by[(i + 23) % 24] ?? far, 1500), th = from + i * 15; if (far < 400 || t.bad.some(b => Math.abs(turnTo(b - th)) < 20)) continue;
+          const c = map.at(p.x + 300 * Math.cos(th * RAD), p.y + 300 * Math.sin(th * RAD)); if (c >= 0 && map.mark[c] & EDGE) continue;
+          const v = far + side + (c >= 0 && map.mark[c] & BEEN ? 500 : 0) - (c >= 0 && map.mark[c] & STUCK ? 800 : 0) - Math.abs(turnTo(th - p.th)) * 2;
+          if (!best || v > best.v) best = {v, th};
+        }
+        if (!best) { t.bad = []; await shuffle(out); break; }
+        log(`이쪽으로 나가 보기 ${Math.round(turnTo(best.th - p.th))}°`); const at0 = {...p}; let hit = false;
+        if (Math.abs(turnTo(best.th - p.th)) > 5) { const r = await step('T', turnTo(best.th - p.th)); if (Math.abs(turnTo(best.th - p.th)) > 25) { t.bad.push(best.th); if (n > 1) { await shuffle(out); break; } continue; } }
+        for (let k = 0; k < 3 && !out(); k++) { await settled(); const f = now().front; if (f < 330) { hit = true; break; } const r = await step('D', careful(p) ? STEP : clamp(f - 230, 100, 400)); if (r.freed || r.why !== 'ok') { hit = true; break; } }
+        if (hit || Math.hypot(p.x - at0.x, p.y - at0.y) < 200) t.bad.push(best.th);
+      }
+    }
+  } finally { soft = false; }
+  const ok = out(); log(ok ? '빠져나옴' : '아직 갇혀 있음'); if (ok) { trap = null; jam2 = []; roost = null; tried = []; lookedAt = null; outing = 1; } else if (t.tries % 6 === 0) { help = true; say('stuck'); }
+  draw(); save();
 }
 let adrift = false, askedLost = 0, beams1 = null;             // adrift: 어디인지 몰라 새로 그리는 중
 // 선반까지 뒤져 자리를 찾는다. name: 들은 방 이름. 물건으로 방을 알 때도 그 방만 본다. 찾으면 그 지도로 바꾼다
@@ -698,8 +758,10 @@ async function chunk() {                                     // 한 가지 일: 
   if (!placed || unsure) { if (!placed && task?.go && !(map && map.size() > .5)) { fresh(); Object.assign(kit().pos, {x:0, y:0, th:0}); north = null; placed = true; setNorth(); } else return look(); } // 지도가 없어도 같은 방 심부름은 한다
   if (reach() < range && floorOk() && (map.roamed = (map.roamed || 0) + clamp(Date.now() - (chunkAt || Date.now()), 0, 60000)) > WIDER) { map.roamed = 0; map.grown = reach() + 1000; log(`넓히기 ${map.grown / 1000}m`); }
   chunkAt = Date.now(); const here = kit().pos; if (!roost || Math.hypot(here.x - roost.x, here.y - roost.y) > 700) roost = {x:here.x, y:here.y, at:Date.now()};
-  const nested = placed && !task && Date.now() - roost.at > 150000; if (nested) { roost.at = Date.now(); if (!nestTold && !hushed()) { nestTold = true; robotFace.say('여기서 맴돌고 있었네요. 다른 쪽으로 가 볼게요!', true); } }
-  if (spun > 1800 || nested) { log(nested ? '한곳에서 맴돎' : '제자리에서만 돌았음'); spun = 0; tried = []; dizzy = true; try { await look(); } finally { dizzy = false; } return; }
+  const nested = placed && !task && Date.now() - roost.at > 60000; if (nested) { roost.at = Date.now(); if (!nestTold && !hushed()) { nestTold = true; robotFace.say('여기서 맴돌고 있었네요. 다른 쪽으로 가 볼게요!', true); } }
+  if (trap && !map) { fresh(); Object.assign(kit().pos, {x:0, y:0}); trap.x = trap.y = 0; adrift = false; placed = true; }
+  if (trap) { if (Math.hypot(here.x - trap.x, here.y - trap.y) > 1000) trap = null; else return breakout(); }
+  if (spun > 1800 || nested) { log(nested ? '한곳에서 맴돎' : '제자리에서만 돌았음'); spun = 0; tried = []; trap = {x:here.x, y:here.y, tries:1, bad:[]}; return; }
   const p = kit().pos;
   if (task?.go && !low) return runTask();
   if (errand && !low) return deliver();
