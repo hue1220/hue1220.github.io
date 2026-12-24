@@ -25,7 +25,7 @@ async function poll() {
 }
 setInterval(poll, POLL); setTimeout(poll, 3000);
 
-/* ── 지난번 기록. 닫히기 바로 전까지 남도록 바뀔 때마다(5초에 한 번까지) 적는다 ── */
+/* ── 지난번 기록. 닫히기 바로 전까지 남도록 바뀔 때마다(8초에 한 번까지) 적는다 ── */
 const STORE = 'dugiLogs', KEEP = 3, mine = {at:Date.now(), ver:0, car:[], face:[]};
 const olds = get(() => JSON.parse(localStorage.getItem(STORE) || '[]').filter(o => o && Array.isArray(o.car) && Array.isArray(o.face)), []) || [];
 function join(all, add, most) {                              // 폰은 최근 것만 갖고 있어서, 겹치는 곳을 찾아 이어 붙인다
@@ -34,13 +34,13 @@ function join(all, add, most) {                              // 폰은 최근 �
 }
 let keptAs = '';
 function keep() {
-  join(mine.car, get(() => window.yunaCar.log, []), 400); join(mine.face, get(() => notes, []), 80); mine.ver = get(() => VERSION, 0);
+  join(mine.car, get(() => window.yunaCar.log, []), 1500); join(mine.face, get(() => notes, []), 300); mine.ver = get(() => VERSION, 0);
   const now = [mine.car.length, mine.car.at(-1), mine.face.length, mine.face.at(-1)].join('|');
   if (now === keptAs || mine.car.length + mine.face.length < 4) return; // 새 판을 받느라 바로 다시 열린 것은 한 번으로 치지 않는다
   mine.end = Date.now();
   for (let n = KEEP - 1; n >= 0; n--) if (get(() => { localStorage.setItem(STORE, JSON.stringify([...olds.slice(olds.length - Math.min(n, olds.length)), mine])); return true; })) { keptAs = now; return; } // 자리가 모자라면 옛것부터 버린다
 }
-setInterval(keep, 5000);
+setInterval(keep, 8000);
 const when = o => { const d = t => new Date(t), hm = t => d(t).toTimeString().slice(0, 5); return `${d(o.at).getMonth() + 1}/${d(o.at).getDate()} ${hm(o.at)}~${hm(o.end || o.at)}, ${o.ver}판`; };
 const written = o => [`[${when(o)}]`, '탐사차 기록(분:초)', ...o.car, '', '듣기 기록', ...o.face].join('\n');
 /* 탐사차 창의 "기록" 아래에 지난번 것과 복사 단추를 붙인다 */
@@ -90,7 +90,7 @@ const gathered = p => new Promise(ok => { if (p.iceGatheringState === 'complete'
 function begin(me, ch) {
   if (me !== pc || line) return;
   line = ch; sent = {}; mark('관제 화면(PC)과 이어짐');
-  put({t:'old', list:olds.slice(1 - KEEP).map(o => ({when:when(o), car:o.car, face:o.face}))}); status(); logs(); chart();
+  put({t:'old', list:olds.slice(1 - KEEP).map(o => ({when:when(o), car:o.car, face:o.face}))}); keep(); put({t:'log', car:mine.car, face:mine.face}); status(); logs(); chart();
   timers = [setInterval(status, 500), setInterval(logs, 1000), setInterval(chart, 2000), setInterval(look, SEE_MS)];
 }
 function order(text) {
