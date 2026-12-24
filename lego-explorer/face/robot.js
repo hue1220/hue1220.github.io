@@ -83,7 +83,8 @@ async function pump() {
   }
   writing = false;
 }
-const tell = (s, urgent) => send([6, ...new TextEncoder().encode(s + '\n')], urgent).catch(e => log('보내기 실패 ' + s + ': ' + e.message));
+let gateNow = 0;                                             // 허브에 알려 둔 바닥 끝 기준
+const tell = (s, urgent) => { if (/^G\d+$/.test(s)) gateNow = +s.slice(1); return send([6, ...new TextEncoder().encode(s + '\n')], urgent).catch(e => log('보내기 실패 ' + s + ': ' + e.message)); };
 function onEvent(e) {
   const v = e.target.value;
   if (!v.byteLength) return;
@@ -350,6 +351,11 @@ async function rove(kind, value, steer) {                    // G: 서지 않고
       if (['ok', 'time'].includes(r.why)) await wheel('D', -50);
     }
   }
+  if (kind === 'T' && r.why === 'edge') {
+    const did = r.went; if (!await offEdge(Math.sign(value))) return {...r, why:'stuck'};
+    r = await wheel('T', value - did); r = {...r, went:r.went + did};
+  }
+  if (kind === 'D' && value < 0 && jammed(r.why) && await seesEdge()) return await offEdge(1) ? {...r, went:0, why:'ok'} : {...r, why:'stuck'};
   if (!jammed(r.why)) return r;
   const went = r.went; log(`걸림(${kind}${Math.round(value)}): ${r.why === 'slip' ? '헛돎' : '바퀴가 안 돎'}`);
   const side = kind === 'T' ? 0 : caughtSide(r, head0);
@@ -372,6 +378,20 @@ function caughtSide(r, head0) {
 async function wriggle(side) {
   for (const way of side ? [-side, side] : [1, -1]) { const r = await wheel('T', 20 * way); log(`몸을 비틀어 봄 ${Math.round(r.went)}°`); if (await backOff()) return true; }
   return false;
+}
+/* 바닥 센서가 계속 "바닥 끝"으로 읽으면 허브는 앞으로 가기도 돌기도 거절한다(12/24 실물: 20초 동안 9번). 뒤로도 헛돌면 남는 움직임이 없다.
+   먼저 뒤로 물러나고, 그래도 어두우면 끝 보기를 잠깐 끄고 제자리에서 조금씩 비틀며 뒤로 빠진다. 그동안 앞으로는 가지 않고, 끝나면 꼭 다시 켠다 */
+const seesEdge = async () => { const at = Date.now(); while (now1.at < at + 150 && Date.now() - at < 800) await pause(30); return gateNow > 0 && now1.floor >= 0 && now1.floor < gateNow; };
+async function offEdge(way) {
+  if (!await seesEdge()) return true;
+  log(`바닥이 계속 어두움(${now1.floor}, 기준 ${gateNow}): 뒤로 빠져 봄`); await backOff(); if (!await seesEdge()) return true;
+  const gate = gateNow;
+  for (const turn of [25 * way, -25 * way, -30 * way, 50 * way]) {
+    let r; try { tell('G0'); r = await wheel('T', turn); } finally { if (on) tell('G' + gate); }
+    const b = await wheel('D', -80); log(`비틀며 뒤로: ${Math.round(r.went)}°, ${Math.round(-b.went / 10)}cm`);
+    if (!await seesEdge()) { log('바닥이 다시 보임'); return true; }
+  }
+  log('바닥이 계속 어두워서 못 빠져나옴'); return false;
 }
 let jams = [];                                               // 걸렸던 자리 {x, y, at}
 const NEARBY = new Set(['의자', '탁자', '소파', '침대', '사람', '화분', '가방', '여행 가방', '자전거', '강아지', '고양이']); // 거리 센서가 놓치기 쉬운, 다리나 틈이 있는 것
