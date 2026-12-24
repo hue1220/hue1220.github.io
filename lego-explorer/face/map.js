@@ -4,8 +4,8 @@
    충전 중, 배터리 부족, 사람과 이야기할 때, 창이 열려 있을 때는 쉬고, 끝나면 스스로 다시 다닌다.
    앞 거리 센서 하나로 재는 대강의 지도다. 지도는 이 폰 안에만 저장하고 어디로도 보내지 않는다. */
 {
-/* ── 지도: 5cm 칸으로 나눈 가로세로 16m. 길이는 mm, 각도는 도(왼쪽 +) ── */
-const CELL = 50, N = 320, HALF = N / 2, RAD = Math.PI / 180;
+/* ── 지도: 5cm 칸으로 나눈 가로세로 26m. 길이는 mm, 각도는 도(왼쪽 +) ── */
+const CELL = 50, N = 520, HALF = N / 2, RAD = Math.PI / 180;
 const EYE = 110;                                             // 몸 가운데에서 거리 센서까지
 const BODY = 160;                                            // 몸 가운데에서 가장 먼 모서리까지
 const EDGE = 1, BEEN = 2, STUCK = 4, LOOKED = 8;             // 바닥 끝, 지나간 곳, 바퀴가 걸린 곳, 가까이서 확인한 벽
@@ -197,12 +197,12 @@ class HomeMap {
     let s = ''; for (let c = 0; c < N * N; c++) s += String.fromCharCode(Math.round((this.odds[c] + 4) * 7.75) << 0 | this.mark[c] << 6);
     // 이어지는 같은 칸을 줄인다
     let out = ''; for (let i = 0; i < s.length;) { let k = 1; while (k < 9999 && s[i + k] === s[i]) k++; out += s.charCodeAt(i).toString(36) + (k > 1 ? '*' + k.toString(36) : '') + ','; i += k; }
-    return JSON.stringify({v:1, cells:out, rooms:this.rooms, home:this.home, last:this.last, saved:this.saved, views:this.views, made:this.made, grown:this.grown, sights:this.sights, links:this.links, things:this.things, asks:this.asks});
+    return JSON.stringify({v:1, n:N, cells:out, rooms:this.rooms, home:this.home, last:this.last, saved:this.saved, views:this.views, made:this.made, grown:this.grown, sights:this.sights, links:this.links, things:this.things, asks:this.asks, edges:this.edges});
   }
   static open(text) {
-    const o = JSON.parse(text), m = new HomeMap(); if (o.v !== 1) throw new Error('지도 모양이 다름'); let c = 0;
-    for (const q of o.cells.split(',')) { if (!q) continue; const [v, k] = q.split('*').map(x => parseInt(x, 36)); for (let i = 0; i < (k || 1); i++, c++) { m.odds[c] = (v & 63) / 7.75 - 4; if (Math.abs(m.odds[c]) < .07) m.odds[c] = 0; m.mark[c] = v >> 6; } }
-    return Object.assign(m, {rooms:o.rooms, home:o.home, last:o.last, saved:o.saved || 0, views:o.views || [], made:o.made, grown:o.grown || 1000, sights:o.sights || [], links:o.links || [], things:o.things || [], asks:o.asks || []});
+    const o = JSON.parse(text), m = new HomeMap(); if (o.v !== 1) throw new Error('지도 모양이 다름'); let at0 = 0; const n = o.n || 320, gap = (N - n) / 2; // 87판까지는 320칸(16m)이었다. 가운데에 옮겨 담는다
+    for (const q of o.cells.split(',')) { if (!q) continue; const [v, k] = q.split('*').map(x => parseInt(x, 36)); for (let i = 0; i < (k || 1); i++, at0++) { const c = ((at0 / n | 0) + gap) * N + at0 % n + gap; m.odds[c] = (v & 63) / 7.75 - 4; if (Math.abs(m.odds[c]) < .07) m.odds[c] = 0; m.mark[c] = v >> 6; } }
+    return Object.assign(m, {rooms:o.rooms, home:o.home, last:o.last, saved:o.saved || 0, views:o.views || [], made:o.made, grown:o.grown || 1000, sights:o.sights || [], links:o.links || [], things:o.things || [], asks:o.asks || [], edges:o.edges || []});
   }
 }
 
@@ -246,9 +246,9 @@ const say = k => { const no = hushed() && !NEED.includes(k); log('말: ' + k + (
 /* ── 돌아다니기 ── */
 const car = () => window.yunaCar, kit = () => window.yunaCar.kit, log = t => { try { kit().log('지도: ' + t); } catch (e) {} };
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
-const RANGES = [1000, 3000, 7500];                           // 처음 자리에서 이만큼 안에서만(mm)
+const RANGES = [1000, 3000, 12500];                           // 처음 자리에서 이만큼 안에서만(mm)
 let want = false, no = 0, placed = false, unsure = false, tried = [], done = false, state = '', restUntil = 0, help = false, meal = false, low = 0, lifted = 0, talkedAt = 0, faceFrom = 0, waitUntil = 0, floorAt = 0, gate = 0, lookedAt = null;
-let range = +read('dugiRange2') || RANGES[2], self = read('dugiSelf') === 'yes';
+let range = RANGES.includes(+read('dugiRange2')) ? +read('dugiRange2') : RANGES[2], self = read('dugiSelf') === 'yes';
 const now = () => car().state;
 const floorOk = () => gate > 0;                              // 바닥 센서로 끝을 알아챌 수 있을 때만 멀리 간다
 const SAME = .68;
@@ -354,7 +354,7 @@ async function step(kind, value, steer) {                           // 한 번 �
   if (r.why === 'near') { const f = EYE + 60 + clamp(now().front, 60, 260), x = p.x + f * Math.cos(p.th * RAD), y = p.y + f * Math.sin(p.th * RAD), c = map.at(x, y); if (c >= 0 && map.mark[c] & BEEN && map.made < Date.now() - 600e3) wonder('what', x, y); }
   if (r.why === 'near') map.ahead(p, EYE + 15 + clamp(now().front, 60, 260), 0);
   if (r.why === 'edge') {
-    map.ahead(p, 165, EDGE); log('바닥 끝'); const b = {...p}; const q = await kit().rove('D', -100); map.been(b, p);
+    map.ahead(p, 165, EDGE); sawEdge(p); log(`바닥 끝, 밝기 ${now().floor}`); const b = {...p}; const q = await kit().rove('D', -100); map.been(b, p);
     if (Date.now() - edgeSaid > 60000) { edgeSaid = Date.now(); say('edge'); }
     if (q.why === 'stuck') return q;
   }
@@ -401,7 +401,12 @@ async function peek() {
 const known = (p, to) => { const n = Math.ceil(Math.min(400, Math.hypot(to.x - p.x, to.y - p.y)) / 40), a = Math.atan2(to.y - p.y, to.x - p.x); for (let i = 1; i <= n; i++) { const c = map.at(p.x + i * 40 * Math.cos(a), p.y + i * 40 * Math.sin(a)); if (c >= 0 && !(map.mark[c] & BEEN)) return false; } return true; };
 let spinWay = -1, glanceWay = 1;                             // 도는 쪽을 따로 번갈아야 자이로 오차가 한쪽으로 쌓이지 않는다
 /* 바닥 끝(턱)을 본 적이 있는 곳 가까이에서는 조심조심, 아니면 성큼성큼 간다 */
-const careful = p => { const n = Math.ceil(1500 / CELL), c0 = map.at(p.x, p.y); if (c0 < 0) return true; for (let j = -n; j <= n; j += 1) for (let i = -n; i <= n; i += 1) { const c = c0 + j * N + i; if (map.mark[c] & EDGE) return true; } return false; };
+/* 한 번만 본 바닥 끝은 어두운 무늬나 깔개일 수도 있다(12/24 실물: 한 번 본 뒤 1.5m 안에서 10cm씩만 갔다). 60cm 안에서만 조심하고, 가까이서 두 번 넘게 본 것만 1m 안에서 조심한다 */
+const careful = p => {
+  const c0 = map.at(p.x, p.y); if (c0 < 0) return true; if ((map.edges || []).some(e => e.n > 1 && Math.hypot(e.x - p.x, e.y - p.y) < 1000)) return true;
+  const n = Math.ceil(600 / CELL); for (let j = -n; j <= n; j++) for (let i = -n; i <= n; i++) if (map.mark[c0 + j * N + i] & EDGE) return true; return false;
+};
+const sawEdge = p => { const x = Math.round(p.x + 165 * Math.cos(p.th * RAD)), y = Math.round(p.y + 165 * Math.sin(p.th * RAD)), old = (map.edges ||= []).find(e => Math.hypot(e.x - x, e.y - y) < 500); if (old) old.n++; else map.edges.push({x, y, n:1}); map.edges = map.edges.slice(-60); };
 const PEEK = 75, STEP = 100, SEE = 40;                       // 처음 가는 바닥은 좌우를 넓게 살피고 10cm씩만 간다(턱과 나란히 가다 옆 바퀴가 빠지는 일을 막는다). 거리는 앞쪽 40도 안만 적는다
 async function around360() {
   const p = kit().pos, beams = [], from = p.th; spinWay = -spinWay; // 늘 한쪽으로만 돌면 자이로의 작은 오차가 쌓이므로 번갈아 돈다
