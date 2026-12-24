@@ -232,7 +232,7 @@ const SAY = {
   tired:['배가 고파서 처음 자리로 돌아갈게요.'], hungry:['저 왔어요! 이제 충전해 줄래요?'],
   charge:['네, 충전할 때는 가만히 있을게요. 다 되면 다시 가자고 해 줘요!'], eating:['지금은 충전하고 있어요. 다 되면 탐험할게요!'], low:['배터리가 적어서 탐험은 못 해요. 충전해 줄래요?'],
   lift:['어, 저 날고 있어요!', '우와, 높다! 살살 내려 줘요.'], lost:['어, 여기가 어디예요?', '두리번두리번... 저 지금 어디에 있는 거예요?', '여기가 어딘지 모르겠어요. 어디예요?'], found:['아, 여기 알아요! 이어서 그릴게요.'],
-  noCar:['돌아다니고 싶은데 아직 탐사차랑 안 이어졌어요!'], noWheel:['바퀴가 대답을 안 해요. 연결 좀 봐 줄래요?'],
+  noCar:['허브가 연결되지 않았어요! 연결해 주면 돌아다닐게요.'], noWheel:['바퀴가 대답을 안 해요. 연결 좀 봐 줄래요?'],
   where:['저 궁금한 게 있어요! 여기는 어디예요?', '여기는 처음 보는 곳이에요. 이름이 뭐예요?'], whereMap:['저 궁금한 게 있어요! 지도에서 물음표 친 데는 어디예요?'],
   what:['전에는 없던 게 생겼어요! 지도에 물음표 친 데 있는 건 뭐예요?', '어, 지난번엔 길이었는데 뭐가 막고 있어요. 물음표 친 데 저게 뭐예요?'], later:['네, 괜찮아요! 다음에 또 물어볼게요.'], noMap:['아직 지도가 없어요. 돌아다니라고 해 주면 그려 볼게요!'],
   show:['짠, 제가 그린 지도예요!', '여기 봐요! 노란 줄이 벽이에요.'], wipe:['새 지도를 그릴게요! 옛 지도는 하나 남겨 둘게요.'], unsure:['지금 제가 지도 어디에 있는지 잘 모르겠어요.']
@@ -825,7 +825,7 @@ function words(text) {
   const job = taskWords(text);
   if (job) {
     if (robotFace.quiet) return as('지금은 목소리를 꺼 두어서 말을 전하러 갈 수 없어요.', 'sad');
-    if (!car()?.on || !car().kit) return as('심부름 가고 싶은데 아직 탐사차랑 안 이어졌어요!', 'sad');
+    if (!car()?.on || !car().kit) return as('허브가 연결되지 않았어요! 연결해 주면 심부름 갈게요.', 'sad');
     const p = kit().power; if (!kit().canDrive || p.empty || p.charging || p.low >= 2) return as(p.charging ? line('eating') : !kit().canDrive ? line('noWheel') : '배터리가 적어서 심부름은 못 가요. 충전해 줄래요?', 'sad');
     const only = !want; roam(true); let by = ''; try { by = person.here ? person.who : ''; } catch (e) {}
     const call = job.to === 'ggdgg' ? ['휴', '갱구당공공님'][Math.random() * 2 | 0] : job.name;
