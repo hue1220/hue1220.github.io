@@ -263,7 +263,8 @@ let hearAt = 0, answered = false, noiseTill = 0, pauseFor = 12000;
 function chatNow() {
   const t = Date.now(), f = face1(), soon = t - urged < 600e3;
   // "두기야" 하고 부르면 소음으로 여기던 것을 풀고 멈춰서 듣는다. 비슷한 소리(hintAt)면 3.5초만 멈춰 본다
-  if (t - (window.robotFace?.calledAt || 0) < 5000) { noiseTill = 0; pauseFor = 12000; return true; }
+  // 부른 뒤에 다니라고 시켰으면(urged) 부른 것은 끝난 일이다. 안 그러면 "네!" 하고도 17초를 서 있는다(80판에서 그랬음)
+  const at = window.robotFace?.calledAt || 0; if (t - at < 5000 && at > urged) { noiseTill = 0; pauseFor = soon ? 6000 : 12000; return true; }
   if (t - (window.robotFace?.hintAt || 0) < 3500) { pauseFor = Math.min(pauseFor, 500); return true; }
   if (!f) { if (talking()) { pauseFor = soon && t - urged < 15000 ? 1500 : 12000; return true; } return false; }
   if (voiced() || f === 'talk') { if (!answered) pauseFor = soon ? hearAt && t - urged > 15000 ? 6000 : 1500 : 12000; answered = true; return true; }
@@ -282,7 +283,7 @@ function hold() {                                            // 지금 다니면
   if (!car().on) { placed = false; return 'off'; }
   if (chatNow()) { talkedAt = t; faceFrom = 0; return 'talk'; }
   if (task && !task.go) { if (t < task.from) return 'talk'; task.go = true; } // 되물은 말에 대답이 없으면 간다
-  if (k.covered() && !document.hidden && !isOpen('carset') && !isOpen('who') || car().following) { want = false; no++; save(true); show(); log('다른 일을 시켜서 돌아다니기를 마침'); return 'busy'; } // 찾거나 따라가라고 했으면 마친 뒤 그 자리에 있는다
+  if (k.covered() && !document.hidden && !isOpen('carset') && !isOpen('who') || car().following) { if (t - urged < 5000) return 'busy'; want = false; no++; save(true); show(); log('다른 일을 시켜서 돌아다니기를 마침'); return 'busy'; } // 찾거나 따라가라고 했으면 마친 뒤 그 자리에 있는다
   if (k.covered() || k.busy) return 'busy';
   if (p.charging || meal) { if (!floorOk()) placed = false; return 'charge'; } // 바닥 센서가 있으면 들렸는지 알 수 있다
   if (p.empty) return 'low';
@@ -343,9 +344,9 @@ async function step(kind, value, steer) {                           // 한 번 �
     } else setNorth();
   }
   if (kind === 'T') spun += Math.abs(r.went); if (!spunAt || Math.hypot(p.x - spunAt.x, p.y - spunAt.y) > 250) { spun = 0; spunAt = {x:p.x, y:p.y}; }
-  if (kind === 'D') map.been(a, p);
+  if (kind === 'D') { map.been(a, r.at || p); if (r.at) map.been(r.at, p); }
   if (r.why === 'stop') throw new Stop();
-  if (r.freed && r.why === 'near') { map.ahead(p, 330, STUCK); log('걸렸다가 빠져나옴'); return r; } // rove 가 20cm쯤 물러난 뒤다
+  if (r.freed && r.why === 'near') { map.ahead(r.at || p, 330, STUCK); log('걸렸다가 빠져나옴' + (r.moved ? ', 트인 쪽으로 옮김' : '')); return r; } // r.at: rove 가 20cm쯤 물러났던 자리. 그 뒤에 둘러보고 트인 쪽으로 옮겨 섰을 수 있다
   if (r.why === 'near') { const f = EYE + 60 + clamp(now().front, 60, 260), x = p.x + f * Math.cos(p.th * RAD), y = p.y + f * Math.sin(p.th * RAD), c = map.at(x, y); if (c >= 0 && map.mark[c] & BEEN && map.made < Date.now() - 600e3) wonder('what', x, y); }
   if (r.why === 'near') map.ahead(p, EYE + 15 + clamp(now().front, 60, 260), 0);
   if (r.why === 'edge') {
@@ -775,6 +776,7 @@ function roam(yes, how = 'go') {                             // 할 말을 돌�
   if (!kit().canDrive) return line('noWheel');
   if (car().following) robotFace.follow?.(false);            // 따라가는 중이면 그만두고, 탐사차 창이 열려 있으면 닫는다(열려 있으면 안 다닌다)
   document.getElementById('carClose')?.click(); urged = Date.now();
+  if (car().finding) { log('찾던 것을 그만두고 돌아다님'); kit().stopAll(); }
   const p = kit().power; meal = false; help = false; restUntil = 0; tried = [];
   if (!want) { want = true; faceFrom = 0; const me = ++no; const again = e => { log('오류 ' + e.message); if (!want || me !== no) return; kit()?.say1?.('돌아다니다 문제가 생겼어요: ' + e.message); return sleep(3000).then(() => want && me === no ? life(me).catch(again) : null); }; life(me).catch(again); }
   show(); talkedAt = Date.now(); pauseFor = 1500; noiseTill = Date.now() + 60000; hearAt = 0; rolled = false; stillTold = nestTold = false; roost = null; failed = ''; waitUntil = 0;
@@ -890,7 +892,18 @@ function roamWords(t, text = '') {
   if (/\?\s*$/.test(text) && !/(래|까|줄 ?수 ?있어)\S*\?\s*$/.test(text)) return false;
   return new RegExp(`(?:돌아다(?:녀|니면서|니고|니렴|니자|닐래|닐까|니라|니세요|녀라)|싸돌아다녀|(?:탐험|순찰|산책|탐사)(?:을|를|도|좀)?(?:해|하자|하러가|하러가자|가|가자|다녀|하고|하면서|시작|돌아|나가)|지도(?:를|좀|도)?(?:그려|만들어|작성해)|${free}(?:좀)?(?:다녀|다니면서|다니고|다니렴|다니자|움직여|가|놀아|걸어다녀))${end}`).test(t);
 }
-const move1 = robotFace.move; robotFace.move = text => words(text) || move1?.(text) || null;
+/* 어디인지, 얼마나인지 또렷하지 않은 말. "네!"만 하고 서 있지 않게 가장 가까운 움직임을 한다(12/24 사용자 "대답만 하고 안움직여") */
+function vague(text) {
+  const t = (text || '').replace(/[\s,.!?~"'“”‘’]/g, '').replace(/^두기야/, '').replace(/(좀|한번|빨리|얼른|어서|그냥|이제|다시)/g, '');
+  if (t.length > 16 || /지마|지말|말고|안가|못가|왜|했어|갔어|거야|었/.test(t)) return null;
+  const GO = '(가|가줘|가봐|가자|가라|가라고|가볼래|가줄래|가요|이동해?|이동해줘|이동해봐)$';
+  if (new RegExp('^((저|그)(쪽|기|리)(으로|로|에)?)?' + GO).test(t)) return move1?.('앞으로 가') || null;
+  if (new RegExp('(방|거실|부엌|주방|침실|서재|연구실|복도|마루)(쪽)?(으로|로|에)?' + GO).test(t) || new RegExp('(다른|딴)(데|곳|쪽|방향)(으로|로)?' + GO).test(t) || /방향(을)?(바꿔|돌려)|한바퀴(만)?(돌고와|돌아와)|(거실|방|집|부엌|주방)(을|를|안|안을)?(한바퀴)?(돌아|돌아봐|둘러봐|구경해|구경하자|살펴봐)|왔다갔다|^(놀아|놀고있어|혼자놀아)(라|봐|요)?$/.test(t)) {
+    const s = roam(true); return {reply:s, mood:want && !kit().power.empty ? 'happy' : 'sad'};
+  }
+  return null;
+}
+const move1 = robotFace.move; robotFace.move = text => words(text) || move1?.(text) || vague(text);
 
 /* ── 지도 보여 주기 ── */
 document.head.append(Object.assign(document.createElement('style'), {textContent:`
