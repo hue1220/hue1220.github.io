@@ -1695,10 +1695,11 @@ async function findCaller(near = false) {                                // 부�
   return mine(away.sort((a, b) => a.far - b.far)[0] || null);
 }
 // 얼굴은 안 보여도 사람 몸이 보이면 그쪽으로 간다. 머리나 발이 잘렸으면 가까운 것이라 키로 잰 거리를 믿지 않는다. near: 이 방향(몸 기준) 가까이만
+// 소파에 앉은 키(1.3m쯤)로 잰다. 선 키로 재면 앉은 사람이 훨씬 멀게 나온다(12/24 실물: 3m 안쪽이 모두 5m)
 async function bodyNow(near = null) {
   if (!things) return null; const pan = now1.pan + leaned;
   const d = (await detect()).filter(d => d.k === 'person' && d.score > .35 && (near === null || Math.abs(d.angle + pan - near) < 25)).sort((a, b) => b.score - a.score)[0];
-  return d ? {angle:d.angle + pan, far:clamp(d.top < .04 || d.low > .97 ? Math.min(1300, d.far(1600)) : d.far(1600), 500, 5000), high:1200, score:d.score, body:true} : null;
+  return d ? {angle:d.angle + pan, far:clamp(d.top < .04 || d.low > .97 ? Math.min(1300, d.far(1300)) : d.far(1300), 500, 5000), high:1200, score:d.score, body:true, cut:d.top < .04 || d.low > .97} : null;
 }
 async function come() {
   coming = true; sharpCam(true); newTrail(); if (!palm) loadPalm(); if (!things) loadThings().catch(() => {});
@@ -1724,8 +1725,14 @@ async function come() {
       // 멀면 서지 않고 길게 간다. 거리는 어림이니 남은 길의 반쯤, 많아야 1.5m마다 서서 다시 본다(12/24 실물: 40cm씩 끊어 가니 3.8m에 45초)
       const long = canFollow && w.far > 1900 && now1.front > 900, r = long ? await rove('G', clamp((w.far - 1100) * .6, 500, 1500), () => power.empty ? null : 0) : await rove('D', clamp(w.far - stop, 60, w.far > 1500 ? 400 : low && w.far < 1300 ? 150 : 250));
       if (r.why === 'near' && !r.freed) {
-        if (body && !looked && await bodyNow(wayTo(goal).angle) && await faceUp() && Math.abs(wayTo(goal).angle) > 25 && wayTo(goal).far > 900) continue;
-        const left = wayTo(goal); if (left.far < 1700 && Math.abs(left.angle) < 30) { await headTo(0, 35); await ready(150); if (await bodyNow(left.angle) || (await facesNow()).some(q => Math.abs(turnTo(q.angle - left.angle)) < 25)) { log('무릎이나 소파 앞이라 여기서 섬'); break; } }
+        // 막은 것이 그 사람의 무릎이나 소파인지, 사이에 있는 다른 가구인지. 몸이 머리부터 발까지 다 보이면 아직 멀다
+        let left = wayTo(goal);
+        if (Math.abs(left.angle) < 30) {
+          await headTo(0, 15); await ready(150); const d = await bodyNow(left.angle), close = (d && !d.cut ? d.far : left.far) < 1700 || !!d?.cut;
+          if (close && body && !looked) { if (await faceUp() && Math.abs(wayTo(goal).angle) > 25 && wayTo(goal).far > 900) continue; left = wayTo(goal); }
+          if (close && !d) { await headTo(0, 35); await ready(150); }
+          if (close && (d || (await facesNow()).some(q => Math.abs(turnTo(q.angle - left.angle)) < 25))) { log('무릎이나 소파 앞이라 여기서 섬'); break; }
+        }
         if (left.far < (low ? 1100 : 900)) break;     // 부른 사람의 발 앞이다
         const why = await around(goal, s => robotFace.say(s, true)); if (why === 'noway') { robotFace.say(line1('noway'), true); return 'noPath'; } if (why !== 'ok') return why;
       } else if (!['ok', 'time', 'near'].includes(r.why)) return r.why;
@@ -1733,8 +1740,8 @@ async function come() {
       if (low && things && (await detect()).some(d => d.k === 'person' && d.score > .5 && Math.abs(d.angle) < 25 && d.low > .97)) { log('누운 사람 바로 앞이라 섬'); break; }
       const now = (await facesNow()).filter(q => !body || q.eyes).map(q => ({q, off:Math.abs(turnTo(q.angle - rest.angle)) + Math.abs(q.far - rest.far) / 60})).sort((a, b) => a.off - b.off)[0];
       if (now && now.off < (body ? 60 : 32)) { body = false; goal = placeAt(now.q.angle, now.q.far); high = now.q.high; low = now.q.lying || high < 250; }
-      else if (body) {                                       // 몸이 잘려 보이면 키로 잰 거리가 틀리니, 앞 거리 센서에 잡히면 그것을 믿는다
-        const d = await bodyNow(rest.angle); if (d) goal = placeAt(d.angle, Math.abs(d.angle) < 12 ? now1.front < 1900 ? now1.front + 60 : Math.max(d.far, 1500) : d.far);
+      else if (body) {                                       // 몸이 잘려 보일 만큼 가까우면 앞 거리 센서를 믿는다. 다 보이면 센서에 잡힌 것은 사이에 있는 가구일 수 있다
+        const d = await bodyNow(rest.angle); if (d) goal = placeAt(d.angle, d.cut && Math.abs(d.angle) < 12 ? now1.front < 1900 ? now1.front + 60 : Math.max(d.far, 1500) : d.far);
       } // 다가가면서도 얼굴을 계속 찾는다
     }
     const w = wayTo(goal); if (Math.abs(w.angle) > 5) await turnBody(w.angle); await headTo(0, clamp(Math.atan2(high, Math.max(300, w.far)) / RAD, 0, 45));
