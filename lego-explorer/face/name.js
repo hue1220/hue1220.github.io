@@ -1,32 +1,33 @@
 /* "두기야" 알아듣기. 소리는 이 폰 안에서만 보고 버린다. 서버로 보내는 것은 없다.
    소리 → 16000Hz → 0.08초마다 소리 그림(mel.onnx) → 숫자 96개(emb.onnx) → 최근 것을 모아 "두기야" 점수(name.json, 0~1)
+   달리는 동안에는 바퀴 소리를 잔뜩 섞어 따로 가르친 판별기(roll.json)를 쓴다. "두기야" 점수와 함께, 바퀴 소리 속에 사람 말소리가 있는지(voice)도 낸다
    mel·emb 는 openWakeWord 가 공개한 구글 음성 모델이고, 점수 내는 작은 부분만 두기에 맞게 가르쳤다 */
 'use strict';
 window.nameEar = (() => {
-  const STEP = 1280, MORE = 480, RATE = 16000, me = {ready:false, on:false, calledAt:0, score:0, top:0, ms:0, onCall:null, onNear:null, moving:null, last:null};
-  let mel, emb, net, waiting = null, busy = false, raw = [], hold = [], pics = [], feats = [], node = null, from = null, mute = null, made = null, pos = 0, left = new Float32Array(0), over = 0, gone = 0, near = 0, rolled = -9999, sizes = [];
+  const STEP = 1280, MORE = 480, RATE = 16000, me = {ready:false, on:false, calledAt:0, score:0, top:0, ms:0, onCall:null, onNear:null, moving:null, last:null, voice:0, voiceFor:0, talk:1};
+  let mel, emb, net, wheels, waiting = null, busy = false, raw = [], hold = [], pics = [], feats = [], node = null, from = null, mute = null, made = null, pos = 0, left = new Float32Array(0), over = 0, gone = 0, near = 0, rolled = -9999, sizes = [];
   const NEAR = .4, QUIET = .3;                             // NEAR: 이만큼 닮으면 적어 둔다, QUIET: 부르기 바로 앞이 이보다 조용해야 부른 것이다(이어지는 이야기 속의 비슷한 말을 거른다)
   me.load = () => waiting ||= (async () => {
     await window.loadOrt();
-    [mel, emb, net] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=2').then(r => r.json())]);
+    [mel, emb, net, wheels] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=2').then(r => r.json()), fetch('name/roll.json?v=1').then(r => r.json())]);
     const bin = s => Float32Array.from(new Int16Array(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer), x => x / 32767);
-    net.layers = net.layers.map(l => ({n:l.n, m:l.m, w:bin(l.w).map(x => x * l.s), b:l.b}));
-    fresh(); me.ready = true;
+    for (const k of [net, wheels]) k.layers = k.layers.map(l => ({n:l.n, m:l.m, w:bin(l.w).map(x => x * l.s), b:l.b}));
+    me.talk = me.talkLeast = wheels.talk; fresh(); me.ready = true;
   })().catch(e => { waiting = null; me.fail = e.message; throw e; });
-  function fresh() { raw = new Float32Array(MORE); hold = []; pics = []; feats = []; over = near = 0; sizes = []; me.score = 0; }
+  function fresh() { raw = new Float32Array(MORE); hold = []; pics = []; feats = []; over = near = 0; sizes = []; me.score = me.voice = me.voiceFor = 0; }
   function heard(moving) {                                   // 이름의 크기와, 0.6~1.4초 앞에서 가장 조용했던 때의 크기 비율
     const n = sizes.length, loud = [...sizes.slice(-12)].sort((a, b) => b - a).slice(0, 3).reduce((a, x) => a + x / 3, 0); let low = Infinity;
     for (let i = Math.max(0, n - 18); i + 1 < n - 7; i++) low = Math.min(low, (sizes[i] + sizes[i + 1]) / 2);
     return {score:me.score, loud, before:loud ? low / loud : 1, moving};
   }
-  function judge() {                                         // 최근 특징으로 점수를 낸다
+  function judge(net) {                                         // 최근 특징으로 점수를 낸다
     let x = new Float32Array(net.n * 96); feats.forEach((f, i) => { for (let j = 0; j < 96; j++) x[i * 96 + j] = (f[j] - net.mean[j]) / net.std[j]; });
     net.layers.forEach((l, k) => {
       const y = new Float32Array(l.m);
       for (let i = 0; i < l.m; i++) { let s = l.b[i]; for (let j = 0, o = i * l.n; j < l.n; j++) s += l.w[o + j] * x[j]; y[i] = k < net.layers.length - 1 && s < 0 ? 0 : s; }
       x = y;
     });
-    return 1 / (1 + Math.exp(-x[0]));
+    return Array.from(x, v => 1 / (1 + Math.exp(-v)));
   }
   async function eat() {                                     // 쌓인 소리를 0.08초씩 본다
     if (busy || !me.ready) return; busy = true;
@@ -41,13 +42,14 @@ window.nameEar = (() => {
         if (pics.length < 76) continue; pics = pics.slice(-76);
         const p = new Float32Array(76 * 32); pics.forEach((r, i) => p.set(r, i * 32));
         feats.push(Float32Array.from((await emb.run({input_1:new ort.Tensor('float32', p, [1, 76, 32, 1])})).conv2d_19.data)); if (feats.length < net.n) continue; feats = feats.slice(-net.n);
-        me.score = judge(); me.top = Math.max(me.top, me.score); me.ms += (performance.now() - t0 - me.ms) * .05;
-        const moving = !!me.moving?.(), t = performance.now(); if (moving) rolled = t;
+        const moving = !!me.moving?.(), t = performance.now(); if (moving) rolled = t; const loudWheels = t - rolled < 500;
+        const got = judge(loudWheels ? wheels : net); me.score = got[0]; me.top = Math.max(me.top, me.score); me.ms += (performance.now() - t0 - me.ms) * .05;
+        me.voice = loudWheels ? got[1] : 0; me.voiceFor = me.voice > me.talk ? me.voiceFor + 1 : 0; // 달리는 동안 사람 말소리가 이어진 칸 수(0.08초씩)
         // 달리는 중과, 비슷한 소리에 멈춘 바로 뒤에는 조금 덜 닮아도 부른 것으로 본다
-        over = me.score > (t - rolled < 5000 ? net.rolling : net.level) ? over + 1 : 0; near = me.score > NEAR ? near + 1 : 0;
+        over = me.score > (loudWheels ? wheels.level : t - rolled < 5000 ? net.rolling : net.level) ? over + 1 : 0; near = me.score > (loudWheels ? wheels.near : NEAR) ? near + 1 : 0;
         if (t - gone > 1500 && (over >= net.times || near >= net.times)) {
           const c = heard(moving);
-          if (over >= net.times && (moving || c.before < QUIET)) { gone = t; me.last = c; me.calledAt = Date.now(); me.onCall?.(me.score); }
+          if (over >= net.times && (loudWheels || c.before < QUIET)) { gone = t; me.last = c; me.calledAt = Date.now(); me.onCall?.(me.score); }
           else if (over !== 1) me.onNear?.(c);               // 한 번 더 들으면 정해지는 때에는 기다린다
         }
       }
@@ -87,6 +89,7 @@ window.nameEar = (() => {
     }
     source.connect(node); node.connect(mute);
   };
+  me.learn = real => { me.talk = real ? Math.max(me.talkLeast, me.talk - .03) : Math.min(.985, me.talk + .03); }; // 달리다 들은 것이 말이 아니었으면 이 집 바퀴 소리에 맞게 조금 까다로워지고, 말이었으면 되돌아온다
   me.stop = () => { if (node) { node.disconnect(); if (node.port) node.port.onmessage = null; node.onaudioprocess = null; } mute?.disconnect(); node = mute = from = null; me.on = false; if (me.ready) fresh(); };
   return me;
 })();
