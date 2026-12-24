@@ -259,17 +259,18 @@ async function glide(mm, steer) {
   check(); if (power.empty) return {went:0, why:'empty'};
   for (const from = Date.now(); now1.moving && Date.now() - from < 1500;) await pause(30);
   let got = null, near = false; glideDone = r => { got = r; };
-  let speed = longPace(); const from = Date.now(), born = now1.at, bend = bent(), slip = slips(); let caught = false;
+  let speed = longPace(); const from = Date.now(), born = now1.at, bend = bent(), slip = slips(); let caught = false, sent = false;
   try {
     while (!got) {
       speed = longPace(); const went = now1.at > born && now1.moving ? Math.abs(now1.went) : 0, turn = steer ? steer(went) : 0;
       near = now1.front < 450 + speed * .25; if (near || turn === null || went > mm - (speed = longPace()) * .25 || Date.now() - from > mm / speed * 2000 + 3000) break;
       if (now1.moving && went > 60 && (bend(turn) || slip(went, now1.front))) { caught = true; break; }
-      roll(speed, turn); await pause(90);
+      roll(speed, turn); sent = true; await pause(90);
     }
+    if (!sent) return {went:0, why:near ? 'near' : 'ok', gyro:0};   // 달리기도 전에 막혔으면 허브가 알릴 것이 없으니 기다리지 않는다
     brake(); for (const at = Date.now(); !got && Date.now() - at < 1500;) await pause(30);
   } finally { glideDone = null; brake(); }
-  if (!got) return {went:0, why:Date.now() - from < 400 ? 'ok' : 'none', gyro:0}; // 달리기도 전에 막혔으면 허브가 알릴 것이 없다
+  if (!got) return {went:0, why:'none', gyro:0};
   if (caught && !jammed(got.why) && got.why !== 'edge') { const lost = Math.min(slip.lost(), Math.max(0, got.went)), a = pos.th * RAD; pos.x -= lost * Math.cos(a); pos.y -= lost * Math.sin(a); return {...got, went:got.went - lost, why:'slip'}; }
   return got.why === 'ok' && near ? {...got, why:'near'} : got.why === 'time' ? {...got, why:'ok'} : got;
 }
