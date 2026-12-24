@@ -737,12 +737,13 @@ function wonder(kind, x, y) {
   if (map.asks.some(q => q.kind === kind && near(q, kind === 'where' ? 2500 : 600)) || map.asks.length > 30) return;
   map.asks.push({kind, x:Math.round(x), y:Math.round(y), times:0, at:0}); log(`궁금한 것 적음: ${kind} ${Math.round(x / 10)},${Math.round(y / 10)}`);
 }
-const lostDue = () => { if (hushed() || !adrift || !placed || asking || !face() || Date.now() - askedLost < 180000) return false; try { return !(person.who && familyId(person.who) === 'ggdgg'); } catch (e) { return true; } };
+const lostDue = () => { if (robotFace.quiet || hushed() || !adrift || !placed || asking || !face() || Date.now() - askedLost < 180000) return false; try { return !(person.who && familyId(person.who) === 'ggdgg'); } catch (e) { return true; } };
 function askLost() {                                         // 헤매는 중이면 사람을 만났을 때 어디인지 묻는다
   const t = Date.now(); if (!lostDue() || talking() || !['talk', 'face', 'rest'].includes(state) || t - talkedAt < 3000) return false;
   askedLost = lastAsk = t; const q = asking = {kind:'where', x:kit().pos.x, y:kit().pos.y, times:1, at:t, lost:true, guess:looksLike(beams1?.eyes?.looks)}; waitUntil = t + 25000; if (q.guess) robotFace.say(`여기 ${q.guess} 같은데, 맞아요?`, true); else say('lost'); setTimeout(() => { if (asking === q) asking = null; }, 60000); return true;
 }
 function askName() {
+  if (robotFace.quiet) return;                               // 말하기를 꺼 두면 묻지 않는다. 대답을 기다리느라 서 있지도 않는다
   if (askLost()) return;
   if (news1 && ['talk', 'face'].includes(state) && !talking() && face() && Date.now() - talkedAt > 3000) { const q = news1; try { if (q.by && person.who && person.who !== q.by) return; } catch (e) {} news1 = null; if (Date.now() - q.at < 3600e3) { robotFace.say(q.text, true); return; } }
   if (hushed() || Date.now() - urged < 120000 || !['talk', 'face'].includes(state) || talking() || asking || !placed || !map || !face()) return;
@@ -809,6 +810,7 @@ function words(text) {
   }
   const job = taskWords(text);
   if (job) {
+    if (robotFace.quiet) return as('지금은 목소리를 꺼 두어서 말을 전하러 갈 수 없어요.', 'sad');
     if (!car()?.on || !car().kit) return as('심부름 가고 싶은데 아직 탐사차랑 안 이어졌어요!', 'sad');
     const p = kit().power; if (!kit().canDrive || p.empty || p.charging || p.low >= 2) return as(p.charging ? line('eating') : !kit().canDrive ? line('noWheel') : '배터리가 적어서 심부름은 못 가요. 충전해 줄래요?', 'sad');
     const only = !want; roam(true); let by = ''; try { by = person.here ? person.who : ''; } catch (e) {}

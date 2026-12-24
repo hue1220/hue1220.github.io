@@ -1544,7 +1544,7 @@ el('fL').onclick = flip(0); el('fR').onclick = flip(1); showFlips();
 // 말로 부탁하지 않고 찾기만 시험한다
 el('carFind').onclick = act(async () => {
   let quit = false; const what = '음료병';
-  const speak = s => { line(s); robotFace.say(s); return sleep(400 + s.length * 170); };
+  const speak = s => { line(s); robotFace.say(s); return robotFace.quiet ? Promise.resolve() : sleep(400 + s.length * 170); };
   await sharpCam(true);
   const answer = await seek({what, look:() => robotFace.lookFor ? robotFace.lookFor(what) : Promise.resolve({ok:false, error:'none'}), say:speak, off:() => quit}).finally(() => sharpCam(false));
   if (answer) { say1(answer); robotFace.say(answer); }
