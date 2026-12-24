@@ -254,7 +254,7 @@ try { rate = +localStorage.getItem('yunaRate') || .9; } catch (e) {}
 /* 두기가 소리를 낼지는 여기 한곳에서 정한다. 동작이 나아질 때까지 꺼 둔다(12/24 사용자 결정). 다시 켤 때는 "대화" 창의 "말하기" 단추
    꺼져 있으면 띵 소리도, 목소리 만들기도 없다. 먼저 말을 걸거나 묻는 일도 하지 않고, 꼭 알아야 할 말(MUST)만 화면에 잠깐 보여 준다 */
 let voiceOn = false; try { voiceOn = localStorage.getItem('dugiVoice') === 'on'; } catch (e) {}
-const MUST = /어려워요|오래 걸려|맞췄|안 바꿨|길이 없|뭐가 끼|벽을 보게|너무 멀|막혀|못 (가|봤|찾|해|맞|움)|안 (돌아요|보여|이어|와서|움직|굴)|막[혔힌]|막고 있|걸렸|꼼짝|발이 묶|배터리|충전해|끊겼|연결 좀|기본자세|새 코드|꺼내 줄|도와줄|옮겨 줄|바닥이 없|낭떠러지|닫[혀혔]|깜깜|캄캄|어두워|거꾸로|놓쳤|창을 닫|목소리|찾았어요|다 왔어요|수가? 없어요/;
+const MUST = /나왔어요|많이 왔어요|도착!|문제가 생겼|어려워요|오래 걸려|맞췄|안 바꿨|길이 없|뭐가 끼|벽을 보게|너무 멀|막혀|못 (가|봤|찾|해|맞|움)|안 (돌아요|보여|이어|와서|움직|굴)|막[혔힌]|막고 있|걸렸|꼼짝|발이 묶|배터리|충전해|끊겼|연결 좀|기본자세|새 코드|꺼내 줄|도와줄|옮겨 줄|바닥이 없|낭떠러지|닫[혀혔]|깜깜|캄캄|어두워|거꾸로|놓쳤|창을 닫|목소리|찾았어요|다 왔어요|수가? 없어요/;
 let wordsTimer = 0;
 function showWords(text) {
   $('words').textContent = speech.text = text; $('words').classList.add('up'); note('화면에 보임: ' + text.slice(0, 40));
@@ -2014,7 +2014,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 setVoice(voiceOn); resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 78;
+const VERSION = 79;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
