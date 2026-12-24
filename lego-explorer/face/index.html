@@ -261,12 +261,12 @@ function showWords(text, ms = Math.min(9000, 3500 + text.length * 90)) {
   clearTimeout(wordsTimer); wordsTimer = setTimeout(() => $('words').classList.remove('up'), ms);
 }
 /* 말을 꺼 두어도 이름을 부르면 "네!" 하고 소리로 대답한다(12/24 사용자). 마이크는 켜 둔 채 짧은 녹음 하나만 튼다 */
-let yesClip = null, yesAt = 0, yesUntil = 0;
-const loadYes = () => yesClip ||= fetch('voice/ne.mp3').then(r => r.arrayBuffer()).then(b => sound.decodeAudioData(b)).catch(() => { yesClip = null; });
-async function sayYes() {
-  if (voiceOn || Date.now() - yesAt < 1500) return; yesAt = Date.now(); showWords('네!', 1500);
-  const clip = await loadYes(); if (!clip || sound?.state !== 'running') return note('"네!" 소리를 못 냄');
-  const src = sound.createBufferSource(); src.buffer = clip; src.connect(sound.destination); src.start(); yesUntil = Date.now() + clip.duration * 1000 + 150; note('"네!" 하고 대답함');
+let yesUntil = 0; const yesClip = {}, yesAt = {};
+const loadYes = id => yesClip[id] ||= fetch(`voice/${id}.mp3`).then(r => r.arrayBuffer()).then(b => sound.decodeAudioData(b)).catch(() => { yesClip[id] = null; });
+async function sayYes(id = 'ne') {                           // ne: "네!", what: "네?"
+  if (voiceOn || Date.now() - (yesAt[id] || 0) < 1500) return; yesAt[id] = Date.now(); const text = id === 'ne' ? '네!' : '네? 못 알아들었어요. 다시 말해 주세요.'; showWords(text, id === 'ne' ? 1500 : 4000);
+  const clip = await loadYes(id); if (!clip || sound?.state !== 'running') return note(`"${text.slice(0, 2)}" 소리를 못 냄`);
+  const src = sound.createBufferSource(); src.buffer = clip; src.connect(sound.destination); src.start(); yesUntil = Date.now() + clip.duration * 1000 + 150; note(`"${text.slice(0, 2)}" 하고 대답함`);
 }
 function setVoice(on) {
   voiceOn = on; try { localStorage.setItem('dugiVoice', on ? 'on' : 'off'); } catch (e) {}
@@ -1208,17 +1208,65 @@ function playLocal() {                                       // 톡 누르면 �
   if (Math.random() < .35) { const q = often('quiz'); quizAt = OFTEN.quiz.indexOf(q); setMood('curious'); return say(q, true); }
   setMood(Math.random() < .5 ? 'happy' : 'surprised'); say(often('play'), true);
 }
+/* ── 폰 안에서 알아듣는 짧은 동작 말 ──
+   "앞으로 가", "돌아다녀", "멈춰", "이리 와", "뒤로 가", "왼쪽", "오른쪽"은 서버 없이도 알아듣는다(name.js의 onOrder). 갱구당공공님이 있어서 말을 보내지 않을 때에도 된다
+   멈추라는 말과 말을 보내지 않는 때에는 바로 하고, 그 밖에는 서버가 받아쓴 것을 먼저 믿는다. 서버가 못 알아들었거나 소리를 놓쳤을 때만 이것으로 한다 */
+const ORDERS = {go:'앞으로 가', roam:'돌아다녀', stop:'멈춰', come:'이리 와', back:'뒤로 가', left:'왼쪽으로 돌아', right:'오른쪽으로 돌아'};
+let waitingOrder = null;
+// 이름을 들었는데 듣기(listen)가 쉬는 중이면(물건을 찾아가거나 서버의 답을 기다리는 동안) 여기서 바로 서고 대답한다
+function calledNow() {
+  if (ear?.hearing) return;                                  // listen()이 이어서 한다
+  robotFace.calledAt = Date.now(); askedAgain = 0; mum = false; note(`"두기야" 들음 (${heardAs(nameEar.last)})${ear?.finding ? ', 찾던 중' : ''}`);
+  quitJobs(); if (carMoving() || roams()) brake(); sayYes();
+}
+function quitJobs() {                                        // 찾기, 이리 와, 따라가기를 그만둔다. 탐사와 시킨 거리 가기는 map.js·robot.js가 calledAt을 보고 선다
+  if (ear?.finding) { ear.finding = false; ear.net?.abort(); }
+  const c = window.yunaCar; if (c?.finding || c?.coming || c?.following) c.stop?.();
+}
+function hearOrder(o) {
+  note(`폰이 들은 말: ${ORDERS[o.word]} (닮음 ${Math.round(o.score * 100)})`);
+  if (busy() || card || mum && !myTurn(Date.now())) return;
+  if (!myTurn(o.at) && !freeOrder(ORDERS[o.word])) return showWhy('aside', '저한테 한 말이면 "두기야"를 앞에 붙여 주세요.');
+  waitingOrder = o; if (o.word === 'stop' || hushed()) doOrder();
+}
+function tendOrder() {
+  const o = waitingOrder; if (!o || Date.now() - o.at < 1500) return;
+  if (Date.now() - o.at > 15000) { waitingOrder = null; return; }
+  if (hushed() || !ear || ear.wake || !ear.asking && !ear.spoke) doOrder(); // 녹음하거나 서버가 듣는 중이면 그 결과를 기다린다
+}
+function doOrder() {
+  const o = waitingOrder; waitingOrder = null; if (!o) return;
+  const wasFinding = ear?.finding; if (wasFinding || o.word === 'stop') quitJobs();
+  const text = ORDERS[o.word], got = robotFace.move?.(text) || (o.word !== 'stop' || window.yunaCar?.following) && followWords(text);
+  if (!got && !wasFinding) return;
+  if (!got) { turnAt = Date.now(); sayYes(); return; }
+  robotFace.heard = text; const cannot = ['sad', 'curious'].includes(got.mood) || MUST.test(got.reply);
+  turnAt = Date.now(); if (!cannot) sayYes(); if (!voiceOn) showWords(`들은 말: ${text}` + (cannot ? '\n' + got.reply : '')); else say(got.reply, true);
+}
+/* ── 시키는 차례 ── (12/24 사용자) "두기야" 하고 부르거나 시킨 일을 한 뒤 20초 동안은 이름 없이 이어서 시킬 수 있다. 그 뒤에는 이름을 불러야 듣는다
+   "멈춰"는 언제나 듣는다. 서서 기다리는 동안의 "계속 돌아다녀"도 이름 없이 듣는다. 식구끼리 하는 말이나 게임 소리를 시킨 말로 잘못 듣지 않게 하려는 것이다 */
+const TURN = 20000; let turnAt = 0, askedAgain = 0;          // askedAgain: 이번에 부른 뒤 "네?" 하고 되물은 횟수
+const myTurn = at => voiceOn || at - Math.max(turnAt, robotFace.calledAt || 0) < TURN;
+const HALT = /^(두기야)?(이제|야|좀|거기|그만|바로|빨리|당장)*(멈춰|멈추|멈처|정지|스톱|스탑|그만|서(라|요|줘|봐)?$)/, WANDER = /(돌아다녀|돌아다니|탐사(를)?(해|하|계속)|탐험(을)?(해|하|계속))/;
+const freeOrder = text => { const s = text.replace(/[^가-힣]/g, ''); return s.length < 14 && !/지말|왜|안멈|못멈|멈췄|했|말고|때까지/.test(s) && (HALT.test(s) || !window.yunaCar?.moving && WANDER.test(s)); };
+// 부른 뒤에 한 말을 못 알아들었을 때만 "네?" 하고 되묻는다. 한 번 부르면 두 번까지
+function askAgain() { if (!robotFace.calledAt || !myTurn(Date.now()) || askedAgain >= 2) return false; askedAgain++; turnAt = Date.now(); sayYes('what'); return true; }
 // "두기야" 알아듣기(name.js). 폰 안에서만 듣는다. 준비가 안 되면 전처럼 톡이나 얼굴로 깨운다
 const canCall = () => !!window.nameEar?.ready;
 let nameTry = 0;
-function loadName() { if (!canCall() && window.nameEar && Date.now() - nameTry > 60000) { nameTry = Date.now(); nameEar.load().then(() => { nameEar.moving = carMoving; nameEar.onNear = maybeCalled; nameEar.deaf = () => speech.on || Date.now() < yesUntil || stage === 'talk' || stage === 'think'; if (ear?.from) nameEar.listen(ear.on, ear.from); }, e => note('"두기야" 준비 못 함: ' + e.message)); } }
+function loadName() { if (!canCall() && window.nameEar && Date.now() - nameTry > 60000) { nameTry = Date.now(); nameEar.load().then(() => { nameEar.moving = carMoving; nameEar.onNear = maybeCalled; nameEar.onOrder = hearOrder; nameEar.onCall = calledNow; nameEar.deaf = () => speech.on || Date.now() < yesUntil || voiceOn && stage === 'think' || stage === 'talk'; if (ear?.from) nameEar.listen(ear.on, ear.from); }, e => note('"두기야" 준비 못 함: ' + e.message)); } }
 const heardAs = c => `닮음 ${Math.round(c.score * 100)}, 크기 ${Math.round(c.loud * 1000)}, 바로 앞 소리 ${Math.round(c.before * 100)}%${c.moving ? ', 달리는 중' : ''}`;
 function brake() { try { window.yunaCar.kit.tell('X', true); } catch (e) {} }
-// 비슷하게만 들린 소리는 기록에만 남긴다. 둘레의 이야기나 영상 소리에 자꾸 서지 않게(12/24 사용자)
-let hintAt = 0;
+// 달리는 동안에는 바퀴 소리에 이름이 묻힌다. 비슷하게만 들려도 말없이 3초쯤 멈춰서, 다시 부르면 조용한 데서 듣는다. 20초에 한 번만
+let hintAt = 0, nearAt1 = 0;
 function maybeCalled(c) {
-  if (Date.now() - hintAt < (c.moving ? 20000 : 5000)) return; hintAt = Date.now();
-  note(`"두기야" 비슷한 소리 (${heardAs(c)}), 넘김`);
+  const t = Date.now();
+  // 달릴 때는 놓치는 것이 헛서는 것보다 나쁘다(12/24 사용자). 6초 안에 비슷한 소리가 두 번 나면 부른 것으로 본다
+  if (c.moving !== undefined && t - nearAt1 > 800 && t - nearAt1 < 6000 && t - rollSeen < 8000) { nearAt1 = 0; nameEar.last = c; nameEar.calledAt = t; nameEar.missed(false); return; }
+  nearAt1 = t;
+  if (t - hintAt < 5000) return; hintAt = t; if (c.moving) setTimeout(() => { if (nameEar.calledAt < t) nameEar.missed(true); }, 6000); // 부른 것이 아니었으면 이 집 바퀴 소리에 맞게 조금 까다로워진다
+  note(`"두기야" 비슷한 소리 (${heardAs(c)})${c.moving ? '' : ', 넘김'}`);
+  if (c.moving && window.yunaCar?.roaming) robotFace.hintAt = Date.now(); // 혼자 다니던 중이면 map.js가 멈춘다. 시켜서 가는 중이면 그대로 간다
 }
 let ear = null;                                              // 지금 하는 대화. 없으면 마이크도 꺼져 있다
 let past = {name:'', at:0, lines:[]};                        // 나눈 말. 메모리에만 있고 사람이 바뀌거나 10분이 지나면 잊는다
@@ -1264,8 +1312,8 @@ function nowDoing() {                                         // "대화" 창에
   return who + (speech.on ? ' · 인사하는 중' : ' · 준비 중');
 }
 function tend() {                                            // 대화를 시작할 때인지, 멈출 때인지 살핀다
-  if (window.yunaCar?.moving) stir(); // 다니는 동안에는 쉬지 않고 듣는다(12/24 사용자)
-  tendCard(); watchStop();
+  if (window.yunaCar?.on || window.yunaCar?.moving) stir(); // 허브가 이어져 있는 동안에는, 시킬 말을 기다리며 서 있을 때에도 쉬지 않고 듣는다(12/24 사용자)
+  tendCard(); watchStop(); tendOrder();
   const line = document.hidden || test ? '' : [nowDoing() + ' · ' + VERSION + '판', ...notes.length ? notes.slice(-10) : [], ...stockInfo ? [stockInfo] : [], ...ear?.heard ? ['들은 말: ' + ear.heard.slice(0, 40)] : []].join('\n');
   if (($('who').hidden || carOpen()) && $('now').textContent !== line) $('now').textContent = line; // 창을 열면 열기 바로 전 상태가 남는다
   if (carOpen()) {                                           // 탐사차 창이 열려 있는 동안에도 듣는지, 왜 못 듣는지 바로 보인다
@@ -1274,7 +1322,7 @@ function tend() {                                            // 대화를 시작
   }
   const hush1 = hushed();
   whyDeaf(); if (armed && performance.now() > (heardOnce ? 6000 : 10000)) loadName(); // 처음 여는 동안은 느려지지 않게 조금 나중에. 모르는 얼굴 때문에 듣지 못하고 있어도 이름은 알아들어야 한다
-  if (armed && !voiceOn) loadYes();
+  if (armed && !voiceOn) { loadYes('ne'); loadYes('what'); }
   if (!armed && cam && password && netVoice && !document.hidden && Date.now() > netOff && Date.now() - armTry > 3000) selfArm(); // 막혀 있으면 톡을 기다리지만 말고 다시 해 본다
   if (hush1) {
     if (armed && password && !busy() && stage !== 'none') showWhy('hush', person.who || localKnown() ? '갱구당공공님이 있어서 말은 듣지 않아요. 부르면 대답은 해요.' : '모르는 얼굴이 보여서 말은 듣지 않아요. 부르면 대답은 해요.');
@@ -1415,12 +1463,12 @@ function listen(t) {
     const parts = [], rec = new MediaRecorder(t.mic, {audioBitsPerSecond:64000}), from = performance.now(), buf = new Float32Array(t.an.fftSize);
     const skip = t.cue && voiceOn ? 220 : 0; t.cue = false;            // 띵 소리를 말소리로 듣지 않게 처음 잠깐은 세지 않는다
     const pitches = [];                                     // 말소리인지 가릴 때만 쓰고 버린다
-    let loud = 0, voiced = 0, spokeAt = 0, quietAt = 0, room = null, flat = 0, end = '', sent = false, named = 0, score = 0, coast = 0, rolledAt = -9999, rolling = false, high = 0; // coast: 달리다가 불려서 바퀴가 멈출 때까지
+    let loud = 0, voiced = 0, spokeAt = 0, quietAt = 0, room = null, flat = 0, end = '', sent = false, named = 0, score = 0, coast = 0, rolledAt = -9999, rolling = false, high = 0, nearAt = -9999, people1 = 0; // coast: 달리다가 불려서 바퀴가 멈출 때까지
     const begun = Date.now();
     const out = () => { if (sent) return; sent = true; done({sound:end === 'said' && parts.length ? new Blob(parts, {type:rec.mimeType || 'audio/mp4'}) : null, human:humanVoice(pitches), long:quietAt - spokeAt, room, hush:end === 'hush', score, named:!!named, only:!!named && quietAt - named < 400 && named - spokeAt < 1700, dead:end === 'dead', rolling, high}); };
     const finish = how => {
       if (end) return;
-      end = how || 'drop'; clearInterval(tick); t.hearing = false;
+      end = how || 'drop'; clearInterval(tick); t.hearing = false; t.spoke = end === 'said';
       if (rec.state === 'inactive') return out();
       setTimeout(out, 1500); rec.stop();                     // 끝 신호가 안 와도 이어 간다
     };
@@ -1441,28 +1489,33 @@ function listen(t) {
       // 기준보다 조금 작아도 사람 목소리처럼 높이가 있으면 말소리로 본다. 멀리서 하거나 작게 하는 말을 놓치지 않게
       // 바퀴가 도는 동안과 멈춘 바로 뒤에는 크기 대신, 바퀴 소리 속의 말소리를 따로 배운 귀(name.js의 voice)로 가린다. 말소리면 지도가 서서 듣게 한다
       if (carMoving()) rolledAt = ms; const roll = canCall() && nameEar.on && ms - rolledAt < 500;
-      const tone = roll ? 0 : rms > t.need * .5 && (rms > t.need || !carMoving()) ? voicePitch(buf, t.on.sampleRate) : 0, isLoud = ms > coast && Date.now() > yesUntil && (roll ? nameEar.voiceFor >= VOICED && Date.now() > chatter.until : rms > t.need || tone > 0) && (roll || !spokeAt || rms > high * .25 && (!named || rms > (nameEar.last?.loud || 0) * .25)); // 말하는 사람보다 훨씬 작은 영상 소리가 이어져도 말이 끝난 것을 안다
+      const tone = roll ? 0 : rms > t.need * .5 && (rms > t.need || !carMoving()) ? voicePitch(buf, t.on.sampleRate) : 0, live = !roll && canCall() && nameEar.on && ms - nameEar.fedAt < 400; // live: 사람 말소리인지 가리는 귀(name.js의 human)가 돌고 있다
+      if (rms > t.need * .4) nearAt = ms; if (live && nameEar.human > 1) people1++; else if (!spokeAt) people1 = 0;
+      // 총소리, 엔진, 기침, 음악은 커도 말소리로 보지 않는다. 아주 큰 소리는 귀가 놓쳤을 수 있으니 말로 본다
+      const voiceNow = live ? nameEar.human > 1 && ms - nearAt < (spokeAt ? 60 : 500) || rms > t.need * 3 : rms > t.need || tone > 0;
+      const isLoud = ms > coast && Date.now() > yesUntil && (roll ? nameEar.voiceFor >= VOICED && Date.now() > chatter.until : voiceNow) && (roll || !spokeAt || rms > high * .25 && (!named || rms > (nameEar.last?.loud || 0) * .25)); // 말하는 사람보다 훨씬 작은 영상 소리가 이어져도 말이 끝난 것을 안다
       if (roll && isLoud && !spokeAt) { noteOnce('달리다 말소리 들음'); rolling = true; }
       loud = isLoud ? loud + 1 : Math.max(0, loud - .5); // 말 사이의 아주 짧은 틈은 이어서 센다
       if (isLoud) { quietAt = ms; high = Math.max(high, rms); if (spokeAt) voiced++; if (pitches.length < 200) pitches.push(tone); }
       if (!named && nameEar.calledAt > begun) {             // "두기야" 하고 불렀다. 쉬던 중이면 깨고, 돌아다니던 중이면 멈춘다
-        named = quietAt = ms; mum = false; score = nameEar.last.score; robotFace.calledAt = Date.now(); note(`"두기야" 들음 (${heardAs(nameEar.last)})`);
-        if (carMoving()) { brake(); coast = ms + 900; t.calm = []; t.floor = .004; }
+        named = quietAt = ms; mum = false; askedAgain = 0; score = nameEar.last.score; robotFace.calledAt = Date.now(); note(`"두기야" 들음 (${heardAs(nameEar.last)})`);
+        quitJobs(); if (carMoving()) { brake(); coast = ms + 900; t.calm = []; t.floor = .004; }
         if (hushed()) return finish('hush');                 // 폰 안에서만 노는 사람이 있으면 대답만 하고 말은 듣지 않는다
         if (t.wake) wakeUp(t);
         if (!spokeAt) { spokeAt = ms; recheck(t.name); } setStage('listen');
       }
       if (loud >= 3 && !spokeAt) { spokeAt = ms; voiced = 3; room = roomNow(); if (!t.wake && !rolling) setStage('listen'); /* 달리는 중에는 서지 않고 들으면서 간다(12/24 사용자). "두기야"에만 선다 */ recheck(t.name); if (fast && !t.wake) send(FAST, {action:'warm'}, new AbortController()); // 말하는 동안 서버와 미리 연결해 둔다
         }
+      t.spoke = !!spokeAt;
       if (spokeAt) {
         if (named && !voiceOn && quietAt - named < 400 && ms - quietAt > 600) finish('said'); // 이름만 불렀으면 바로 "네!" 하고 이어서 듣는다
-        else if (ms - quietAt > 1100) { const enough = named || voiced >= 5 || voiced >= 4 && pitches.filter(Boolean).length >= 2; if (!enough) note('짧은 소리라 버림'); finish(enough ? 'said' : 'drop'); } // 달그락하는 짧은 소리는 버린다
+        else if (ms - quietAt > 1100) { const enough = named || people1 >= 3 || Date.now() - (robotFace.calledAt || 0) < 20000 /* 방금 불렀으면 "멈춰", "그만"처럼 짧은 말도 받는다 */ || voiced >= 5 || voiced >= 4 && pitches.filter(Boolean).length >= 2; if (!enough) note('짧은 소리라 버림'); finish(enough ? 'said' : 'drop'); } // 달그락하는 짧은 소리는 버린다
         else if (ms - (named || spokeAt) > (named ? 8000 : chatter.n ? 10000 : 20000)) finish('said');
       } else if (ms - from > 8000 && !loud) finish('drop');
     }, 50);
     rec.start(); if (skip) chime();
     if (t.ended) { t.gap = from - t.ended; t.ended = 0; }
-    t.hearing = true; t.level = t.need = 0;
+    t.hearing = true; t.spoke = false; t.level = t.need = 0;
   });
 }
 // 불러서 깼을 때는 20초만 더 듣는다. 이어서 이야기를 나누면 그때부터 10분
@@ -1749,6 +1802,8 @@ async function seeThing(t, heard) {
 }
 // 움직이라는 말에 탐사차가 할 일이 없는데 간다고만 대답하는 것을 막는다. "다음에 갈게요" 같은 이야기는 그대로 둔다
 const GO_ASK = /(가|와|돌아|움직여|이동해|출발해|따라와|올라가|내려가)\s*(봐|보자|줘|줄래|볼래|주세요|봐요|봐줘|라|요)?\s*[.!?~]*$/, GO_SAY = /(?<!넘어|알아|배워|이어)(?<!넘어\s|알아\s|배워\s)(갈게|갈게요|가\s*볼게|나가\s*볼게|이동할게|출발할게|돌게요|돌아볼게|움직일게|움직여\s*볼게|출발!|가고 있어요|가는 중)/;
+// 있었던 일을 이야기하는 말. "내가 멈추라고 했는데"에 AI가 동작을 골라 와도 하지 않는다
+const TOLD = /(라고|다고)\s*(말)?\s*(했|하는데|그랬)|(했|었|았|갔|왔|췄|렸|였|졌|있)(는데|다가|더니|거든|잖아|네|어요?\s*[.!?]*$|다\s*[.!?]*$)|있다가/;
 async function converse(name, wake = false) {                // wake: 쉬면서 "두기야" 하고 부르는지만 듣는다
   const t = ear = {off:false, name, mic:null, floor:.002, strict:1, strictAt:0, calm:[], cue:!wake, wake, free:!name, sureAt:name ? Date.now() : awakeAt}; // free: 누구인지 모른 채 듣는 중
   if (name && past.name && past.name !== name || Date.now() - past.at > SHORT_AFTER) past = {name, at:Date.now(), lines:[]};
@@ -1760,7 +1815,7 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
       const met = visitor();
       if (met && voiceOn && !mum && !t.wake && !met.name && !met.askedName && (met.turns || !roams()) && Date.now() - familyAt > 15000) { met.askedName = true; restMic(t); await tell(often('hisname'), 'curious'); continue; }
       await openEar(t); if (t.off) break;
-      const got = await listen(t);
+      const got = await listen(t), turn = got.named || myTurn(Date.now() - (got.long || 0) - 1100); // 말을 시작한 때가 시키는 차례였는지
       if (t.off) break;
       if (got.dead) { note('마이크 멈춤'); if (++dead > 3) { if (sound.state === 'running') restFor('ear'); else needTap(); break; } await openEar(t, true); continue; }
       dead = 0;
@@ -1790,10 +1845,12 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
       if (t.off) break;
       const g = visitor(), pal = g ? {name:g.name || ''} : person.here && person.who && !familyId(person.who) ? {name:person.who, known:true} : null;
       const ask = {action:'talk', who:speaker(t), ...(pal ? {guest:pal} : {}), eyes:true, faces:true, screen:true, unclear:true, room, car:!!robotFace.seek, ...lineAsk(), ...voiceAsk(), history:past.lines};
+      t.asking = true;
       const send = () => askServer({...ask, type:got.sound.type, audio, early:true}, t.net = new AbortController());
       let r = await (toMe(room) ? patient(t, send()) : send());
       if (!t.off && ['net', 'groq', 'server'].includes(r.error)) { note('다시 보냄: ' + r.error); await wait(700); if (!t.off) r = await send(); }
-      if (t.off) break;
+      t.asking = false; if (t.off) break;
+      if (r.ok) waitingOrder = null;                         // 서버가 알아들었으면 그대로 따른다
       if (r.ok) robotFace.heard = r.heard;                   // 탐사차 기록에 남길 원래 들은 말
       const goal = r.ok && !r.kept && !NOTE.test(r.heard) && robotFace.goal?.(r.heard) || ''; // "기타 찾아서 그쪽으로 가 봐": 서버가 무엇으로 알아들었든 탐사차가 찾아간다
       if (r.ok && !goal && OFTEN[r.wait]) {                           // 오래 걸리는 일: 짧은 말을 하는 동안 서버가 일한다
@@ -1808,7 +1865,10 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
       if (r.called) mum = false;
       if (['aside', 'quiet'].includes(r.error) || r.error === 'unclear' && (got.rolling || !toMe(room))) notForMe(got); else if (r.ok) Object.assign(chatter, {n:0, roll:0, until:0});
       const called = got.named || r.called || r.ok && /두[기끼]/.test(r.heard); // 폰이 이름을 놓쳤어도 받아쓴 글에 있으면 부른 것이다
-      if (called && (r.error === 'aside' || r.ok && r.hush)) sayYes();
+      if (called && !got.named) { robotFace.calledAt = nameEar.calledAt = Date.now(); askedAgain = 0; quitJobs(); if (carMoving() || roams()) brake(); note('받아쓴 글에서 이름을 들어서 멈춤'); } // 폰이 알아들었을 때와 똑같이 선다
+      if (r.ok && !turn && !called && !r.kept && !freeOrder(r.heard)) { note('부르지 않은 말이라 넘김: ' + r.heard.slice(0, 20)); showWhy('aside', '저한테 한 말이면 "두기야"를 앞에 붙여 주세요.'); t.cue = false; if (stage === 'think') setStage('facing'); continue; }
+      if (!voiceOn && turn && !got.only && (r.error === 'unclear' || r.error === 'quiet' && (got.named ? got.long > 1500 : got.human) || r.error === 'aside' && got.long < 5000) && askAgain()) { t.cue = false; if (stage === 'think') setStage('facing'); continue; }
+      if (called && r.ok && r.hush) sayYes();
       if (r.error === 'aside') { t.asides = (t.asides || 0) + 1; t.cue = false; note(mum ? '조용히 있는 중(부르면 말함)' : '나에게 한 말이 아니라서 조용히 있음'); if (got.long < 4000 && !called) showWhy('aside', '저한테 한 말인지 몰랐어요. "두기야"를 앞에 붙여 주세요.'); if (t.brief) t.sureAt = 0; /* 잘못 깼으면 바로 다시 쉰다 */ if (stage === 'think') setStage('facing'); continue; }
       if (r.ok && r.hush) { await speakTo(t, often('mum')); mum = true; t.asides = 0; t.cue = false; spokeLast = 0; note('조용히 하기로 함'); continue; }
       t.cue = true; t.heard = r.heard || ''; t.said = r.ok ? t.heard : ''; // 말을 꺼 둔 동안에는 들은 말을 화면에 잠깐 보여 준다
@@ -1832,9 +1892,10 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
           }
         }
         let order = null;                                    // 몸이나 화면으로 하는 일
-        const self = goal || r.kept || NOTE.test(r.heard) ? null : (order = cardWords(r.heard) || followWords(r.heard) || robotFace.move?.(r.heard)) || selfAnswer(r.heard, r.left) || r.act && !/찾아/.test(r.heard) && (order = robotFace.move?.(r.act)) || null, asksWho = !!self || !goal && r.person || WHO.test(r.heard) && !/찾아/.test(r.heard);
+        const self = goal || r.kept || NOTE.test(r.heard) ? null : (order = cardWords(r.heard) || followWords(r.heard) || robotFace.move?.(r.heard)) || selfAnswer(r.heard, r.left) || r.act && !/찾아/.test(r.heard) && !TOLD.test(r.heard) && (order = robotFace.move?.(r.act)) || null, asksWho = !!self || !goal && r.person || WHO.test(r.heard) && !/찾아/.test(r.heard);
         // 알아들은 명령이면 "네!" 하고 한다. 못 하는 일이면 "네"라고 하지 않고 까닭을 화면에 보여 준다. 명령이 아니면 이름을 불렀을 때만 대답한다
         const cannot = order ? ['sad', 'curious'].includes(order.mood) || MUST.test(order.reply) : goal ? !robotFace.seek : !self && !r.kept && GO_ASK.test(r.heard) && GO_SAY.test(r.reply);
+        if (order || goal) turnAt = Date.now();
         if (!cannot && (order || goal || r.kept || called)) sayYes();
         if (!asksWho) usedLine(r); if (r.audio && !asksWho) { await keepClip(r.reply, r.audio).catch(() => {}); if (!pal) keepReply(r.reply, r.audio).catch(() => {}); } // 손님 이름이 든 말은 남기지 않는다
         t.first = '';
@@ -2052,7 +2113,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 setVoice(voiceOn); resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 95;
+const VERSION = 96;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
@@ -2071,7 +2132,7 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
 </script>
 <script src="robot.js?v=38"></script>
 <script src="map.js?v=23"></script>
-<script src="name.js?v=4"></script>
+<script src="name.js?v=6"></script>
 <script src="watch.js?v=3"></script>
 </body>
 </html>
