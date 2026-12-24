@@ -100,7 +100,7 @@ function onLine(s) {
     const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] - trim ? (now1.still || 0) + 1 : 0;
     now1 = {still, pan:+p[1], nod:+p[2] - trim, moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), heading:p[7] === undefined ? undefined : +p[7] / 10, at:Date.now()};
     if (on && !finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}${power.level ? ' · 허브 배터리 ' + power.level : ''}`, true);
-  } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3])) : moveDone ? moveDone({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}) : walked(p[1], +p[2]); } // 멈춘 뒤 늦게 온 것도 자리에 더한다
+  } else if (p[0] === 'M') { log('허브: ' + s); p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3]), glideDone?.({went:+p[2], why:p[3], gyro:+p[4] || 0})) : moveDone ? moveDone({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}) : walked(p[1], +p[2]); } // 멈춘 뒤 늦게 온 것도 자리에 더한다
   else if (p[0] === 'W') { tune = {left:+p[1], right:+p[2], gyro:+p[3] / 10, wheel:+p[4] / 10, track:+p[5] / 10, spin:+p[6] / 1000}; tuneCame?.(tune); }
   else if (p[0] === 'B') powerCame(+p[1], p[2] === '1');
   else if (p[0] === 'E') {
@@ -248,6 +248,26 @@ async function wheel(kind, value) {                          // D: 앞(+)뒤(-) 
   if (kind === 'T') facing1 += got.went;
   return got;
 }
+/* 서지 않고 길게 달리기. mm만큼 가거나, 앞이 막히거나, steer 가 null 을 돌려줄 때까지. steer(간 거리)는 도는 속도(도/초, 왼쪽 +)를 돌려준다.
+   허브의 V(따라가기) 명령이라 앞 45cm에서는 허브가 스스로 더 안 가고, 바닥 끝과 걸림도 허브가 멈춘다 */
+let glideDone = null;
+async function glide(mm, steer) {
+  if (!canFollow) return wheel('D', Math.min(mm, 400));      // 옛 허브 코드
+  check(); if (power.empty) return {went:0, why:'empty'};
+  for (const from = Date.now(); now1.moving && Date.now() - from < 1500;) await pause(30);
+  let got = null, near = false; glideDone = r => { got = r; };
+  const speed = pace || 140, from = Date.now(), born = now1.at;
+  try {
+    while (!got) {
+      const went = now1.at > born && now1.moving ? Math.abs(now1.went) : 0, turn = steer ? steer(went) : 0;
+      near = now1.front < 480; if (near || turn === null || went > mm - speed * .25 || Date.now() - from > mm / speed * 2000 + 3000) break;
+      roll(speed, turn); await pause(90);
+    }
+    brake(); for (const at = Date.now(); !got && Date.now() - at < 1500;) await pause(30);
+  } finally { glideDone = null; brake(); }
+  if (!got) return {went:0, why:Date.now() - from < 400 ? 'ok' : 'none', gyro:0}; // 달리기도 전에 막혔으면 허브가 알릴 것이 없다
+  return got.why === 'ok' && near ? {...got, why:'near'} : got.why === 'time' ? {...got, why:'ok'} : got;
+}
 /* 바퀴는 돌았는데 몸은 제자리인지. 허브는 바퀴가 멈춘 것(stuck)만 알아서 폰이 따로 본다.
    카메라 장면이 그대로이고, 앞까지의 거리(갈 때)나 자이로(돌 때)도 그대로일 때만 헛돈 것으로 본다. 벽처럼 밋밋한 장면이면 모른다 */
 const tiny = document.createElement('canvas'), tg = tiny.getContext('2d', {willReadFrequently:true}); tiny.width = 64; tiny.height = 48;
@@ -285,8 +305,8 @@ async function backOff(mm = BACK) {
 }
 /* 바퀴를 굴린다. 걸리거나 헛돌면 스스로 뒤로 빠져나와 본다. 빠져나오면 앞으로 가던 것은 앞이 막힌 것('near', freed)으로 알리고, 돌던 것은 한 번 더 돌아 본다.
    못 빠져나오거나 1분 안에 네 번째 걸리면 'stuck': 부른 쪽이 도와 달라고 한다 */
-async function rove(kind, value) {
-  let r = await wheel(kind, value);
+async function rove(kind, value, steer) {                    // G: 서지 않고 길게 앞으로
+  let r = kind === 'G' ? await glide(value, steer) : await wheel(kind, value);
   if (kind === 'T' && Math.abs(r.went) >= 20 && !tuneCame) { // 돌 때 한쪽 바퀴만 돌았는지. 허브는 자이로만 맞으면 다 돈 것으로 안다
     const t = await askTune(), [l, m] = t ? [Math.abs(t.left), Math.abs(t.right)] : [1, 1];
     if (Math.min(l, m) < Math.max(l, m) * .6) {              // 한쪽이 버티고 있다. 조금 물러나 자리를 바꾸고, 1분 안에 세 번이면 그만하고 말한다
@@ -300,7 +320,7 @@ async function rove(kind, value) {
   freed = freed.filter(t => Date.now() - t < 60e3);
   if (kind === 'D' && value < 0 || freed.length >= 3 || !await backOff()) return {...r, why:'stuck'};
   freed.push(Date.now()); if (freed.length === 1) robotFace.say(line1('freed'), true);
-  if (kind === 'D') return {...r, went:0, why:'near', freed:true};
+  if (kind !== 'T') return {...r, went:0, why:'near', freed:true};
   r = await wheel(kind, value - went); return jammed(r.why) ? {...r, why:'stuck'} : {...r, went:r.went + went, freed:true};
 }
 
