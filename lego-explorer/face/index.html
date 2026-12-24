@@ -1227,10 +1227,12 @@ function hearOrder(o) {
   note(`폰이 들은 말: ${ORDERS[o.word]} (닮음 ${Math.round(o.score * 100)})`);
   if (busy() || card || mum && !myTurn(Date.now())) return;
   if (!myTurn(o.at) && !freeOrder(ORDERS[o.word])) return showWhy('aside', '저한테 한 말이면 "두기야"를 앞에 붙여 주세요.');
-  waitingOrder = o; if (o.word === 'stop' || hushed()) doOrder();
+  waitingOrder = o; if (o.word === 'stop') doOrder();
 }
 function tendOrder() {
-  const o = waitingOrder; if (!o || Date.now() - o.at < 1500) return;
+  const o = waitingOrder, age = o ? Date.now() - o.at : 0; if (!o || age < 700) return;
+  const named = Math.max(robotFace.calledAt || 0, nameEar.calledAt || 0); if (named > o.at - 1200 && named < o.at + 700) { waitingOrder = null; return; } // "두기야"를 동작 말로 잘못 들은 것이다
+  if (age < 1500 && !hushed()) return;
   if (Date.now() - o.at > 15000) { waitingOrder = null; return; }
   if (hushed() || !ear || ear.wake || !ear.asking && !ear.spoke) doOrder(); // 녹음하거나 서버가 듣는 중이면 그 결과를 기다린다
 }
@@ -2113,7 +2115,7 @@ window.robotFace = {set:setMood, say:(...x) => { stir(); say(...x); }, moods:ORD
 setVoice(voiceOn); resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 101;
+const VERSION = 102;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
@@ -2132,7 +2134,7 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
 </script>
 <script src="robot.js?v=41"></script>
 <script src="map.js?v=26"></script>
-<script src="name.js?v=6"></script>
+<script src="name.js?v=7"></script>
 <script src="watch.js?v=3"></script>
 </body>
 </html>

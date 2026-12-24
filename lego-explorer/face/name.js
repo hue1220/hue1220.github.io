@@ -9,7 +9,7 @@ window.nameEar = (() => {
   const NEAR = .4, QUIET = .3;                             // NEAR: 이만큼 닮으면 적어 둔다, QUIET: 부르기 바로 앞이 이보다 조용해야 부른 것이다(이어지는 이야기 속의 비슷한 말을 거른다)
   me.load = () => waiting ||= (async () => {
     await window.loadOrt();
-    [mel, emb, net, wheels, cmd] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=3').then(r => r.json()), fetch('name/roll.json?v=2').then(r => r.json()), fetch('name/cmd.json?v=1').then(r => r.json())]);
+    [mel, emb, net, wheels, cmd] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=3').then(r => r.json()), fetch('name/roll.json?v=3').then(r => r.json()), fetch('name/cmd.json?v=2').then(r => r.json())]);
     const bin = s => Float32Array.from(new Int16Array(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer), x => x / 32767);
     for (const k of [net, wheels, cmd]) k.layers = k.layers.map(l => ({n:l.n, m:l.m, w:bin(l.w).map(x => x * l.s), b:l.b}));
     me.talk = me.talkLeast = wheels.talk; me.near = wheels.near; fresh(); me.ready = true;
@@ -33,8 +33,9 @@ window.nameEar = (() => {
   function listenOrder(got, t) {
     const n = cmd.words.length; me.human = got[n] > cmd.human ? me.human + 1 : 0; me.fedAt = t;
     cmd.words.forEach((word, i) => {
-      const level = t - gone < 10000 ? cmd.called : word === 'stop' ? cmd.stop : cmd.level; // 방금 불렀으면 조금 덜 닮아도 시킨 말로 본다
+      const level = word === 'back' ? cmd.back : t - gone < 10000 ? cmd.called : word === 'stop' ? cmd.stop : cmd.level; // 방금 불렀으면 조금 덜 닮아도 시킨 말로 본다
       held[i] = got[i] > level ? (held[i] || 0) + 1 : 0;
+      if (word !== 'stop' && t - gone < 1200) held[i] = 0;    // "두기야"의 소리가 아직 남아 있어 "뒤로 가"로 잘못 들을 수 있다. 바로 이어서 한 말은 서버가 받아쓴다
       if (held[i] === cmd.times && t - ordered > 1500) { ordered = t; me.order = {word, score:got[i], at:Date.now()}; me.onOrder?.(me.order); }
     });
   }
@@ -100,7 +101,7 @@ window.nameEar = (() => {
     source.connect(node); node.connect(mute);
   };
   me.learn = real => { me.talk = real ? Math.max(me.talkLeast, me.talk - .03) : Math.min(.93, me.talk + .03); }; // 달리다 들은 것이 말이 아니었으면 이 집 바퀴 소리에 맞게 조금 까다로워지고, 말이었으면 되돌아온다
-  me.missed = wrong => { me.near = wrong ? Math.min(.6, me.near + .03) : wheels.near; }; // 비슷한 소리에 섰는데 부른 것이 아니었으면(wrong) 조금 까다로워지고, 불렀으면 되돌아온다
+  me.missed = wrong => { me.near = wrong ? Math.min(.5, me.near + .02) : wheels.near; }; // 비슷한 소리에 섰는데 부른 것이 아니었으면(wrong) 조금 까다로워지고, 불렀으면 되돌아온다
   me.stop = () => { if (node) { node.disconnect(); if (node.port) node.port.onmessage = null; node.onaudioprocess = null; } mute?.disconnect(); node = mute = from = null; me.on = false; if (me.ready) fresh(); };
   return me;
 })();
