@@ -1283,7 +1283,7 @@ async function stars(q, plan) {                              // 한 바퀴 둘�
     w.i = i + 1; if (i < 5) await turnRead(turnTo(w.th + 60 * w.way * (i + 1) - th), (went, f) => add(th + went, f));
   }
   for (const from = Date.now(); asked.some(a => !a.ok) && Date.now() - from < 7000;) await k.pause(50);
-  const hint = map.plan && linkOf().back(p), door1 = plan.door(q.seek), near1 = !!hint && Math.hypot(hint.x - door1.x, hint.y - door1.y) < 1800, nearDoor = q.notIn === 1 ? false : near1 || q.stars > 1 || new Set(seen.map(o => o.id).filter(id => sameRoom(plan.o.marks.find(m => m.id === id)?.room || '', q.seek))).size > 1; if (nearDoor && !q.nearLoc) { q.nearLoc = true; q.loc = null; } // 문 가까이까지 갔거나, 그 방 물건이 두 가지 넘게 보이거나, 한 번 봐서 몰랐으면 이미 그 방 안일 수도 있다
+  const hint = map.plan && linkOf().back(p), door1 = plan.door(q.seek), near1 = !!hint && Math.hypot(hint.x - door1.x, hint.y - door1.y) < 1800, nearDoor = q.notIn > 0 || near1 || q.stars > 1 || new Set(seen.map(o => o.id).filter(id => sameRoom(plan.o.marks.find(m => m.id === id)?.room || '', q.seek))).size > 1; if (nearDoor && !q.nearLoc) { q.nearLoc = true; q.loc = null; } // 문 가까이까지 갔거나, 그 방 물건이 두 가지 넘게 보이거나, 한 번 봐서 몰랐으면 이미 그 방 안일 수도 있다
   if (!q.loc || q.locMade !== map.made) { q.loc = new window.dugiPlan.Locator(plan, plan.door(q.seek).from, nearDoor ? q.seek : ''); q.locMade = map.made; } else q.loc.move(q.locAt, p);
   const L = q.loc, folk = w.folk, one = {}; q.part = null; for (const s of seen) (one[s.id] ||= []).push(s); // 같은 단서가 옆 사진에도 보이면 하나로
   const marks = []; for (const id in one) { const g = one[id].map(s => turnTo(s.th - p.th)); while (g.length) { const a = g.shift(), near = [a]; for (let i = g.length; i--;) if (Math.abs(turnTo(g[i] - a)) < 25) near.push(g.splice(i, 1)[0]); marks.push({id, a:a + near.reduce((s, b) => s + turnTo(b - a), 0) / near.length}); } }
@@ -1386,7 +1386,7 @@ async function byPlan(q, plan) {                             // 한 걸음. 도�
     }
   }
   const L = linkOf(), here = L.back(p), inRoom = plan.roomAt(here.x, here.y), out = inRoom && !sameRoom(inRoom, q.seek) && !sameRoom(inRoom, door.from) && plan.door(inRoom);
-  if (sameRoom(inRoom, q.seek) && q.linked && map.plan.conf > .6) { log(`이미 ${q.seek} 안`); q.within = q.guess = true; return settleIn(q, plan); }
+  if (sameRoom(inRoom, q.seek) && q.linked && map.plan.conf > .6) { log(`이미 ${q.seek} 안`); q.within = q.guess = true; if (q.stars > (q.proofAt || 0) && q.notIn) q.proof = true; /* 다시 별을 봐도 그 방 물건 두 가지로 그 방이라고 나왔다 */ return settleIn(q, plan); }
   if (out && sameRoom(out.from, door.from)) { log(`${inRoom}에서 먼저 나가기`); if (!await viaPlan(plan, out, true)) return again(q); }
   const g = gateOf(door, L); log(`평면도 길: ${q.seek} 문 ${Math.round(farFrom(g) / 10)}cm`); const gate = await viaPlan(plan, door, false); if (!gate) return again(q); q.guess = false; q.gate = gate; const L2 = linkOf(); await kit().ready(900); // 밝은 곳에서 어두운 방으로 들어왔다. 카메라 밝기가 맞을 때까지
   q.within = true; return settleIn(q, plan);
@@ -1412,7 +1412,11 @@ async function settleIn(q, plan) {
       const a = turnTo(to.th - p.th); if (Math.abs(a) > 10) await step('T', a); for (const pan of [0, 40]) if (!hit) { await kit().headTo(pan, 0); hit = (await cuesNow(cue))[0]; } await kit().headTo(0, Math.min(carry(), 10));
     }
   } finally { stayIn = null; }
-  if (q.guess && !(hit && hit.k !== 'hue')) { log(`${q.seek}인 줄 알았는데 단서가 안 보여 다시 별 보기`); q.within = q.guess = q.linked = false; q.settles = 0; q.loc = null; q.nearLoc = true; q.notIn = (q.notIn || 0) + 1; map.plan.sure = false; return true; } // 문을 지난 적이 없으면 눈으로 봐야 믿는다
+  const sure1 = () => q.proof || hit && hit.k !== 'hue';
+  if (!sure1() && cue.ks.length && (q.notIn || 0) < 3) { // 셈으로만 문을 지난 것은 믿지 않는다(12/25 13:55 실물: 거실에서 문을 지났다고 셈하고 도착이라고 함). 두 번 더 돌아보며 그 방의 물건을 찾는다
+    for (let i = 0; i < 2 && !sure1(); i++) { await step('T', 120); for (const pan of [0, 40, -40]) { await kit().headTo(pan, Math.min(carry(), 10)); hit = (await cuesNow(cue)).find(o => o.k !== 'hue'); if (hit) break; } await kit().headTo(0, carry()); }
+  }
+  if (!sure1() && cue.ks.length && (q.notIn || 0) < 3) { log(`${q.seek}인 줄 알았는데 단서가 안 보여 다시 별 보기`); q.within = q.guess = q.linked = false; q.settles = 0; q.loc = null; q.nearLoc = true; q.notIn = (q.notIn || 0) + 1; q.proofAt = q.stars; q.gate = q.t = null; map.plan.sure = false; return true; } // 문을 지난 적이 없으면 눈으로 봐야 믿는다
   if (left1 > 800 && q.settles < 3 && !(hit && hit.k !== 'hue' && hit.far < 1200)) { log('아직 멀어서 더 가 봄'); return true; }
   if (hit) q.t = hit; log(`${q.seek} 안${hit ? ', ' + cueName(hit) + ' 보임' : ', 단서는 안 보이지만 평면도의 문을 지났음'}`);
   await arrived(q); return true;
