@@ -9,7 +9,7 @@ window.nameEar = (() => {
   const NEAR = .4, QUIET = .3, CLEAR = .012, FAINT = .008, SURE = .85;                             // NEAR: 이만큼 닮으면 적어 둔다, QUIET: 부르기 바로 앞이 이보다 조용해야 부른 것이다(이어지는 이야기 속의 비슷한 말을 거른다)
   me.load = () => waiting ||= (async () => {
     await window.loadOrt();
-    [mel, emb, net, wheels, cmd] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=4').then(r => r.json()), fetch('name/roll.json?v=4').then(r => r.json()), fetch('name/cmd.json?v=3').then(r => r.json())]);
+    [mel, emb, net, wheels, cmd] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=4').then(r => r.json()), fetch('name/roll.json?v=4').then(r => r.json()), fetch('name/cmd.json?v=4').then(r => r.json())]);
     const bin = s => Float32Array.from(new Int16Array(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer), x => x / 32767);
     for (const k of [net, wheels, cmd]) k.layers = k.layers.map(l => ({n:l.n, m:l.m, w:bin(l.w).map(x => x * l.s), b:l.b}));
     me.talk = me.talkLeast = wheels.talk; me.near = wheels.near; fresh(); me.ready = true;
