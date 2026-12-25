@@ -98,6 +98,7 @@ function order(text) {
   const o = get(() => JSON.parse(text)); if (!o) return;
   if (o.t === 'eye') { eye = o.on === true; dot.hidden = !eye; }
   else if (o.t === 'do') { let a; try { a = obey(o.key); } catch (e) { a = {ok:false, say:'폰에서 문제가 생겼어요: ' + e.message}; } put({t:'did', n:o.n, ...a}); status(); }
+  else if (o.t === 'rc') get(() => dugiRemote.set(o, () => { waitingOrder = null; mark('관제 화면 리모컨으로 몲'); quitAll(); }, (say, bad) => put({t:'rc', say, bad:!!bad})));
   else if (o.t === 'deaf') { deafen(o.on === true); status(); }
   else if (o.t === 'bye') close();
 }
@@ -105,13 +106,15 @@ function order(text) {
 /* ── PC의 지시 단추 (12/25 사용자: 소음 때문에 말로 시키기 어려워서) ── */
 const TELL = {room:'안방으로 들어가', out:'거실로 나와', come:'이리 와', go:'계속해', stop:'멈춰'};
 let held = null;                                             // 단추로 멈춘 방 찾아가기. "계속"을 누르면 다시 간다
+const quitAll = () => { held = trip() || held; get(() => quitJobs()); get(() => brake()); get(() => robotFace.move('두기야 그만해')); get(() => window.yunaCar.stop()); get(() => window.yunaCar.onstop()); }; // "멈춰"라고 하면 20초 뒤에 저절로 이어 가므로 "그만해"로 아주 멈춘다
+const trip = () => get(() => { const map = window.dugiMap, q = map.want && map.errand; return q && !q.done && (q.seek || q.out) ? q : null; });
 function obey(key) {
   const text = Object.hasOwn(TELL, key) ? TELL[key] : ''; if (!text) return {ok:false, say:'모르는 지시예요.'};
-  const car = window.yunaCar, map = window.dugiMap, trip = () => get(() => { const q = map.want && map.errand; return q && !q.done && (q.seek || q.out) ? q : null; });
+  const car = window.yunaCar, map = window.dugiMap;
   const stamp = new Date().toTimeString().slice(3, 8); get(() => car.log.push(`${stamp} 관제 화면에서 시킴: ${text}`)); mark('관제 화면에서 시킴: ' + text);
   get(() => { waitingOrder = null; });                       // 조금 전에 말로 들은 것이 뒤늦게 끼어들지 않게
   if (key === 'stop') {
-    held = trip() || held; get(() => quitJobs()); get(() => brake()); get(() => robotFace.move('두기야 그만해')); get(() => car.stop()); get(() => car.onstop()); // "멈춰"라고 하면 20초 뒤에 저절로 이어 가므로 "그만해"로 아주 멈춘다
+    quitAll();
     get(() => showWords('멈췄어요.')); return {ok:true, say:'멈췄어요.'};
   }
   if (!get(() => car.on)) return {ok:false, say:'탐사차와 이어지지 않았어요. 폰에서 허브를 먼저 이어 주세요.'};
@@ -161,7 +164,7 @@ function status() {
     pos:get(() => map.placed) && pos ? {x:Math.round(pos.x), y:Math.round(pos.y), th:Math.round(pos.th)} : null,
     stage:get(() => stage, ''), mum:!!get(() => mum), ear:get(() => nowDoing(), ''), mic:!!get(() => ear && ear.mic), heard:get(() => ear && ear.heard) || get(() => robotFace.heard, '') || '',
     talking:!!get(() => speech.on), said:get(() => speech.text, '') || '', here:!!p.here, who:p.who || '', dist:p.here ? p.dist : 0, side:p.here ? p.side : 0,
-    cam:!!get(() => cam), eye, can:true, deaf});
+    cam:!!get(() => cam), eye, can:true, deaf, rc:!!window.dugiRemote, tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
 }
 
 /* ── 기록: 탐사차 기록과 듣기·얼굴 기록 ── */

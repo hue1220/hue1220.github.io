@@ -56,7 +56,7 @@ setInterval(showLog, 700);
 /* ── 허브와 말하기. 블루투스 쓰기는 한 번에 하나씩만 할 수 있어 줄을 세운다 ── */
 const SERVICE = 'c5f50001-8280-46da-89f4-6d8051e4aeef', CONTROL = 'c5f50002-8280-46da-89f4-6d8051e4aeef';
 let device = null, control = null, queue = [], writing = false, text = '', running = false, heartbeat = 0, turnNo = 0;
-let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, hasFloor = false, canPose = false, canNear = false, halt = false;
+let on = false, helloCame = null, saved = {pan:0, nod:0}, canDrive = false, canFollow = false, hasFloor = false, canPose = false, canNear = false, canTug = false, halt = false;
 let now1 = {pan:0, nod:0, moving:false, front:2000, at:0}, moveDone = null, headStuck = false;
 // 카메라가 정면을 보려면 허브가 아는 0도보다 얼마나 더 들어야 하는지(도). 폰에서만 셈하므로 허브 코드는 그대로다
 let trim = 0; try { trim = clamp(+localStorage.getItem('dugiNod') || 0, 0, 20); } catch (e) {}
@@ -99,12 +99,12 @@ function onEvent(e) {
 }
 function onLine(s) {
   const p = s.split(',');
-  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; canPose = p[5]?.[4] === '1'; canNear = p[5]?.[5] === '1'; canFast = p[5]?.[6] === '1'; saved.away = p[6] ? +p[6] : null; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
+  if (p[0] === 'H') { saved = {pan:+p[2], nod:+p[3]}; canDrive = (p[5] || '')[0] === '1'; canFollow = canDrive && p[5][2] === '1'; hasFloor = p[5]?.[3] === '1'; canPose = p[5]?.[4] === '1'; canNear = p[5]?.[5] === '1'; canFast = p[5]?.[6] === '1'; canTug = p[5]?.[7] === '1'; saved.away = p[6] ? +p[6] : null; helloCame?.(p[4] === '2' ? 'ok' : 'old'); }
   else if (p[0] === 'S') {
     const still = p[3] !== '1' && now1.pan === +p[1] && now1.nod === +p[2] - trim ? (now1.still || 0) + 1 : 0;
     now1 = {still, pan:+p[1], nod:+p[2] - trim, moving:p[3] === '1', front:p[4] === undefined ? 2000 : +p[4], floor:+(p[5] ?? -1), went:+(p[6] ?? 0), heading:p[7] === undefined ? undefined : +p[7] / 10, at:Date.now()};
     if (on && !finding && !box.hidden && !shown) line(`연결됨 · 앞까지 ${now1.front >= 2000 ? '2m 넘음' : Math.round(now1.front / 10) + 'cm'}${power.level ? ' · 허브 배터리 ' + power.level : ''}`, true);
-  } else if (p[0] === 'M') { log('허브: ' + s); now1.moving = false; /* 다음 소식(0.25초 뒤)을 기다리지 않고 바로 이어서 움직인다 */ p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3]), glideDone?.({went:+p[2], why:p[3], gyro:+p[4] || 0})) : moveDone ? moveDone({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}) : walked(p[1], +p[2]); } // 멈춘 뒤 늦게 온 것도 자리에 더한다
+  } else if (p[0] === 'M') { log('허브: ' + s); now1.moving = false; /* 다음 소식(0.25초 뒤)을 기다리지 않고 바로 이어서 움직인다 */ p[1] === 'V' ? (walked('V', +p[2], +p[4] || 0), rollEnd(p[3]), glideDone?.({went:+p[2], why:p[3], gyro:+p[4] || 0})) : moveDone ? moveDone({went:+p[2], why:p[3], gyro:p[4] === undefined ? null : +p[4]}) : walked(p[1] === 'U' ? 'V' : p[1], +p[2], p[1] === 'U' ? +p[4] || 0 : 0); window.yunaCar?.onmove?.(p[1], p[3]); } // 멈춘 뒤 늦게 온 것도 자리에 더한다
   else if (p[0] === 'W') { tune = {left:+p[1], right:+p[2], gyro:+p[3] / 10, wheel:+p[4] / 10, track:+p[5] / 10, spin:+p[6] / 1000}; tuneCame?.(tune); }
   else if (p[0] === 'B') powerCame(+p[1], p[2] === '1');
   else if (p[0] === 'E') {
@@ -1926,7 +1926,8 @@ addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
 window.yunaCar = {get on() { return on; }, get finding() { return finding; }, get coming() { return coming; }, speedWords, get staying() { return staying(); }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll,
   // map.js(집을 돌아다니며 지도 그리기)가 쓰는 것. 사용자가 멈추라고 하면 onstop 을 부른다
-  words:t => moveWords(t || ''), kit:{headTo, lookTo, stayTurned, rove, backOff, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready, copyOf, askWhat, LENS, get canNear() { return canNear; },
+  words:t => moveWords(t || ''), kit:{headTo, lookTo, stayTurned, rove, backOff, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready, copyOf, askWhat, LENS, get canNear() { return canNear; }, nodTo, get canTug() { return canTug; }, get clogged() { return queue.length > 0; }, unsend(kinds) { queue = queue.filter(j => j.bytes[0] !== 6 || !kinds.includes(String.fromCharCode(j.bytes[1]))); }, // 뒤의 넷은 remote.js(리모컨)
+   
     get eyes() { return !!(things && camera()); },
     get canGo() { return canGo(); }, get canDrive() { return canDrive; }, get hasFloor() { return hasFloor; }, get busy() { return finding || !!act.busy || rolling || scanning || coming; }}};
 }

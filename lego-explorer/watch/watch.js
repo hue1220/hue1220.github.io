@@ -63,6 +63,7 @@ function take(b) {
     const o = JSON.parse(new TextDecoder().decode(whole));
     if (o.t === 's') { fresh = o; walk(o.pos); facts(); draw(); buttons(); }
     else if (o.t === 'did') did(o);
+    else if (o.t === 'rc') rcSay(o.say, o.bad);
     else if (o.t === 'old') { olds = o.list || []; showLog(); }
     else if (o.t === 'map') { plan = o.none ? null : o; cells = plan && unpack(plan); draw(); }
     else if (o.t === 'log') { join(carLog, o.car); join(faceLog, o.face); showLog(); }
@@ -169,6 +170,7 @@ const answerSay = (text, bad) => { $('did').textContent = text; $('did').classNa
 function buttons() {
   const up = !!ch && !!fresh, can = up && fresh.can; for (const b of keys) b.disabled = !can || b.dataset.do !== 'stop' && !fresh.on; $('deaf').disabled = !can;
   const deaf = !!(can && fresh.deaf); $('deaf').classList.toggle('on', deaf); $('deaf').setAttribute('aria-pressed', deaf); $('deaf').textContent = deaf ? '말소리 다시 듣기' : '말소리 무시';
+  rcButtons();
   const why = !up ? '두기와 이어지면 단추로 시킬 수 있어요.' : !can ? '폰에서 앱을 닫았다가 다시 열면 단추를 쓸 수 있어요.' : !fresh.on ? '폰에서 탐사차(허브)를 이으면 시킬 수 있어요.' : '';
   if (why) { answerSay(why); $('did').dataset.idle = 1; } else if ($('did').dataset.idle) { delete $('did').dataset.idle; answerSay('단추를 누르면 바로 시켜요.'); }
 }
@@ -178,6 +180,38 @@ function order(key, name) {
 }
 function did(o) { if (o.n !== sentNo) return; clearTimeout(waitDid); answerSay(`"${asked}" ${o.ok ? '받았어요' : '못 했어요'}: ${o.say}`, !o.ok); }
 for (const b of keys) b.onclick = () => order(b.dataset.do, b.textContent);
+
+/* ── 리모컨. 누르고 있는 단추를 0.12초마다 보낸다. 떼거나 이 창을 떠나면 바로 멈춘다 ── */
+const holds = [...document.querySelectorAll('#rc [data-hold]')], forces = [...document.querySelectorAll('#force button')], held = new Set(); let force = 3, rcLast = 0, rcTimer = 0;
+const KEYS = {ArrowUp:'x1', ArrowDown:'x-1', ArrowLeft:'y1', ArrowRight:'y-1', KeyW:'n1', KeyS:'n-1', KeyA:'p1', KeyD:'p-1'};
+const rcCan = () => !!ch && !!fresh?.on && !!fresh.rc, RCHINT = '누르고 있는 동안만 움직이고, 떼면 멈춰요.';
+function rcSay(text, bad) { $('rcsay').textContent = text; $('rcsay').className = bad ? 'warn' : ''; }
+function rcSend() {
+  const o = {t:'rc', x:0, y:0, p:0, n:0, f:force}; for (const h of held) o[h[0]] += +h.slice(1);
+  const any = o.x || o.y || o.p || o.n; if (any) rcLast = Date.now(); else if (Date.now() - rcLast > 400) { clearInterval(rcTimer); rcTimer = 0; return; } // 떼었다는 소식은 몇 번 더 보낸다
+  try { ch.send(JSON.stringify(o)); } catch (e) {}
+}
+function hold(h, on) {
+  if (on === held.has(h) || on && !rcCan()) return; on ? held.add(h) : held.delete(h); if (on) rcSay(RCHINT);
+  for (const b of holds) b.classList.toggle('down', held.has(b.dataset.hold)); rcSend(); if (!rcTimer) rcTimer = setInterval(rcSend, 120);
+}
+const letGo = () => { for (const h of [...held]) hold(h, false); };
+for (const b of holds) {
+  b.onpointerdown = e => { if (e.button) return; e.preventDefault(); b.setPointerCapture(e.pointerId); hold(b.dataset.hold, true); };
+  b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => hold(b.dataset.hold, false); b.oncontextmenu = e => e.preventDefault();
+}
+const typing = e => e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $('main').hidden;
+addEventListener('keydown', e => { if (typing(e)) return; if (e.code === 'Space' && rcTimer) { e.preventDefault(); return void halt1(); } if (KEYS[e.code]) { e.preventDefault(); if (!e.repeat) hold(KEYS[e.code], true); } });
+addEventListener('keyup', e => { if (KEYS[e.code]) hold(KEYS[e.code], false); });
+addEventListener('blur', letGo); addEventListener('pagehide', letGo); document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
+const halt1 = () => { letGo(); order('stop', '멈춰'); }; $('halt').onclick = halt1;
+for (const b of forces) b.onclick = () => { force = +b.dataset.power; for (const f of forces) { f.classList.toggle('on', f === b); f.setAttribute('aria-pressed', f === b); } };
+let rcWas = null;
+function rcButtons() {
+  const can = rcCan(), state = !ch || !fresh ? 'off' : !fresh.can || !fresh.rc ? 'old' : !fresh.on ? 'nohub' : fresh.tug ? 'ok' : 'oldhub'; for (const b of holds) b.disabled = !can; $('halt').disabled = !(ch && fresh?.can); for (const b of forces) b.disabled = state === 'oldhub';
+  if (!can) letGo(); if (state === rcWas) return; rcWas = state;
+  rcSay({off:'두기와 이어지면 쓸 수 있어요.', old:'폰에서 앱을 닫았다가 다시 열면 쓸 수 있어요.', nohub:'폰에서 탐사차(허브)를 이으면 쓸 수 있어요.', ok:RCHINT, oldhub:RCHINT + ' 힘 상과 중은 허브에 새 코드를 넣으면 고를 수 있어요.'}[state]);
+}
 function tellDeaf() { try { ch?.send(JSON.stringify({t:'deaf', on:wantDeaf})); } catch (e) {} }
 $('deaf').onclick = () => { wantDeaf = !fresh?.deaf; tellDeaf(); };
 
