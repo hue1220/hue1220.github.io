@@ -13,7 +13,7 @@ async function ask(body) {
 /* ── 잇기. 서버의 하루 쓰기 횟수를 아끼려고 저절로는 네 번까지만 다시 해 보고, 그다음은 단추를 기다린다 ── */
 const GAPS = [3e3, 30e3, 120e3, 300e3], LOOK = [12, 18, 24, 32, 44];
 let pc = null, ch = null, turn = 0, tries = 0, retry = 0, lastAt = 0;
-function drop() { clearTimeout(retry); retry = 0; const p = pc; pc = ch = null; if (p) { p.onconnectionstatechange = null; p.close(); } fresh = null; parts = []; draw(); facts(); eyeOff(); }
+function drop() { clearTimeout(retry); retry = 0; const p = pc; pc = ch = null; if (p) { p.onconnectionstatechange = null; p.close(); } fresh = null; parts = []; draw(); facts(); eyeOff(); buttons(); }
 function fail(text, again = true) {
   drop(); $('again').hidden = false;
   if (again && tries < GAPS.length) { const ms = GAPS[tries++]; say(`${text} ${ms < 60e3 ? ms / 1000 + '초' : ms / 60e3 + '분'} 뒤에 다시 해 볼게요.`); retry = setTimeout(link, ms); }
@@ -23,7 +23,7 @@ async function link() {
   const me = ++turn, mine = () => me === turn; drop(); $('again').hidden = true; say('두기를 부르고 있어요. 20초쯤 걸려요.');
   const p = pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]}), c = p.createDataChannel('dugi');
   c.binaryType = 'arraybuffer';
-  c.onopen = () => { if (!mine()) return; ch = c; tries = 0; lastAt = Date.now(); say('두기와 이어졌어요.', true); if (wantEye) tellEye(); };
+  c.onopen = () => { if (!mine()) return; ch = c; tries = 0; lastAt = Date.now(); say('두기와 이어졌어요.', true); if (wantEye) tellEye(); if (wantDeaf) tellDeaf(); };
   c.onmessage = e => { if (mine()) take(new Uint8Array(e.data)); };
   c.onclose = () => { if (mine() && ch) fail('두기와 끊겼어요.'); };
   p.onconnectionstatechange = () => { if (mine() && p.connectionState === 'failed') fail(ch ? '두기와 끊겼어요.' : '두기를 찾았지만 바로 이을 수 없었어요. PC와 폰이 같은 와이파이인지 봐 주세요.'); };
@@ -61,7 +61,8 @@ function take(b) {
   try {
     const whole = new Uint8Array(all.reduce((n, x) => n + x.length, 0)); let n = 0; for (const x of all) { whole.set(x, n); n += x.length; }
     const o = JSON.parse(new TextDecoder().decode(whole));
-    if (o.t === 's') { fresh = o; walk(o.pos); facts(); draw(); }
+    if (o.t === 's') { fresh = o; walk(o.pos); facts(); draw(); buttons(); }
+    else if (o.t === 'did') did(o);
     else if (o.t === 'old') { olds = o.list || []; showLog(); }
     else if (o.t === 'map') { plan = o.none ? null : o; cells = plan && unpack(plan); draw(); }
     else if (o.t === 'log') { join(carLog, o.car); join(faceLog, o.face); showLog(); }
@@ -92,7 +93,7 @@ function rows(s) {
     if (old) out.push(['허브 소식', `${Math.round(s.fresh / 1000)}초째 없음`, 'bad']);
   }
   out.push(['보이는 얼굴', s.here ? `${s.who || '누구인지 모름'}, ${(s.dist / 1000).toFixed(1)}m쯤` : '없음', '']);
-  out.push(['귀', (s.mum ? '조용히 하는 중. ' : '') + s.ear.replace(/^[\s·]+/, ''), '']);
+  out.push(['귀', s.deaf ? '말소리 무시 중. 단추와 화면 톡만 들어요' : (s.mum ? '조용히 하는 중. ' : '') + s.ear.replace(/^[\s·]+/, ''), '']);
   out.push(['들은 말', s.heard || '아직 없음', '']);
   out.push([s.talking ? '하는 말' : '마지막 한 말', s.said || '아직 없음', '']);
   out.push(['폰', s.late < 40 ? '여유 있음' : s.late < 150 ? '조금 바쁨' : `많이 바쁨 (${s.late}ms 늦음)`, s.late < 150 ? '' : 'warn']);
@@ -162,6 +163,24 @@ $('copy').onclick = async () => {
   const ok = await navigator.clipboard.writeText(text).then(() => true, () => false); $('copy').textContent = ok ? '복사했어요' : '복사 안 됨'; setTimeout(() => { $('copy').textContent = '복사'; }, 2000);
 };
 
+/* ── 지시 단추. 폰이 받았다고 답할 때까지 기다렸다가 그 답을 보여 준다 ── */
+const keys = [...document.querySelectorAll('#orders [data-do]')]; let sentNo = 0, waitDid = 0, asked = '', wantDeaf = false;
+const answerSay = (text, bad) => { $('did').textContent = text; $('did').className = bad ? 'warn' : ''; };
+function buttons() {
+  const up = !!ch && !!fresh, can = up && fresh.can; for (const b of keys) b.disabled = !can || b.dataset.do !== 'stop' && !fresh.on; $('deaf').disabled = !can;
+  const deaf = !!(can && fresh.deaf); $('deaf').classList.toggle('on', deaf); $('deaf').setAttribute('aria-pressed', deaf); $('deaf').textContent = deaf ? '말소리 다시 듣기' : '말소리 무시';
+  const why = !up ? '두기와 이어지면 단추로 시킬 수 있어요.' : !can ? '폰에서 앱을 닫았다가 다시 열면 단추를 쓸 수 있어요.' : !fresh.on ? '폰에서 탐사차(허브)를 이으면 시킬 수 있어요.' : '';
+  if (why) { answerSay(why); $('did').dataset.idle = 1; } else if ($('did').dataset.idle) { delete $('did').dataset.idle; answerSay('단추를 누르면 바로 시켜요.'); }
+}
+function order(key, name) {
+  const n = ++sentNo; try { ch.send(JSON.stringify({t:'do', n, key})); } catch (e) { return answerSay('보내지 못했어요.', true); }
+  answerSay(`"${name}" 보내는 중이에요.`); clearTimeout(waitDid); waitDid = setTimeout(() => answerSay(`"${name}"에 두기가 대답하지 않았어요. 다시 눌러 주세요.`, true), 3000); asked = name;
+}
+function did(o) { if (o.n !== sentNo) return; clearTimeout(waitDid); answerSay(`"${asked}" ${o.ok ? '받았어요' : '못 했어요'}: ${o.say}`, !o.ok); }
+for (const b of keys) b.onclick = () => order(b.dataset.do, b.textContent);
+function tellDeaf() { try { ch?.send(JSON.stringify({t:'deaf', on:wantDeaf})); } catch (e) {} }
+$('deaf').onclick = () => { wantDeaf = !fresh?.deaf; tellDeaf(); };
+
 /* ── 두기의 눈. 물건 이름은 폰이 쓰는 것과 같은 물건 찾기를 PC에서 돌려 붙인다(폰은 더 바빠지지 않는다) ── */
 let wantEye = false, finder = null, finderWait = null, painting = false, found = [];
 const eyeSay = text => { $('eye').hidden = true; $('eyeoff').hidden = false; $('eyeoff').textContent = text; };
@@ -188,8 +207,8 @@ async function showEye(blob) {
 }
 
 /* ── 암호 ── */
-function open() { $('pwbox').hidden = true; $('main').hidden = false; $('out').hidden = false; $('pwsay').textContent = ''; tries = 0; facts(); link(); }
-function forget() { password = ''; try { localStorage.removeItem(KEY); } catch (e) {} $('main').hidden = $('out').hidden = $('again').hidden = true; $('pwbox').hidden = false; $('pw').value = ''; say('가족 암호를 넣어 주세요.'); $('pw').focus(); }
+function open() { $('pwbox').hidden = true; $('main').hidden = $('orders').hidden = false; $('out').hidden = false; $('pwsay').textContent = ''; tries = 0; facts(); link(); }
+function forget() { password = ''; try { localStorage.removeItem(KEY); } catch (e) {} $('main').hidden = $('orders').hidden = $('out').hidden = $('again').hidden = true; $('pwbox').hidden = false; $('pw').value = ''; say('가족 암호를 넣어 주세요.'); $('pw').focus(); }
 $('pwform').onsubmit = e => { e.preventDefault(); password = $('pw').value.trim(); if (!password) return; try { localStorage.setItem(KEY, password); } catch (x) {} open(); };
 $('out').onclick = () => { turn++; drop(); forget(); };
 $('again').onclick = () => { tries = 0; link(); };

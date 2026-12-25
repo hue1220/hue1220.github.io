@@ -3,7 +3,8 @@
    서버에는 "PC가 부르는지"만 물어보고, 이어진 뒤의 자료는 폰에서 PC로 바로 간다(WebRTC, 암호화됨). PC와 서버에는 남기지 않는다.
    앱을 닫아도 까닭을 알 수 있게 최근 세 번의 글 기록만 이 폰 안(localStorage dugiLogs)에 남긴다.
    얼굴 정보는 보내지 않는다(누구인지 이름만). 카메라 장면은 PC에서 켰을 때만 보내고, 그동안 화면 구석에 작은 빨간 점을 켠다.
-   다른 파일의 값은 읽기만 한다. index.html, robot.js, map.js 를 고쳐 이름이 바뀌어도 그 칸만 빈다 */
+   다른 파일의 값은 읽기만 한다. index.html, robot.js, map.js 를 고쳐 이름이 바뀌어도 그 칸만 빈다
+   PC의 지시 단추는 정해 둔 다섯 가지뿐이고, 말로 시킨 것과 같은 길(robotFace.move)로 간다. 가족 암호로 이어진 PC에서만 온다 */
 {
 const POLL = 8000, SEE_MS = 250, PART = 15000;
 const ICE = [{urls:'stun:stun.cloudflare.com:3478'}];
@@ -96,8 +97,42 @@ function begin(me, ch) {
 function order(text) {
   const o = get(() => JSON.parse(text)); if (!o) return;
   if (o.t === 'eye') { eye = o.on === true; dot.hidden = !eye; }
+  else if (o.t === 'do') { let a; try { a = obey(o.key); } catch (e) { a = {ok:false, say:'폰에서 문제가 생겼어요: ' + e.message}; } put({t:'did', n:o.n, ...a}); status(); }
+  else if (o.t === 'deaf') { deafen(o.on === true); status(); }
   else if (o.t === 'bye') close();
 }
+
+/* ── PC의 지시 단추 (12/25 사용자: 소음 때문에 말로 시키기 어려워서) ── */
+const TELL = {room:'안방으로 들어가', out:'거실로 나와', come:'이리 와', go:'계속해', stop:'멈춰'};
+let held = null;                                             // 단추로 멈춘 방 찾아가기. "계속"을 누르면 다시 간다
+function obey(key) {
+  const text = Object.hasOwn(TELL, key) ? TELL[key] : ''; if (!text) return {ok:false, say:'모르는 지시예요.'};
+  const car = window.yunaCar, map = window.dugiMap, trip = () => get(() => { const q = map.want && map.errand; return q && !q.done && (q.seek || q.out) ? q : null; });
+  const stamp = new Date().toTimeString().slice(3, 8); get(() => car.log.push(`${stamp} 관제 화면에서 시킴: ${text}`)); mark('관제 화면에서 시킴: ' + text);
+  get(() => { waitingOrder = null; });                       // 조금 전에 말로 들은 것이 뒤늦게 끼어들지 않게
+  if (key === 'stop') {
+    held = trip() || held; get(() => quitJobs()); get(() => brake()); get(() => robotFace.move('멈춰')); get(() => car.stop()); get(() => car.onstop()); // onstop: 20초 뒤에 저절로 이어 가지 않게
+    get(() => showWords('멈췄어요.')); return {ok:true, say:'멈췄어요.'};
+  }
+  if (!get(() => car.on)) return {ok:false, say:'탐사차와 이어지지 않았어요. 폰에서 허브를 먼저 이어 주세요.'};
+  let said = text;
+  if (key === 'go') {
+    if (get(() => map.want)) return {ok:true, say:'이미 가고 있어요.'};
+    if (held) said = held.seek ? `${held.seek}으로 들어가` : TELL.out;
+  } else if (key !== 'go') get(() => quitJobs());
+  robotFace.heard = said; const a = robotFace.move('두기야 ' + said) || key === 'go' && robotFace.move('두기야 계속 탐사해'); // 이름을 붙여야 방을 찾아가던 중에도 새 지시로 듣는다
+  if (!a) return {ok:false, say:'지금은 할 수 없어요.'};
+  const ok = !['sad', 'curious'].includes(a.mood); if (ok) held = null; get(() => showWords(a.reply)); return {ok, say:a.reply};
+}
+/* "말소리 무시": 마이크를 끄고 단추와 화면 톡만 듣는다. PC와 끊긴 채 1분이 지나면 저절로 다시 듣는다 */
+let deaf = false, before = null, alone1 = 0;
+get(() => { WHY.pcdeaf = '관제 화면에서 "말소리 무시"를 켜서 듣지 않아요.'; });
+function deafen(on) {
+  if (on === deaf) return; deaf = on; mark(on ? '관제 화면에서 말소리 무시를 켬' : '말소리를 다시 들음');
+  if (on) { before = get(() => pause); quiet1(); } else get(() => { if (pause.why === 'pcdeaf') pause = before && before.until !== undefined ? before : {until:0, why:''}; });
+}
+function quiet1() { get(() => { if (pause.why !== 'pcdeaf') { before = pause; pause = {why:'pcdeaf', until:Infinity}; } waitingOrder = null; if (ear) endTalk(); }); }
+setInterval(() => { if (!deaf) return; if (line) alone1 = 0; else if (Date.now() - (alone1 ||= Date.now()) > 60e3) { alone1 = 0; return deafen(false); } quiet1(); }, 300);
 
 /* ── 보내기. 조각마다 앞 두 글자는 [종류(1 글, 2 사진), 마지막 조각인지] ── */
 function push(kind, bytes) {
@@ -116,6 +151,7 @@ const clogged = () => !line || line.bufferedAmount > 60000;
 let due = 0, late = 0;                                       // 폰이 얼마나 버거운지: 0.5초마다 할 일이 늦어진 만큼(ms)
 function status() {
   const t = performance.now(); if (due) late = late * .8 + Math.max(0, t - due) * .2; due = t + 500;
+  if (held && get(() => window.dugiMap.want)) held = null;   // 그 뒤에 다른 일을 시작했으면 잊는다
   if (clogged()) return;
   const car = window.yunaCar, map = window.dugiMap, s = get(() => car.state, {}), on = !!get(() => car.on), p = get(() => person, {}), pos = get(() => car.kit.pos);
   put({t:'s', ver:get(() => VERSION), on, late:Math.round(late), fresh:on ? Date.now() - s.at : null,
@@ -125,7 +161,7 @@ function status() {
     pos:get(() => map.placed) && pos ? {x:Math.round(pos.x), y:Math.round(pos.y), th:Math.round(pos.th)} : null,
     stage:get(() => stage, ''), mum:!!get(() => mum), ear:get(() => nowDoing(), ''), mic:!!get(() => ear && ear.mic), heard:get(() => ear && ear.heard) || get(() => robotFace.heard, '') || '',
     talking:!!get(() => speech.on), said:get(() => speech.text, '') || '', here:!!p.here, who:p.who || '', dist:p.here ? p.dist : 0, side:p.here ? p.side : 0,
-    cam:!!get(() => cam), eye});
+    cam:!!get(() => cam), eye, can:true, deaf});
 }
 
 /* ── 기록: 탐사차 기록과 듣기·얼굴 기록 ── */
@@ -171,5 +207,5 @@ function look() {
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) keep(); if (document.hidden && pc) { put({t:'bye', why:'hidden'}); setTimeout(close, 100); } });
 addEventListener('pagehide', () => { keep(); put({t:'bye', why:'hidden'}); close(); });
-window.dugiWatch = {poll, close, keep, olds, get on() { return !!line; }, get eye() { return eye; }};
+window.dugiWatch = {poll, close, keep, olds, obey, get deaf() { return deaf; }, get on() { return !!line; }, get eye() { return eye; }};
 }

@@ -37,6 +37,10 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
 #log{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:200px;font-size:14px}
 #log li{padding:4px 0;border-bottom:1px solid var(--edge);display:grid;grid-template-columns:3.4em 1fr;gap:8px}#log time{color:var(--dim);font-variant-numeric:tabular-nums}
 #log .hear{color:var(--eye)}
+#orders{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 16px 12px}
+#orders button{min-height:46px;padding:8px 18px;font-weight:600}#orders button:disabled{opacity:.4;cursor:default}
+#orders .stop{background:var(--end);color:#1a0300;font-weight:800;min-width:110px}#orders #deaf{margin-left:auto}
+#did{color:var(--dim);flex:1 1 100%}#did.warn{color:var(--stuck)}
 #pwbox{margin:auto;max-width:420px;width:calc(100% - 32px);gap:14px;padding:24px}
 #pwbox form{display:flex;gap:8px;flex-wrap:wrap}#pw{flex:1;min-width:10em;background:#000;border:1px solid var(--dim);border-radius:10px;padding:8px 12px}
 #pwbox p{margin:0;color:var(--dim)}#pwsay{color:var(--stuck)!important}
@@ -47,6 +51,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
 <header><h1>두기 관제 화면</h1><span id="link" role="status">가족 암호를 넣어 주세요.</span><button id="again" hidden>다시 잇기</button><button id="out" hidden>암호 지우기</button></header>
 <section id="pwbox"><h2>가족 암호</h2><p>두기 폰의 "대화" 창에 넣은 것과 같은 암호예요.</p>
 <form id="pwform"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">열기</button></form><p id="pwsay" role="alert"></p></section>
+<div id="orders" role="group" aria-label="두기에게 시키기" hidden><button class="stop" data-do="stop">멈춰</button><button data-do="room">안방으로</button><button data-do="out">거실로 나와</button><button data-do="come">이리 와</button><button data-do="go">계속</button><button id="deaf" aria-pressed="false">말소리 무시</button><span id="did" role="status"></span></div>
 <main id="main" hidden>
 <section id="left">
  <section><div class="top"><h2>두기의 눈</h2><button id="eyebtn" aria-pressed="false">카메라 켜기</button></div>
@@ -58,6 +63,6 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
  <div id="keys"><span><i style="background:#37321f"></i>빈 바닥</span><span><i style="background:#6b5f33"></i>지나간 곳</span><span><i style="background:#aaa;height:2px;vertical-align:4px"></i>방금 간 길</span><span><i style="background:#ffd21f"></i>벽과 물건</span><span><i style="background:#ff9d3b"></i>걸린 곳</span><span><i style="background:#ff5a4f"></i>바닥 끝</span></div></section>
 <section><div class="top"><h2>기록</h2><div style="display:flex;gap:6px"><select id="which" aria-label="볼 기록"><option value="car">탐사차</option><option value="face">듣기</option><option value="old">지난번</option></select><button id="copy">복사</button></div></div><ul id="log"></ul></section>
 </main>
-<script src="watch.js?v=2"></script>
+<script src="watch.js?v=3"></script>
 </body>
 </html>
