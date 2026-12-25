@@ -73,19 +73,20 @@ function take(b) {
   const all = parts; parts = [];
   if (b[0] === 2) return void showEye(new Blob(all, {type:'image/jpeg'}));
   let o; try { const w = new Uint8Array(all.reduce((n, x) => n + x.length, 0)); let n = 0; for (const x of all) { w.set(x, n); n += x.length; } o = JSON.parse(new TextDecoder().decode(w)); } catch (e) { return; }
-  if (o.t === 's') { fresh = o; renewed(); show(); }
+  if (o.t === 's') { fresh = o; renewed(); show(); got(o); }
   else if (o.t === 'did') did(o);
   else if (o.t === 'rc') tell(o.say, o.bad);
   else if (o.t === 'bye') fail(o.why === 'hidden' ? '두기 폰에서 얼굴 화면이 닫히거나 가려졌어요.' : '여러 곳에서 관제 화면을 열어서 여기는 멈췄어요. 여기서 보려면 아래를 눌러 주세요.', o.why === 'hidden');
+  else got(o);                                               // 들은 말, 지도, 기록은 more.js
 }
 
 /* ── 보이기 ── */
-const WHY = {talk:'이야기하느라 서 있어요', charge:'충전하느라 쉬어요', low:'배터리가 적어서 쉬어요', help:'걸려서 도움을 기다려요', lift:'들려 있어서 기다려요', face:'얼굴이 보여서 마주 보고 있어요', rest:'잠깐 쉬고 있어요'};
+const WHY = {talk:'이야기하느라 서 있어요', charge:'충전하느라 쉬어요', low:'배터리가 적어서 쉬어요', help:'걸려서 도움을 기다려요', lift:'들려 있어서 기다려요', busy:'다른 일을 하느라 서 있어요', face:'얼굴이 보여서 마주 보고 있어요', rest:'잠깐 쉬고 있어요'};
 function doing(s) {
   if (!s.on) return s.hub === 2 ? '허브를 다시 잇는 중이에요' : s.hub ? '허브가 끊겨 있어요' : '두기 폰에서 허브를 이어 주세요';
   if (s.roam && WHY[s.why]) return WHY[s.why];
   if (s.face?.doing) return s.face.doing;
-  return s.following ? '사람에게 다가가고 있어요' : s.roam ? '돌아다니고 있어요' : s.busy ? '시킨 일을 하고 있어요' : s.moving ? '움직이고 있어요' : '가만히 있어요';
+  return s.following ? '사람에게 다가가고 있어요' : s.roam ? s.lost ? '어디인지 몰라서 새로 살펴보고 있어요' : '돌아다니고 있어요' : s.mode === 'hand' && !s.moving ? '수동이라 서 있어요' : s.busy ? '시킨 일을 하고 있어요' : s.moving ? '움직이고 있어요' : '가만히 있어요';
 }
 let wheelAt = 0;                                             // 바퀴를 몰 때도 두기 폰은 busy라고 하므로, 몬 뒤 1.2초까지는 수동으로 본다
 const driving = () => Date.now() - wheelAt < 1200, isAuto = s => !!(s.roam || s.following || s.task || s.busy);
@@ -98,8 +99,9 @@ function show() {
   for (const b of $('orders').children) b.disabled = !up || !s.can || !s.on; $('say').disabled = $('send').disabled = $('halt2').disabled = !up || !s.can; $('mic').disabled = !hearing && $('say').disabled;
   for (const p of document.querySelectorAll('.pad')) p.classList.toggle('off', !canDrive()); if (!canDrive()) letGo();
   $('force').hidden = !(up && s.on && s.tug);
-  version(up ? s : null); $('hub').hidden = !(up && !s.on && s.hub) || !!job; $('hub').disabled = s?.hub === 2;
-  const out = []; if (up && s.on) { if (s.fresh > 3000) out.push([`허브 소식 ${Math.round(s.fresh / 1000)}초째 없음`, 1]); else if (s.front !== undefined) out.push([s.front >= 2000 ? '앞 2m 넘게 트임' : `앞 ${Math.round(s.front / 10)}cm`, s.front < 200]); if (s.power?.level) out.push(['배터리 ' + s.power.level, /적음/.test(s.power.level)]); if (s.nod > 3) out.push([`고개 위 ${Math.round(s.nod)}°`]); }
+  battery(up && s.on ? s.power : null, up && s.on); if (up && !s.other) $('link').hidden = !$('bat').hidden; else $('link').hidden = false; version(up ? s : null); $('hub').hidden = !(up && !s.on && s.hub) || !!job; $('hub').disabled = s?.hub === 2;
+  $('deaf').disabled = !up || !s.can; put($('deaf'), up && s.deaf ? '말소리 다시 듣기' : '말소리 무시'); $('deaf').setAttribute('aria-pressed', !!(up && s.deaf));
+  const out = [], shown = up && s.face && [s.face.words, s.face.card && '그림 ' + s.face.card, s.face.wait].filter(Boolean).join(' '); if (shown) out.push(['두기 화면: ' + (shown.length > 60 ? shown.slice(0, 60) + '…' : shown), 0]); if (up && s.on) { if (s.fresh > 3000) out.push([`허브 소식 ${Math.round(s.fresh / 1000)}초째 없음`, 1]); else if (s.front !== undefined) out.push([s.front >= 2000 ? '앞 2m 넘게 트임' : `앞 ${Math.round(s.front / 10)}cm`, s.front < 200]); if (s.nod > 3) out.push([`고개 위 ${Math.round(s.nod)}°`]); }
   const key = JSON.stringify(out); if ($('chips').dataset.key !== key) { $('chips').dataset.key = key; $('chips').replaceChildren(...out.map(([t, bad]) => Object.assign(document.createElement('span'), {textContent:t, className:bad ? 'warn' : ''}))); }
   if (up && wantEye && !s.rest && Date.now() - picAt > 4000) eyeSay(!s.cam ? '두기 폰의 카메라가 꺼져 있어요. 얼굴 화면이 보이는지 봐 주세요.' : '장면이 늦어지고 있어요. 와이파이가 약하거나 두기 폰이 바빠요.');
 }
@@ -113,6 +115,17 @@ async function latest() {
   try { newest = +(await (await fetch('../face/index.html', {cache:'no-cache'})).text()).match(/\bVERSION = (\d+)/)[1] || newest; } catch (e) {}
 }
 setInterval(latest, 2000);
+// 허브는 전압만 알려 준다. 130판부터 두기 폰이 %와 쉬는 선을 셈해 보내고(pct, rest), 옛 판이면 같은 셈을 여기서 한다: 0%는 바퀴를 못 쓰는 6.8V, 100%는 8.2V, 탐사는 7.2V(29%) 아래에서 쉰다
+function dugiBattery(power) {
+  if (!power?.mv) return null; const percent = power.pct ?? Math.round(Math.max(0, Math.min(1, (power.mv - 6800) / 1400)) * 100), rest = power.rest ?? 29;
+  return {percent, rest, level:power.charging ? 'charging' : percent <= 0 ? 'empty' : percent < rest ? 'low' : 'ok'};
+}
+function battery(power, on) {                                // 폰 배터리는 아이폰 웹에서 읽을 수 없어 두기(허브) 것만 보인다
+  const b = dugiBattery(power), [big, small] = $('bat').children, [say1, more] = $('low').children; $('bat').hidden = !on; $('low').hidden = !b || !['low', 'empty'].includes(b.level); if (!on) return;
+  $('bat').className = b ? b.level : ''; put(big, b ? `배터리 약 ${b.percent}%` : '배터리 재는 중'); put(small, !b ? '멈추면 재요' : b.level === 'charging' ? '충전 중' : b.level === 'empty' ? '바퀴도 쉼' : `${b.rest}% 아래면 쉼`);
+  if ($('low').hidden) return; $('low').className = b.level; put(say1, `배터리 약 ${b.percent}%. 충전해 주세요`);
+  put(more, b.level === 'empty' ? '바퀴가 모두 쉬어요. 리모컨으로도 안 움직여요.' : '탐사와 방 가기는 쉬어요. 리모컨으로는 몰 수 있어요.');
+}
 const MINE = (document.currentScript.src.match(/v=(\d+)/) || [])[1]; for (const e of document.querySelectorAll('.mine')) e.textContent = `리모컨 ${MINE}판`;
 function version(s) {
   $('ver').hidden = !s; if (!s) return;
@@ -235,7 +248,7 @@ for (const pad of document.querySelectorAll('.pad')) {
 for (const k of ['touchend', 'touchcancel']) addEventListener(k, e => { if (!e.touches.length) letGo(); }, {passive:true}); // 떼었다는 소식을 하나 놓쳐도 손이 모두 떨어지면 선다
 /* 길게 눌러도 글자 고르기, 돋보기, 확대, 화면 밀림이 없게 */
 for (const p of [$('pads')]) p.addEventListener('touchstart', e => e.preventDefault(), {passive:false});
-addEventListener('touchmove', e => { if (!e.target.closest?.('input,#wait')) e.preventDefault(); }, {passive:false});
+addEventListener('touchmove', e => { if (!e.target.closest?.('input,#wait,.page,#low')) e.preventDefault(); }, {passive:false});
 for (const k of ['gesturestart', 'dblclick', 'contextmenu', 'selectstart']) document.addEventListener(k, e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
 /* 힘: 1 주행(곧게 가기, 기본), 3 상과 2 중은 줄다리기용 */
 const FORCE = {1:['주행', 3], 3:['힘 상', 2], 2:['힘 중', 1]}; $('force').onclick = () => { force = FORCE[force][1]; $('force').textContent = FORCE[force][0]; };
