@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>새 판 열기 시험</title>
+<style>
+:root{color-scheme:dark}body{margin:0;background:#111;color:#f4f4f4;font:17px/1.5 system-ui,-apple-system,sans-serif;padding:max(16px,env(safe-area-inset-top)) max(18px,env(safe-area-inset-right)) 24px max(18px,env(safe-area-inset-left));word-break:keep-all}
+h1{font-size:21px;margin:0 0 8px}p{margin:6px 0}button{width:100%;padding:18px;border:0;border-radius:14px;background:#ffc93c;color:#1a1300;font:700 20px system-ui;margin:12px 0}button:disabled{opacity:.4}
+#now{font-size:19px;font-weight:700;color:#ffd866;min-height:1.5em}li{margin:3px 0}ol{padding-left:0;list-style:none;margin:8px 0;font-size:16px}.ok::before{content:"○ ";color:#6fdc8c;font-weight:700}.no::before{content:"× ";color:#ff8b7a;font-weight:700}.hm::before{content:"· ";color:#aaa}iframe{width:1px;height:1px;border:0;opacity:.01;position:fixed;left:0;bottom:0}
+</style></head><body>
+<h1>새 판 열기 시험</h1>
+<div id="intro"><p>허브를 켜고, 다른 창의 두기 얼굴은 닫아 주세요. 바퀴와 고개는 움직이지 않아요.</p><p>단추를 누르고 카메라와 마이크를 허용한 뒤, 목록에서 허브를 골라 주세요. <b>그다음부터는 화면을 건드리지 마세요.</b> 1분쯤 걸려요.</p><button id="go">시험 시작</button></div>
+<p id="now" role="status"></p><ol id="out"></ol>
+<script>
+'use strict';
+const SERVICE='c5f50001-8280-46da-89f4-6d8051e4aeef',CONTROL='c5f50002-8280-46da-89f4-6d8051e4aeef',$=i=>document.getElementById(i),sleep=ms=>new Promise(r=>setTimeout(r,ms)),KEY='renewTest';
+const soon=(p,ms)=>Promise.race([p,sleep(ms).then(()=>{throw new Error(ms/1000+'초 넘게 대답 없음')})]),why=e=>(e&&e.name||'')+' '+(e&&e.message||e).toString().slice(0,90);
+/* 안쪽 화면: 바깥 화면이 쥔 허브를 쓸 수 있는지, 카메라·마이크·소리를 손대지 않고 켤 수 있는지 */
+async function media(devices){const r={},t0=performance.now();let s=null;
+  try{s=await soon(devices.getUserMedia({video:{facingMode:'user'},audio:true}),20000);r.cam=true;r.camMs=Math.round(performance.now()-t0)}catch(e){r.cam=false;r.camWhy=why(e)}
+  try{const c=new (window.AudioContext||window.webkitAudioContext)();await Promise.race([c.resume(),sleep(1500)]);r.sound=c.state==='running';r.soundWhy=c.state;
+    if(s&&r.sound){const a=c.createAnalyser(),src=c.createMediaStreamSource(s);src.connect(a);const b=new Float32Array(a.fftSize);let any=false;for(let i=0;i<15;i++){await sleep(100);a.getFloatTimeDomainData(b);if(b.some(x=>x))any=true}r.mic=any}
+    if(r.sound){const o=c.createOscillator(),g=c.createGain();g.gain.value=.08;o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+.25);await sleep(300)}c.close()}catch(e){r.sound=false;r.soundWhy=why(e)}
+  if(s){try{const v=document.createElement('video');v.muted=true;v.playsInline=true;v.srcObject=s;document.body.append(v);v.style.cssText='position:fixed;width:2px;height:2px;opacity:.01';await soon(v.play(),4000);await sleep(300);r.video=v.videoWidth>0;v.remove()}catch(e){r.video=false}s.getTracks().forEach(t=>t.stop())}
+  return r}
+if(new URLSearchParams(location.search).has('inner')){
+  (async()=>{const p=parent,r={own:!!navigator.bluetooth};try{let n=0;const c=p.held.control,f=()=>{n++};c.addEventListener('characteristicvaluechanged',f);r.hub=p.held.device.gatt.connected;try{await soon(c.stopNotifications(),4000);await soon(c.startNotifications(),4000)}catch(e){r.subWhy=why(e)}await sleep(2500);r.heard=n;c.removeEventListener('characteristicvaluechanged',f);
+    try{await soon(c.writeValueWithResponse?c.writeValueWithResponse(new p.Uint8Array([0])):c.writeValue(new p.Uint8Array([0])),4000);r.write=true}catch(e){r.write=false;r.writeWhy=why(e)}}catch(e){r.hub=false;r.hubWhy=why(e)}
+    Object.assign(r,await media(navigator.mediaDevices));p.postMessage({renewTest:r},location.origin)})();
+}else{
+  let st={rows:[],step:0,touch:0};try{st=JSON.parse(sessionStorage.getItem(KEY))||st}catch(e){}
+  const keep=()=>sessionStorage.setItem(KEY,JSON.stringify(st)),show=()=>{$('out').replaceChildren(...st.rows.map(([k,t])=>Object.assign(document.createElement('li'),{className:k,textContent:t})))},add=(ok,t)=>{st.rows.push([ok===null?'hm':ok?'ok':'no',t]);keep();show()},now=t=>{$('now').textContent=t};
+  addEventListener('pointerdown',()=>{if(st.step){st.touch++;keep()}},true);
+  window.held={};
+  const mediaRows=(n,r)=>{add(r.cam,`${n}: 카메라와 마이크 ${r.cam?(r.camMs/1000).toFixed(1)+'초 만에 켜짐':'안 켜짐 '+r.camWhy}`);add(r.video,`${n}: 카메라 장면`);add(!!r.mic,`${n}: 마이크 소리`);add(r.sound,`${n}: 소리 내기 (${r.soundWhy})`)};
+  const hook=async d=>{const s=await soon(d.gatt.connect(),12000),c=await(await soon(s.getPrimaryService(SERVICE),8000)).getCharacteristic(CONTROL);await soon(c.startNotifications(),5000);held={device:d,control:c}};
+  const inner=n=>new Promise(done=>{const f=document.createElement('iframe');f.allow='camera; microphone; autoplay; bluetooth';const end=r=>{removeEventListener('message',on);f.remove();done(r)},on=e=>{if(e.origin===location.origin&&e.data&&e.data.renewTest)end(e.data.renewTest)};addEventListener('message',on);setTimeout(()=>end(null),45000);f.src=location.pathname+'?inner='+n+'&x='+Date.now();document.body.append(f)});
+  async function first(){
+    $('go').disabled=true;st={rows:[],step:0,touch:0};keep();show();
+    try{
+      if(!navigator.bluetooth)throw new Error('이 브라우저는 블루투스를 못 써요. Bluefy에서 열어 주세요.');
+      now('목록에서 허브를 골라 주세요.');const picked=navigator.bluetooth.requestDevice({filters:[{services:[SERVICE]}],optionalServices:[SERVICE]});const d=await picked;now('허브에 잇는 중이에요.');await hook(d);add(true,'허브 고르고 잇기');
+      now('카메라와 마이크를 허용해 주세요.');mediaRows('처음',await media(navigator.mediaDevices));
+      $('intro').hidden=true;st.step=1;keep();add(null,'getDevices '+(typeof navigator.bluetooth.getDevices==='function'?'있음':'없음'));
+      for(const n of[1,2]){now(`안쪽만 바꿔 끼우기 ${n}번째. 건드리지 마세요.`);const r=await inner(n);if(!r){add(false,`안쪽 ${n}: 45초 동안 대답 없음`);continue}
+        add(!!r.hub&&r.write,`안쪽 ${n}: 허브 쓰기 ${r.hub?'':'끊김 '+(r.hubWhy||'')}${r.writeWhy||''}`);add(r.heard>0,`안쪽 ${n}: 허브 소식 ${r.heard||0}번 ${r.subWhy||''}`);mediaRows('안쪽 '+n,r);add(held.device.gatt.connected,`안쪽 ${n}: 바꾼 뒤에도 허브 이어짐`)}
+      now('화면 전체를 새로 고치는 중이에요. 건드리지 마세요.');try{held.device.gatt.disconnect()}catch(e){}st.step=2;st.id=held.device.id;st.at=Date.now();keep();await sleep(1500);location.reload();
+    }catch(e){now(e.name==='NotFoundError'?'허브를 고르지 않았어요. 다시 눌러 주세요.':'멈췄어요: '+why(e));add(false,why(e));$('intro').hidden=false;$('go').disabled=false;st.step=0;keep()}
+  }
+  async function second(){
+    $('intro').hidden=true;st.step=3;const touch0=st.touch;keep();show();now('새로 고친 뒤 스스로 잇는 중이에요. 건드리지 마세요.');await sleep(800);let list=[];
+    try{list=await soon(navigator.bluetooth.getDevices(),6000);add(list.length>0,`새로 고침: 기억하는 허브 ${list.length}개`)}catch(e){add(false,'새로 고침: 기억하는 허브 묻기 '+why(e))}
+    const d=list.find(x=>x.id===st.id)||list[0];let ok=false;
+    if(d)for(let i=1;i<=3&&!ok;i++){const t=Date.now();try{if(i===3&&d.watchAdvertisements)await soon(d.watchAdvertisements(),5000).catch(()=>{});await hook(d);ok=true;add(true,`새로 고침: 목록 없이 잇기 ${i}번째에 ${((Date.now()-t)/1000).toFixed(1)}초`)}catch(e){add(false,`새로 고침: 잇기 ${i}번째 ${why(e)}`);await sleep(1500)}}
+    mediaRows('새로 고침',await media(navigator.mediaDevices));add(null,`시험하는 동안 화면을 누른 횟수 ${st.touch-touch0}번 (모두 ${st.touch}번)`);
+    try{held.device?.gatt.disconnect()}catch(e){}st.step=0;keep();now('끝났어요! 이 화면을 찍어서 보내 주세요.');$('go').disabled=false;$('go').textContent='다시 시험';$('intro').hidden=false;document.body.append($('intro'));
+  }
+  $('go').onclick=first;show();if(st.step===2)second();else if(st.step){st.step=0;keep();now('도중에 화면이 다시 열렸어요. 아래까지는 됐어요. 화면을 찍어 보내 주세요.')}else if(st.rows.length)now('지난번 결과예요.');
+}
+</script></body></html>
