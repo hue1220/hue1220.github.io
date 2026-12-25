@@ -260,7 +260,7 @@ function did(o) { if (o.n !== sentNo) return; clearTimeout(waitDid); if (o.wait)
 for (const b of keys) b.onclick = () => order(b.dataset.do, b.textContent);
 
 /* ── 리모컨. 누르고 있는 단추를 0.12초마다 보낸다. 떼거나 이 창을 떠나면 바로 멈춘다 ── */
-const holds = [...document.querySelectorAll('#rc [data-hold]')], forces = [...document.querySelectorAll('#force button')], held = new Set(); let force = 3, rcLast = 0, rcTimer = 0;
+const holds = [...document.querySelectorAll('#rc [data-hold]')], forces = [...document.querySelectorAll('#force button')], held = new Set(); let force = 1, rcLast = 0, rcTimer = 0;
 const KEYS = {ArrowUp:'x1', ArrowDown:'x-1', ArrowLeft:'y1', ArrowRight:'y-1', KeyW:'n1', KeyS:'n-1', KeyA:'p1', KeyD:'p-1'};
 const rcCan = () => !!ch && !!fresh?.on && !!fresh.rc, RCHINT = '누르고 있는 동안만 움직여요. 놓은 뒤에도 새로 시키거나 "계속"을 누를 때까지 스스로 움직이지 않아요.';
 function rcSay(text, bad) { $('rcsay').textContent = text; $('rcsay').className = bad ? 'warn' : ''; }
@@ -289,7 +289,7 @@ let rcWas = null;
 function rcButtons() {
   const can = rcCan(), state = !ch || !fresh ? 'off' : !fresh.can || !fresh.rc ? 'old' : !fresh.on ? 'nohub' : fresh.tug ? 'ok' : 'oldhub'; for (const b of holds) b.disabled = !can; $('front').disabled = !can; $('halt').disabled = !(ch && fresh?.can); for (const b of forces) b.disabled = state === 'oldhub';
   if (!can) letGo(); if (state === rcWas) return; rcWas = state;
-  rcSay({off:'두기와 이어지면 쓸 수 있어요.', old:'폰에서 앱을 닫았다가 다시 열면 쓸 수 있어요.', nohub:'폰에서 탐사차(허브)를 이으면 쓸 수 있어요.', ok:RCHINT, oldhub:RCHINT + ' 힘 상과 중은 허브에 새 코드를 넣으면 고를 수 있어요.'}[state]);
+  rcSay({off:'두기와 이어지면 쓸 수 있어요.', old:'폰에서 앱을 닫았다가 다시 열면 쓸 수 있어요.', nohub:'폰에서 탐사차(허브)를 이으면 쓸 수 있어요.', ok:RCHINT, oldhub:RCHINT + ' 줄다리기 상과 중은 허브에 새 코드를 넣으면 고를 수 있어요.'}[state]);
 }
 function tellDeaf() { try { ch?.send(JSON.stringify({t:'deaf', on:wantDeaf})); } catch (e) {} }
 $('deaf').onclick = () => { wantDeaf = !fresh?.deaf; tellDeaf(); };

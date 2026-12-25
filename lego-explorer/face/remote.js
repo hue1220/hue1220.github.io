@@ -7,7 +7,9 @@
    줄다리기에도 쓰므로 바퀴가 버티고 헛돌아도 걸림으로 보지 않는다. 버틴 시간이 8초 쌓이면 허브가 모터를 쉬게 한다 */
 (() => {
 const car = window.yunaCar, kit = car?.kit; if (!kit) return;
-const POWER = {3:100, 2:60}, OLD = {3:200, 2:120};           // 힘(%)과, 옛 허브 코드에서 대신 쓰는 속도(mm/초)
+/* 힘 상(3)·중(2)은 줄다리기용: 양쪽 바퀴에 같은 힘만 주어서, 더 잘 도는 쪽이 앞서 크게 휜다(12/25 16:03 사용자 "직진 버튼을 누르면은 오른쪽으로 치우쳐져서 크게 원을 돌면서").
+   주행(1): 두 바퀴를 같은 빠르기로 돌리는 명령(V, D)으로 간다. 탐사 기록에서 V는 5.8m에 1도만 휘었다 */
+const POWER = {3:100, 2:60, 1:60}, OLD = {3:200, 2:120, 1:200}, GO = 200, CLOSE = 650; // 힘(%), 빠르기(mm/초), 이보다 앞이 가까우면 D로 10cm 앞까지 다가간다(V는 45cm에서 선다)
 // 12/25 14:05 실물: 와이파이 소식이 1초에 한 번꼴로 0.5~0.6초씩 늦게 몰려와, 0.5초로는 누르고 있어도 자꾸 섰다
 const STALE = 1200, AGAIN = 200, ZERO = {x:0, y:0, p:0, n:0, f:3};
 const WHY = {near:'앞에 뭐가 있어서 멈췄어요.', hot:'바퀴가 오래 버텨서 모터가 쉬는 중이에요. 몇 초 뒤에 다시 눌러 주세요.', stuck:'바퀴가 걸렸어요.', edge:'앞에 바닥이 없는 것 같아 멈췄어요.', head:'고개가 정면으로 안 돌아와서 못 갔어요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요. 단추를 떼었다가 다시 눌러 주세요.'};
@@ -22,7 +24,7 @@ function takeOver(quit) { if (car.manual === 'hand' || !car.on) return; car.manu
 function set(o, quit, tellPc) {
   if ((o.front || sign(o.p) || sign(o.n)) && !window.dugiMap?.want) takeOver(quit); // 다니는 중에 고개만 만지면 다니던 일은 그대로 한다
   if (o.front) return void front().catch(() => {});          // 모는 중에 눌러도 바퀴는 그대로
-  want = {x:sign(o.x), y:sign(o.y), p:sign(o.p), n:sign(o.n), f:o.f === 2 ? 2 : 3}; at = Date.now(); note = tellPc || note;
+  want = {x:sign(o.x), y:sign(o.y), p:sign(o.p), n:sign(o.n), f:o.f === 1 || o.f === 2 ? o.f : 3}; at = Date.now(); note = tellPc || note;
   const key = keyOf(want); if (!key) block = ''; else car.handled = at;
   if (key && key !== block && !running) drive(quit).catch(e => car.log.push('리모컨 오류: ' + e.message));
   if ((want.p || want.n) && !heading) head().catch(() => {}).finally(() => { heading = false; });
@@ -38,15 +40,25 @@ async function drive(quit) {
     if (car.manual !== 'hand') takeOver(quit); else if (window.dugiMap?.want || kit.busy || car.moving) quit?.();
     for (const from = Date.now(); kit.busy && Date.now() - from < 3000;) { await sleep(30); if (!keyOf(now())) return; }
     if (kit.busy) return refuse('하던 일이 아직 안 끝났어요. 다시 눌러 주세요.');
-    let done = false; kit.log(`리모컨: ${kit.canTug ? '힘 ' + POWER[want.f] + '%' : '옛 허브 코드'}`);
-    await kit.act(async () => { try { await loop(); done = true; } finally { if (cur) stop1(); } })();
+    let done = false; kit.log(`리모컨: ${kit.canTug ? want.f === 1 ? '주행' : '힘 ' + POWER[want.f] + '%' : '옛 허브 코드'}`);
+    await kit.act(async () => { try { await loop(); done = true; } finally { if (cur) stop1(); if (closer) { closer = false; tell('Q220'); } } })();
     if (!done && keyOf(now())) refuse(WHY.stop);              // 누르고 있는데 "멈춰"를 들었다. 떼었다가 다시 눌러야 간다
   } finally { running = false; cur = ''; }
 }
 function stop1() {                                           // 뗐다. 밀려 있던 움직이라는 명령을 버리고 바로 세운다
-  const back = cur[0] === 'D'; cur = ''; kit.unsend('UV'); tell(back ? 'X' : kit.canTug ? 'U0,0' : 'V0,0', true);
+  const back = cur[0] === 'D', slow = cur[0] === 'V'; cur = ''; headKey = ''; kit.unsend('UV'); tell(back ? 'X' : slow || !kit.canTug ? 'V0,0' : 'U0,0', true);
 }
-const command = w => kit.canTug ? `U${w.x * POWER[w.f]},${w.y}` : w.x < 0 ? 'D-200' : `V${w.x * OLD[w.f]},${w.y * 45}`; // 옛 허브 코드로도 천천히 몰 수 있다. 힘은 못 고른다
+let closer = false, head0, headKey = '';
+const off = () => { const h = car.state.heading, s = kit.headSign; if (!s || h === undefined || head0 === undefined) return 0; return ((h - head0) * s % 360 + 540) % 360 - 180; }; // 처음 방향에서 왼쪽(+)으로 틀어진 각도
+function straight(w) {                                       // 주행. 앞으로는 V, 앞이 가까우면 D, 뒤로는 U에 틀어진 만큼 한쪽 힘을 잠깐씩 줄인다
+  const key = keyOf(w); if (key !== headKey) { headKey = key; head0 = car.state.heading; }
+  if (w.x > 0) {
+    if (w.y || car.state.front > CLOSE && cur[0] !== 'D') return `V${GO},${w.y ? w.y * 45 : Math.round(clamp(-off() * 1.5, -15, 15))}`;
+    if (kit.canNear && !closer) { closer = true; tell('Q100'); } return 'D400';
+  }
+  const d = off(); return `U${w.x * POWER[1]},${w.y || !w.x ? w.y : Math.abs(d) > 4 ? Math.sign(d) : 0}`; // 뒤로 갈 때 왼쪽 바퀴를 약하게 하면 몸이 오른쪽으로 돈다
+}
+const command = w => kit.canTug && w.f === 1 ? straight(w) : kit.canTug ? `U${w.x * POWER[w.f]},${w.y}` : w.x < 0 ? 'D-200' : `V${w.x * OLD[w.f]},${w.y * 45}`; // 옛 허브 코드로도 천천히 몰 수 있다. 힘은 못 고른다
 async function loop() {
   let idle = Date.now(), center = 0;
   for (;; await kit.pause(40)) {
