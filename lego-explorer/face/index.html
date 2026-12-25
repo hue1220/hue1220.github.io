@@ -92,7 +92,7 @@ body:has(#badge:not(.gone)) #hint,body:has(#card.up) #state{opacity:0}
 <div id="state"></div><div id="words" role="status"></div>
 <div id="doing" aria-live="polite"></div>
 <div id="badge" role="status"></div>
-<div id="hint" class="ui">화면을 2초 누르면 단추가 다시 나와요</div>
+<div id="hint" class="ui">화면을 1초 누르면 단추가 다시 나와요</div>
 <div id="turn" class="ui">폰을 가로로 눕히면 얼굴이 커져요.</div>
 <button id="talk" class="ui">대화</button>
 <button id="full" class="ui">전체 화면</button>
@@ -153,7 +153,7 @@ const LINES = {master:'마스터 휴님, 안녕하세요!', ggdgg:'갱구당공�
   askname:'이름이 뭐예요? 화면에 적어 줘요!', askok:'반가워요! 얼굴을 등록해도 돼요?', no:'네, 괜찮아요! 만나서 반가워요.',
   front:'고마워요! 먼저 저를 똑바로 봐 줘요.', left:'좋아요! 이제 고개를 왼쪽으로 살짝 돌려 줘요.',
   right:'잘했어요! 이번엔 오른쪽으로 살짝 돌려 줘요.', done:'다 됐어요! 이제 기억할게요.',
-  nopw:'가족 암호를 넣어 줘야 이야기할 수 있어요. 화면을 2초 누르고 대화를 눌러 줘요!', badpw:'어, 가족 암호가 안 맞아요. 대화 창에서 다시 넣어 줘요!'};
+  nopw:'가족 암호를 넣어 줘야 이야기할 수 있어요. 화면을 1초 누르고 대화를 눌러 줘요!', badpw:'어, 가족 암호가 안 맞아요. 대화 창에서 다시 넣어 줘요!'};
 const plain = t => t.replace(/\s/g, '');                      // 띄어쓰기가 달라도 같은 말로 본다
 for (const k in FACES) if (FACES[k].say) LINES[k] = FACES[k].say;
 const RECORDED = ['hello', 'master', 'ggdgg', 'queen', 'happy', 'surprised', 'curious', 'sleepy', 'sad', 'no', 'done', 'nopw', 'badpw'];
@@ -1416,8 +1416,8 @@ function nowDoing() {                                         // "대화" 창에
   if (!finder) return '얼굴 찾기 준비 중';
   if (Date.now() - frameAt > 2000) return '카메라 화면이 멈춤';
   if (hushed()) return person.who ? person.who + ' · 톡 누르면 폰 안에서만 놀아요' : !localKnown() ? '갱구당공공님 얼굴을 등록해야 모르는 얼굴 앞에서 들을 수 있어요' : '갱구당공공님이 방금 있어서 다른 얼굴이 보일 때까지 쉬어요';
-  if (!person.here) return !password ? '얼굴 찾는 중 · 가족 암호가 필요해요. 화면을 2초 누르고 "대화"를 눌러 주세요' : !armed ? '화면을 톡 눌러 주세요' : Date.now() < pause.until ? '쉬는 중: ' + why(pause.why) : '쉬는 중 · 화면을 톡 누르거나 얼굴을 보여 주면 들어요';
-  if (!people.length) return '이 브라우저에 등록된 얼굴이 없어요. 화면을 2초 누르고 "얼굴 등록"을 눌러 주세요';
+  if (!person.here) return !password ? '얼굴 찾는 중 · 가족 암호가 필요해요. 화면을 1초 누르고 "대화"를 눌러 주세요' : !armed ? '화면을 톡 눌러 주세요' : Date.now() < pause.until ? '쉬는 중: ' + why(pause.why) : '쉬는 중 · 화면을 톡 누르거나 얼굴을 보여 주면 들어요';
+  if (!people.length) return '이 브라우저에 등록된 얼굴이 없어요. 화면을 1초 누르고 "얼굴 등록"을 눌러 주세요';
   if (!who) return !reader ? '얼굴 비교 준비 중' : guest || guestFace ? `모르는 얼굴 · 비슷함 ${closest.toFixed(2)} · 등록됨: ${names}` : `누구인지 보는 중 · 비슷함 ${Math.max(0, closest).toFixed(2)}`;
   if (!password) return who + ' · 가족 암호가 필요해요. 화면을 톡 눌러 주세요';
   if (!armed) return who + ' · 화면을 톡 눌러 주세요';
@@ -1891,7 +1891,7 @@ function selfAnswer(text, left) {
     if (line) return as('said', {reply:`"${line.content.slice(0, 80).replace(/[.!?\s]+$/, '')}" ${mine ? '이렇게 말했어요!' : '이렇게 말했잖아요!'}`, mood:'happy'});
   }
   // 탐사차
-  if (/(탐사차|블루투스|허브|바퀴|몸).{0,8}(연결|이어|붙)|^(지금\s*)?연결\s*(됐|돼|되|했)/.test(s)) return as('car', car?.on ? {reply:'네, 탐사차랑 연결됐어요! 찾아보라고 하면 달려갈게요.', mood:'happy'} : {reply:'아직 연결 안 됐어요. 화면을 2초 누르고 탐사차를 눌러 줘요!', mood:'curious'});
+  if (/(탐사차|블루투스|허브|바퀴|몸).{0,8}(연결|이어|붙)|^(지금\s*)?연결\s*(됐|돼|되|했)/.test(s)) return as('car', car?.on ? {reply:'네, 탐사차랑 연결됐어요! 찾아보라고 하면 달려갈게요.', mood:'happy'} : {reply:'아직 연결 안 됐어요. 화면을 1초 누르고 탐사차를 눌러 줘요!', mood:'curious'});
   if (car?.on && /앞.{0,8}(거리|얼마나|몇\s*센)/.test(s)) return as('car', car.state.front >= 2000 ? {reply:'앞으로 2미터 안에는 아무것도 없어요!', mood:'happy'} : {reply:`${Math.max(1, Math.round(car.state.front / 10))}센티미터 앞에 뭐가 있어요!`, mood:'curious'});
   // 시계, 판, 남은 횟수, 배터리
   const now = new Date(), h = now.getHours();
@@ -2185,7 +2185,7 @@ for (const n of ['fullscreenchange', 'webkitfullscreenchange']) document.addEven
 $('full').onclick = () => { wake(); keepOn(); toggleFull(); };
 $('gotit').onclick = () => { $('how').hidden = true; wake(); };
 
-// 말하는 중에 누르면 말을 멈추고 듣는다. 아무도 없을 때 짧게 누르면 표정이 바뀌고, 2초 누르고 있을 때만 단추가 나온다
+// 말하는 중에 누르면 말을 멈추고 듣는다. 아무도 없을 때 짧게 누르면 표정이 바뀌고, 1초 누르고 있을 때만 단추가 나온다
 let pressTimer = 0, cut = false;
 const endPress = () => { clearTimeout(pressTimer); pressTimer = 0; };
 canvas.addEventListener('pointerdown', e => {
@@ -2195,11 +2195,11 @@ canvas.addEventListener('pointerdown', e => {
   }
   cut = speech.on && speech.began || stage === 'talk' || !!ear?.finding; if (ear) ear.finding = false; if (cut) { if (ear) ear.cut = true; hush(); }
   if (card && !carMoving()) { closeCard(); cut = true; }     // 달리는 동안의 톡은 멈춤이 먼저라서 화면은 그대로 둔다
-  endPress(); pressTimer = setTimeout(() => { pressTimer = 0; wake(); }, 2000);
+  endPress(); pressTimer = setTimeout(() => { pressTimer = 0; wake(); }, 1000);
 });
 canvas.addEventListener('pointerup', () => {
   mum = false;                                               // 톡 누르면 다시 이야기한다
-  if (!pressTimer) return;                                   // 길게 누른 뒤 손을 뗀 것
+  if (!pressTimer) { if (!armed) { keepOn(); arm(); } return; } // 길게 누른 뒤 손을 뗀 것. 앱을 열고 처음 누른 것이 조금 길었어도 듣기는 시작한다
   const first = !armed;
   endPress(); rest(); keepOn(); arm();
   if (!first && cut && !password && speech.text === LINES.nopw) return openTalk(); // 암호를 넣어 달라는 말을 듣고 누른 것
@@ -2253,7 +2253,7 @@ window.robotFace = {failed, get hearing() { return !!(ear && (ear.saying || ear.
 setVoice(voiceOn); resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 127;
+const VERSION = 128;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
