@@ -9,7 +9,7 @@ window.nameEar = (() => {
   const NEAR = .4, QUIET = .3, CLEAR = .012, SURE = .85;                             // NEAR: 이만큼 닮으면 적어 둔다, QUIET: 부르기 바로 앞이 이보다 조용해야 부른 것이다(이어지는 이야기 속의 비슷한 말을 거른다)
   me.load = () => waiting ||= (async () => {
     await window.loadOrt();
-    [mel, emb, net, wheels, cmd] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=3').then(r => r.json()), fetch('name/roll.json?v=3').then(r => r.json()), fetch('name/cmd.json?v=2').then(r => r.json())]);
+    [mel, emb, net, wheels, cmd] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=4').then(r => r.json()), fetch('name/roll.json?v=4').then(r => r.json()), fetch('name/cmd.json?v=3').then(r => r.json())]);
     const bin = s => Float32Array.from(new Int16Array(Uint8Array.from(atob(s), c => c.charCodeAt(0)).buffer), x => x / 32767);
     for (const k of [net, wheels, cmd]) k.layers = k.layers.map(l => ({n:l.n, m:l.m, w:bin(l.w).map(x => x * l.s), b:l.b}));
     me.talk = me.talkLeast = wheels.talk; me.near = wheels.near; fresh(); me.ready = true;
@@ -33,12 +33,12 @@ window.nameEar = (() => {
   function listenOrder(got, t) {
     const n = cmd.words.length; me.human = got[n] > cmd.human ? me.human + 1 : 0; if (me.human) humanAt = t; me.fedAt = t;
     cmd.words.forEach((word, i) => {
-      const trip = me.strict?.(), level = word === 'stop' ? SURE : trip && word !== 'back' ? cmd.level : word === 'back' ? cmd.back : t - gone < 10000 ? cmd.called : cmd.level; // 방금 불렀으면 조금 덜 닮아도 시킨 말로 본다
+      const trip = me.strict?.(), level = word === 'stop' ? trip !== 'go' && t - gone < 10000 ? .6 : SURE : trip === 'go' && word !== 'back' ? cmd.level : t - gone < 10000 ? .6 : word === 'back' ? cmd.back : cmd.level; // 부른 뒤 10초 동안은 60점부터 시킨 말로 본다(12/25 사용자)
       held[i] = got[i] > level ? (held[i] || 0) + 1 : 0;
       if (word !== 'stop' && t - gone < 1200) held[i] = 0;    // "두기야"의 소리가 아직 남아 있어 "뒤로 가"로 잘못 들을 수 있다. 바로 이어서 한 말은 서버가 받아쓴다
       if (trip === 'go' && word === 'stop' && got[i] > .7 && got[i] <= SURE && t - faint > 2000) { faint = t; me.onFaint?.(got[i]); }
       if (trip === 'go' && held[i] && (t - humanAt > 1000 || heard().loud < CLEAR)) held[i] = 0; // 게임 소리를 "멈춰"로 잘못 들은 적이 있다
-      if (held[i] === cmd.times && t - ordered > 1500) { ordered = t; me.order = {word, score:got[i], at:Date.now()}; me.onOrder?.(me.order); }
+      if (held[i] === cmd.times && t - ordered > 1500) { ordered = t; me.order = {word, score:got[i], at:Date.now(), loud:heard().loud, moving:!!me.moving?.()}; me.onOrder?.(me.order); }
     });
   }
   async function eat() {                                     // 쌓인 소리를 0.08초씩 본다
