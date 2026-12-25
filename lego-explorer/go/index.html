@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>두기 리모컨</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- 이 페이지에는 집 자료가 없다. 암호를 넣으면 두기 폰과 바로 이어지고, 받은 것은 닫으면 사라진다 -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://yuna.hue1220.workers.dev">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="두기 리모컨">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<style>
+:root{--box:#15140f;--key:#2a2718;--edge:#4a4530;--ink:#fff;--dim:#b9b29a;--eye:#ffd21f;--warn:#ff9d3b;--stop:#ff5a4f;--good:#7fd6a4;--k:56px;--h:100dvh}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;overscroll-behavior:none;background:#000;color:var(--ink)}
+body{position:fixed;inset:0;font:16px/1.35 -apple-system,"Apple SD Gothic Neo",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;touch-action:none;-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+button,input{font:inherit;color:inherit;border:0;border-radius:12px;margin:0}
+button{background:var(--key);min-height:44px;padding:0 12px;font-weight:600;touch-action:none}
+button:active{background:#4a4428}button:disabled{opacity:.4}
+.go{background:var(--eye);color:#1a1500}.go:active{background:#ffe370}
+.stop{background:var(--stop)!important;color:#1a0300;font-weight:800}
+:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#app{height:var(--h);display:grid;gap:8px;padding:max(6px,env(safe-area-inset-top)) max(12px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(12px,env(safe-area-inset-left));
+ grid-template:"bar" auto "eye" minmax(0,1fr) "now" auto "orders" auto "form" auto "pads" auto / minmax(0,1fr)}
+#bar{grid-area:bar;display:flex;align-items:center;gap:8px}
+#mode{font-size:19px;font-weight:800;padding:5px 14px;border-radius:12px;border:2px solid var(--edge);color:var(--dim);white-space:nowrap}
+#mode.auto{border-color:var(--good);color:var(--good)}#mode.manual{border-color:var(--eye);background:var(--eye);color:#1a1500}
+#link{flex:1;min-width:0;color:var(--dim);font-size:14px}#link.up{color:var(--good)}
+#bar button{font-size:14px;white-space:nowrap}
+#eyebox{grid-area:eye;position:relative;min-height:0;background:var(--box);border-radius:14px;overflow:hidden;display:grid;place-items:center}
+#eye{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#eyeoff{color:var(--dim);text-align:center;padding:16px}
+#chips{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:6px;flex-wrap:wrap}#chips span{background:rgba(0,0,0,.72);border-radius:8px;padding:3px 9px;font-size:15px;font-weight:600}#chips .warn{color:var(--warn)}
+#wait{position:absolute;inset:0;background:var(--box);display:flex;flex-direction:column;justify-content:center;gap:10px;padding:16px;text-align:center;overflow:auto}
+#wait>*{flex:none}#waitsay{font-size:18px;font-weight:700}#waitwhy,#waitnext{color:var(--dim);font-size:14px}#wait div:last-child{display:flex;gap:8px;justify-content:center}
+#now{grid-area:now;min-width:0}#doing{font-size:18px;font-weight:700;color:var(--eye);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#did{font-size:14px;color:var(--dim);height:2.7em;overflow:hidden}#did.warn{color:var(--warn)}
+#orders{grid-area:orders;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#orders button{padding:0 4px;font-size:15px}
+#form{grid-area:form;display:flex;gap:6px}#say{flex:1;min-width:0;height:44px;padding:0 12px;background:#000;border:2px solid var(--edge);border-radius:12px;font-size:16px;-webkit-user-select:text;user-select:text;touch-action:auto;-webkit-appearance:none}#say::placeholder{color:var(--dim)}#say:focus{border-color:var(--eye);outline:0}
+#halt2{display:none}
+#pads{grid-area:pads;display:flex;justify-content:space-between}
+.pad{display:grid;grid-template-columns:repeat(3,var(--k));grid-auto-rows:var(--k);gap:4px}
+.pad>span{display:grid;place-items:center;color:var(--dim);font-size:14px;grid-area:1/1}
+.pad button{padding:0;min-height:0;font-size:16px;pointer-events:none}.pad.off button:not(.stop){opacity:.4}.pad button.down{background:var(--eye);color:#1a1500}
+.u{grid-area:1/2}.l{grid-area:2/1}.m{grid-area:2/2}.r{grid-area:2/3}.d{grid-area:3/2}
+/* 글을 쓰는 동안: 자판 위에 장면과 멈춰, 입력란만 남긴다 */
+.typing #pads,.typing #orders{display:none}.typing #halt2{display:block}
+#pwbox{position:fixed;inset:0;z-index:2;background:#000;display:flex;flex-direction:column;gap:14px;justify-content:center;padding:24px max(24px,env(safe-area-inset-left))}
+#pwbox h1{margin:0;font-size:26px}#pwbox p{margin:0;color:var(--dim)}#pwform{display:flex;gap:8px}#pw{flex:1;min-width:0;height:48px;padding:0 14px;background:#000;border:2px solid var(--eye);font-size:17px;-webkit-user-select:text;user-select:text;-webkit-appearance:none}#pwsay{color:var(--warn)!important}
+@media(max-width:379px){:root{--k:54px}}
+@media(orientation:portrait) and (max-height:640px){:root{--k:50px}#did{height:1.35em}}
+@media(orientation:landscape){
+ #app{gap:6px 12px;padding-top:max(8px,env(safe-area-inset-top));grid-template:"l bar r" auto "l eye r" minmax(0,1fr) "l now r" auto "l form r" auto / calc(var(--k)*3 + 8px) minmax(0,1fr) calc(var(--k)*3 + 8px)}
+ #pads{display:contents}#wheel{grid-column:1;grid-row:1/5;align-self:end}#head{grid-column:3;grid-row:1/5;align-self:end}
+ #orders{grid-column:3;grid-row:1/5;align-self:start;grid-template-columns:1fr 1fr}#did{height:1.35em;white-space:nowrap;text-overflow:ellipsis}
+ .typing #app{grid-template-columns:0 minmax(0,1fr) 0}.typing #bar,.typing #did{display:none}
+}
+@media(orientation:landscape) and (max-height:350px){:root{--k:52px}}
+</style>
+</head>
+<body>
+<div id="app">
+ <div id="bar"><span id="mode" role="status">-</span><span id="link" role="status"></span><button id="force" hidden>힘 상</button><button id="eyebtn" aria-pressed="true">카메라 끄기</button></div>
+ <div id="eyebox"><canvas id="eye" hidden role="img" aria-label="두기가 보는 장면"></canvas><div id="eyeoff"></div><div id="chips"></div>
+  <div id="wait" hidden><div id="waitsay" role="status"></div><div id="waitwhy">두기 폰에 얼굴 화면이 켜져 있고, 이 아이폰과 두기 폰이 같은 와이파이에 있어야 해요. LTE나 5G로는 안 될 수 있어요.</div><div id="waitnext"></div><div><button id="again" class="go">지금 다시 잇기</button><button id="out">암호 바꾸기</button></div></div></div>
+ <div id="now"><div id="doing">-</div><div id="did" role="status"></div></div>
+ <div id="orders" role="group" aria-label="시키기"><button data-do="room">안방으로</button><button data-do="out">거실로 나와</button><button data-do="come">이리 와</button><button data-do="go">계속</button></div>
+ <form id="form"><input id="say" autocomplete="off" autocorrect="off" enterkeyhint="send" maxlength="100" placeholder="글로 시키기" aria-label="글로 시키기"><button class="go" id="send">보내기</button><button type="button" class="stop" id="halt2">멈춰</button></form>
+ <div id="pads">
+  <div class="pad" id="wheel" role="group" aria-label="바퀴"><span>바퀴</span><button class="u" data-hold="x1">앞</button><button class="l" data-hold="y1">왼쪽</button><button class="m stop" data-tap="stop">멈춰</button><button class="r" data-hold="y-1">오른쪽</button><button class="d" data-hold="x-1">뒤</button></div>
+  <div class="pad" id="head" role="group" aria-label="고개"><span>고개</span><button class="u" data-hold="n1">위</button><button class="l" data-hold="p1">왼쪽</button><button class="m" data-tap="front">정면</button><button class="r" data-hold="p-1">오른쪽</button><button class="d" data-hold="n-1">아래</button></div>
+ </div>
+</div>
+<section id="pwbox"><h1>두기 리모컨</h1><p>두기 폰의 "대화" 창에 넣은 것과 같은 가족 암호를 넣어 주세요. 한 번만 넣으면 돼요.</p><form id="pwform"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">열기</button></form><p id="pwsay" role="alert"></p></section>
+<script src="go.js?v=1"></script>
+</body>
+</html>
