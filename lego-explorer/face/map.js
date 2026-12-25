@@ -339,7 +339,8 @@ const carry = () => { try { return car()?.carry ?? (headLow ? 0 : 10); } catch (
 async function settled() { for (const at = now().at, from = Date.now(); now().at <= at && Date.now() - from < 700;) await sleep(20); }
 let quit = false, soft = false, idle2 = 0;
 /* 거리 센서는 밑이 뚫린 소파를 못 본다. 카메라에 크고 가깝게 보이면 그쪽을 걸린 곳으로 적고 안 간다 */
-let bulkAt = 0, lowSeen = 0, underAt = 0, underN = 0;
+const legsNear = () => { const b = banLink(), p = kit().pos; if (b) { const o = b.L.back(p); if (b.plan.legsAt(o.x, o.y)) return true; } return !!chairAt && Date.now() - chairAt.t < 40000 && farFrom(chairAt) < 900; }; // 의자나 식탁 다리 곁인지
+let chairAt = null, bulkAt = 0, lowSeen = 0, underAt = 0, underN = 0;
 /* 가구 밑인지: 화면 위쪽이 아주 어둡고 아래쪽보다 훨씬 어두운 때가 잇달아 세 번이고, 그동안 멀리 못 갔을 때 */
 let underP = null;
 function under() {
@@ -350,7 +351,7 @@ function under() {
 async function bulkAhead() {
   const k = kit(), p = k.pos, s = now(); if (!k.detect || !map || errand?.within || Date.now() - bulkAt < 900 || Math.abs(s.pan) > 8) return false; bulkAt = Date.now();
   const th = p.th, at = {x:p.x, y:p.y}, all = await k.detect().catch(() => []), mid = .5 + Math.tan((s.nod || 0) * RAD) * (aspect || 1); if (!aspect) return false;
-  const lows = planOf()?.o.low || [{k:['couch']}], d = all.find(d => lows.some(q => q.k.includes(d.k) && (!q.tint || q.tint === d.tint)) && d.score > .4 && Math.abs(d.angle) < 26 && d.top !== undefined && (d.k !== 'couch' || tallEnough(d)) && (d.low >= .97 || d.low > mid + .06 && HIGH * aspect / (d.low - mid) < 600)); if (!d) return false; lowSeen = Date.now();
+  const lows = planOf()?.o.low || [{k:['couch']}], d = all.find(d => lows.some(q => q.k.includes(d.k) && (!q.tint || q.tint === d.tint)) && d.score > .4 && Math.abs(d.angle) < (lows.find(q => q.k.includes(d.k) && (!q.tint || q.tint === d.tint)).narrow || 26) && d.top !== undefined && (d.k !== 'couch' || tallEnough(d)) && (d.low >= .97 || d.low > mid + .06 && HIGH * aspect / (d.low - mid) < 600)); if (!d) return false; lowSeen = Date.now(); if (d.k === 'chair') chairAt = {x:at.x, y:at.y, t:Date.now()};
   log(`밑이 뚫린 가구가 코앞 ${Math.round(d.angle)}°. 안 들어감`); for (const a of [-18, 0, 18]) map.ahead({...at, th:th + a}, 420, STUCK); if (map.hits) map.hits.push({x:at.x + 450 * Math.cos(th * RAD), y:at.y + 450 * Math.sin(th * RAD), r:250}); return true;
 }
 const banLink = () => { const plan = planOf(); return plan?.o.ban?.length && map?.plan && map.plan.made1 === map.made ? {plan, L:linkOf()} : null; };
@@ -923,6 +924,7 @@ class Plan {
   roomAt(x, y) { return this.o.rooms.find(r => inside(r.poly, x, y))?.name || ''; }
   nogo(x, y) { const r = 130; return (this.o.nogo || []).some(g => inside(g.poly, x - r, y - r) && inside(g.poly, x + r, y - r) && inside(g.poly, x - r, y + r) && inside(g.poly, x + r, y + r)) || (this.o.avoid || []).some(g => /^sofa/.test(g.id) && inside(g.poly, x, y)) || this.banned(x, y); } // 자리마다 이미 여유를 두고 적어 두었고, 길을 찾을 때 몸의 반폭이 더해진다
   banned(x, y, pad = 0) { return (this.o.ban || []).some(g => inside(g.poly, x, y) || pad && [0, 45, 90, 135, 180, 225, 270, 315].some(a => inside(g.poly, x + pad * Math.cos(a * RAD), y + pad * Math.sin(a * RAD)))); } // 사람이 가지 말라고 한 곳
+  legsAt(x, y) { return (this.o.ban || []).some(g => g.legs && inside(g.poly, x, y)); }
   avoid(x, y) { return (this.o.avoid || []).some(g => inside(g.poly, x, y)); }
   hall(room, x, y) { return (this.o.halls || []).find(h => h.rooms.includes(room) && !inside(h.poly, x, y)); } // 그 방으로 가는 길의 복도. 이미 복도 안이면 없음
   lane(x, y) { return (this.o.lanes || []).find(g => inside(g.poly, x, y)); } // 여기서 떠날 때 먼저 갈 곳
@@ -1370,6 +1372,7 @@ async function sail(plan, at, close) {
   const p = kit().pos, hit = map.hits ||= []; recallHits(hit); let shut = 0, still = 0, turns = 0, was = {...p};
   for (let i = 0; i < 24; i++) {
     if (farFrom(at) < close) return 'ok'; if (quit) throw new Stop(); roost = null;
+    if (legsNear() && tight() && await gapOut()) { shut = still = 0; was = {...p}; continue; } // 방을 찾아가다가도 의자 다리 사이에 끼면 가장 넓은 틈으로 곧게 나온다(12/25 16:05 실물)
     if (farFrom(was) > 250) { was = {...p}; still = 0; shut = Math.max(0, shut - 2); } if (still > 1 && turns < 8) { still = 0; turns++; if (await detour(plan, at, hit)) { shut = Math.max(0, shut - 2); continue; } } // 같은 자리에서 두 번 막히면 제자리에서 셈만 하지 말고 옆으로 비켜 간다
     const L = linkOf(), way = plan.path(L.back(p), L.back(at), hit.map(L.back), lessons().ok); if (!way?.length) return travel(at, close); if (shut > (map.plan.conf > .9 ? 7 : 3)) { log('평면도와 달리 자꾸 막힘. 자리를 잘못 안 것 같음'); return 'lost'; } let to = L.to(way[0]); if (farFrom(to) < 120 && way[1]) to = L.to(way[1]);
     const a = turnTo(Math.atan2(to.y - p.y, to.x - p.x) / RAD - p.th); if (Math.abs(a) > 6) { const base = p.th; await turnRead(a, (went, f) => map.beam(p, base + went, f)); } await settled(); const far = farFrom(to), front = now().front, bump = d => { const x = p.x + d * Math.cos(p.th * RAD), y = p.y + d * Math.sin(p.th * RAD), old = hit.find(h => Math.hypot(h.x - x, h.y - y) < 250); if (old) old.r = Math.min(600, (old.r || 250) + 120); else hit.push({x, y, r:250}); if (hit.length > 90) hit.shift(); shut++; still++; learnHit(x, y); };
@@ -1538,7 +1541,7 @@ async function chunk() {                                     // 한 가지 일: 
   if (!placed || unsure) { if (map?.plan) map.plan.sure = false; if (!placed && task?.go && !(map && map.size() > .5)) { fresh(); Object.assign(kit().pos, {x:0, y:0, th:0}); north = null; placed = true; setNorth(); } else return look(); } // 지도가 없어도 같은 방 심부름은 한다
   if (reach() < range && floorOk() && (map.roamed = (map.roamed || 0) + clamp(Date.now() - (chunkAt || Date.now()), 0, 60000)) > WIDER) { map.roamed = 0; map.grown = reach() + 1000; log(`넓히기 ${map.grown / 1000}m`); }
   chunkAt = Date.now(); const here = kit().pos; if (!roost || Math.hypot(here.x - roost.x, here.y - roost.y) > 700) roost = {x:here.x, y:here.y, at:Date.now()};
-  if (placed && map && !task && !low && inBan(60) && !errand?.seek && Date.now() - outBanAt > 20000) { outBanAt = Date.now(); await leaveBan(); return; }
+  if (placed && map && !task && !low && inBan(60) && !errand?.seek && Date.now() - outBanAt > 20000) { outBanAt = Date.now(); if (legsNear() && await gapOut()) return; await leaveBan(); return; }
   if (placed && map && !task && !errand && !trap && !low && await banFix()) return;
   if (placed && map && !task && !trap && !low && !errand && under()) { await gapOut(); return; }
   if (placed && map && !task && !trap && !errand?.within && !careful(here) && !byDoor() && tight() && await gapOut()) { outing = 1; tried = []; lookedAt = {x:here.x, y:here.y}; return; }
