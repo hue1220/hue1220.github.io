@@ -1,7 +1,7 @@
 'use strict';
 /* 두기 관제 화면의 폰 쪽. PC에서 ../watch/ 를 열고 가족 암호를 넣으면 두기의 상태, 지도, 기록, 카메라 장면을 보여 준다.
    서버에는 "PC가 부르는지"만 물어보고, 이어진 뒤의 자료는 폰에서 PC로 바로 간다(WebRTC, 암호화됨). PC와 서버에는 남기지 않는다.
-   앱을 닫아도 까닭을 알 수 있게 최근 세 번의 글 기록만 이 폰 안(localStorage dugiLogs)에 남긴다.
+   앱을 닫아도 까닭을 알 수 있게 최근 열 번의 글 기록(dugiLogs)과 방 찾아가기 한 번 한 번의 기록(dugiTrips)을 이 폰 안(localStorage)에만 남긴다.
    얼굴 정보는 보내지 않는다(누구인지 이름만). 카메라 장면은 PC에서 켰을 때만 보내고, 그동안 화면 구석에 작은 빨간 점을 켠다.
    다른 파일의 값은 읽기만 한다. index.html, robot.js, map.js 를 고쳐 이름이 바뀌어도 그 칸만 빈다
    PC의 지시 단추와 글로 쓴 지시는 말로 시킨 것과 같은 길(robotFace.move)로 간다. 가족 암호로 이어진 PC에서만 온다.
@@ -28,7 +28,7 @@ async function poll() {
 setInterval(poll, POLL); setTimeout(poll, 3000);
 
 /* ── 지난번 기록. 닫히기 바로 전까지 남도록 바뀔 때마다(8초에 한 번까지) 적는다 ── */
-const STORE = 'dugiLogs', KEEP = 3, mine = {at:Date.now(), ver:0, car:[], face:[]};
+const STORE = 'dugiLogs', KEEP = 10, ROOM = 500e3, mine = {at:Date.now(), ver:0, car:[], face:[]};
 const olds = get(() => JSON.parse(localStorage.getItem(STORE) || '[]').filter(o => o && Array.isArray(o.car) && Array.isArray(o.face)), []) || [];
 function join(all, add, most) {                              // 폰은 최근 것만 갖고 있어서, 겹치는 곳을 찾아 이어 붙인다
   let k = Math.min(all.length, add.length); while (k && !add.slice(0, k).every((t, i) => t === all[all.length - k + i])) k--;
@@ -40,9 +40,28 @@ function keep() {
   const now = [mine.car.length, mine.car.at(-1), mine.face.length, mine.face.at(-1)].join('|');
   if (now === keptAs || mine.car.length + mine.face.length < 4) return; // 새 판을 받느라 바로 다시 열린 것은 한 번으로 치지 않는다
   mine.end = Date.now();
-  for (let n = KEEP - 1; n >= 0; n--) if (get(() => { localStorage.setItem(STORE, JSON.stringify([...olds.slice(olds.length - Math.min(n, olds.length)), mine])); return true; })) { keptAs = now; return; } // 자리가 모자라면 옛것부터 버린다
+  let n = 0; for (let size = JSON.stringify(mine).length; n < Math.min(KEEP - 1, olds.length); n++) if ((size += JSON.stringify(olds.at(-1 - n)).length) > ROOM) break; // 지도와 얼굴이 쓸 자리를 남긴다
+  for (; n >= 0; n--) if (get(() => { localStorage.setItem(STORE, JSON.stringify([...olds.slice(olds.length - n), mine])); return true; })) { keptAs = now; return; } // 자리가 모자라면 옛것부터 버린다
 }
 setInterval(keep, 8000);
+
+/* 방 찾아가기 한 번 한 번 (12/25 16:35). 시킨 때부터 끝날 때까지의 기록 전체와, 2초마다의 자리[초, x, y, 방향, 앞까지(mm)]. 최근 열두 번 */
+const TRIPS = 'dugiTrips', TRIPROOM = 300e3; let trip1 = null, tripKept = 0;
+const trips = get(() => JSON.parse(localStorage.getItem(TRIPS) || '[]').filter(o => o && Array.isArray(o.car)), []) || [];
+function keepTrips() {
+  tripKept = Date.now(); while (trips.length > 12 || trips.length > 1 && JSON.stringify(trips).length > TRIPROOM) trips.shift();
+  for (let n = 0; n < trips.length; n++) if (get(() => { localStorage.setItem(TRIPS, JSON.stringify(trips.slice(n))); return true; })) return;
+}
+setInterval(() => {
+  const map = window.dugiMap, car = window.yunaCar, now = Date.now(); if (!map || !car) return;
+  const q = get(() => map.errand || map.parked), to = q && (q.seek || q.out && '거실'), going = !!to && !q.done && (map.want || !!map.parked);
+  if (going && (!trip1 || trip1.to !== to)) { if (trip1) trip1.car.push('■ 다른 곳을 시켜서 여기까지'); trips.push(trip1 = {to, at:now, ver:get(() => VERSION, 0), car:[], face:[], way:[], seen:now}); trip1.first = Math.max(0, car.log.length - 8); trip1.car.push(...car.log.slice(trip1.first)); delete trip1.first; }
+  if (!trip1) return;
+  join(trip1.car, car.log, 6000); trip1.end = now; if (going) trip1.seen = now; const p = car.kit.pos, s = car.state;
+  if (now - trip1.at > trip1.way.length * 2000 && trip1.way.length < 900) trip1.way.push([Math.round((now - trip1.at) / 1000), Math.round(p.x), Math.round(p.y), Math.round(p.th), s.front]);
+  if (now - trip1.seen > 40e3) { trip1.car.push(`■ 끝. 걸린 시간 ${Math.round((trip1.seen - trip1.at) / 1000)}초`); trip1 = null; return keepTrips(); } // 도착해서 한 바퀴 도는 것까지 남긴다
+  if (now - tripKept > 8000) keepTrips();
+}, 1000);
 const when = o => { const d = t => new Date(t), hm = t => d(t).toTimeString().slice(0, 5); return `${d(o.at).getMonth() + 1}/${d(o.at).getDate()} ${hm(o.at)}~${hm(o.end || o.at)}, ${o.ver}판`; };
 const written = o => [`[${when(o)}]`, '탐사차 기록(분:초)', ...o.car, '', '듣기 기록', ...o.face].join('\n');
 /* 탐사차 창의 "기록" 아래에 지난번 것과 복사 단추를 붙인다 */
@@ -57,7 +76,7 @@ if (pre && btn) {
     old.textContent = olds.length ? olds.slice().reverse().map(o => `[${when(o)}]\n` + (o.car.length ? o.car : o.face).slice(-60).reverse().join('\n')).join('\n\n') : '아직 남은 기록이 없어요.';
   };
   copy.onclick = async () => {
-    keep(); const text = [...olds.slice(1 - KEEP), mine].map(written).join('\n\n');
+    keep(); const text = [...olds.slice(-2), mine].map(written).join('\n\n');
     let ok = await get(() => navigator.clipboard.writeText(text).then(() => true, () => false), false);
     if (!ok) { const t = Object.assign(document.createElement('textarea'), {value:text}); more.append(t); t.select(); ok = get(() => document.execCommand('copy'), false); t.remove(); }
     copy.textContent = ok ? '복사했어요' : '복사 안 됨'; setTimeout(() => { copy.textContent = '모두 복사'; }, 2000);
@@ -93,8 +112,13 @@ const gathered = p => new Promise(ok => { if (p.iceGatheringState === 'complete'
 function begin(me, ch) {
   if (me !== pc || line) return;
   line = ch; sent = {}; mark('관제 화면(PC)과 이어짐');
-  put({t:'old', list:olds.slice(1 - KEEP).map(o => ({when:when(o), car:o.car, face:o.face}))}); keep(); put({t:'log', car:mine.car, face:mine.face}); status(); heardNow(); logs(); chart();
+  put({t:'old', list:olds.slice(-2).map(o => ({when:when(o), car:o.car, face:o.face}))}); keep(); put({t:'log', car:mine.car, face:mine.face}); status(); heardNow(); logs(); chart();
   timers = [setInterval(status, 500), setInterval(heardNow, 300), setInterval(logs, 1000), setInterval(chart, 2000), setInterval(look, SEE_MS)];
+}
+/* PC가 달라고 하면 남아 있는 기록을 모두, 다른 소식이 밀리지 않게 하나씩 보낸다 */
+function sendAll() {
+  const to = line, all = [...olds.map(o => ({kind:'run', when:when(o), car:o.car, face:o.face})), ...trips.map(o => ({kind:'trip', when:`${o.to} 가기, ${when(o)}`, car:o.car, face:[], way:o.way}))], no = all.length; let i = 0;
+  const next = () => { if (!to || line !== to || i >= no) return; if (!clogged()) { put({t:'all', i, no, ...all[i]}); i++; } setTimeout(next, 400); }; next();
 }
 function order(text) {
   const o = get(() => JSON.parse(text)); if (!o) return;
@@ -102,6 +126,7 @@ function order(text) {
   else if (o.t === 'do') { let a; try { a = obey(o.key); } catch (e) { a = {ok:false, say:'폰에서 문제가 생겼어요: ' + e.message}; } put({t:'did', n:o.n, ...a}); status(); }
   else if (o.t === 'type') typed(String(o.text || ''), (ok, say, wait) => { put({t:'did', n:o.n, ok, say, wait:!!wait}); status(); heardNow(); }).catch(e => put({t:'did', n:o.n, ok:false, say:'폰에서 문제가 생겼어요: ' + e.message}));
   else if (o.t === 'rc') get(() => dugiRemote.set(o, () => { waitingOrder = null; mark('관제 화면 리모컨으로 몲'); quitAll(); }, (say, bad) => put({t:'rc', say, bad:!!bad})));
+  else if (o.t === 'logs') sendAll();
   else if (o.t === 'fresh') renew((ok, say) => put({t:'did', n:o.n, ok, say}));
   else if (o.t === 'deaf') { deafen(o.on === true); status(); }
   else if (o.t === 'bye') close();

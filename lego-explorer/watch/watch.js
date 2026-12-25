@@ -23,7 +23,7 @@ function start() {
 tabs.onmessage = e => {
   const m = e.data;
   if (lead) {
-    if (m.k === 'hi') { tabs.postMessage({k:'say', text:linkText[0], up:linkText[1]}); if (ch && fresh) for (const o of [fresh, plan, {t:'log', car:carLog, face:faceLog}, {t:'old', list:olds}, {t:'told', list:told1}]) if (o) tabs.postMessage({k:'got', o}); }
+    if (m.k === 'hi') { tabs.postMessage({k:'say', text:linkText[0], up:linkText[1]}); if (ch && fresh) for (const o of [fresh, plan, {t:'log', car:carLog, face:faceLog}, {t:'old', list:olds}, ...kept, {t:'told', list:told1}]) if (o) tabs.postMessage({k:'got', o}); }
     else if (m.k === 'up') { try { ch?.send(m.s); } catch (x) {} }
     else if (m.k === 'eye') { m.on ? eyes.set(m.id, Date.now()) : eyes.delete(m.id); eyeSync(); }
     else if (m.k === 'again' && !ch) { tries = 0; link(); }
@@ -56,7 +56,7 @@ async function link() {
   const me = ++turn, mine = () => me === turn; drop(); linkAt = Date.now(); stopped = false; say('두기를 부르고 있어요. 20초쯤 걸려요.');
   const p = pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]}), c = p.createDataChannel('dugi');
   c.binaryType = 'arraybuffer';
-  c.onopen = () => { if (!mine()) return; ch = c; tries = 0; lastAt = Date.now(); say('두기와 이어졌어요.', true); eyeSync(); if (wantDeaf) tellDeaf(); };
+  c.onopen = () => { if (!mine()) return; ch = c; tries = 0; lastAt = Date.now(); say('두기와 이어졌어요.', true); eyeSync(); if (wantDeaf) tellDeaf(); setTimeout(() => { if (mine()) askLogs(); }, 6000); };
   c.onmessage = e => { if (mine()) take(new Uint8Array(e.data)); };
   c.onclose = () => { if (mine() && ch) fail('두기와 끊겼어요.'); };
   p.onconnectionstatechange = () => { if (mine() && p.connectionState === 'failed') fail(ch ? '두기와 끊겼어요.' : '두기를 찾았지만 바로 이을 수 없었어요. PC와 폰이 같은 와이파이인지 봐 주세요.'); };
@@ -103,6 +103,7 @@ function got(o) {
   else if (o.t === 'told') { told1 = o.list || []; showTold(); }
   else if (o.t === 'rc') rcSay(o.say, o.bad);
   else if (o.t === 'old') { olds = o.list || []; showLog(); }
+  else if (o.t === 'all') { if (!o.i) coming = []; coming[o.i] = o; if (coming.filter(Boolean).length === o.no) { kept = coming; showLog(); } }
   else if (o.t === 'map') { plan = o.none ? null : o; cells = plan && unpack(plan); draw(); }
   else if (o.t === 'log') { join(carLog, o.car); join(faceLog, o.face); showLog(); }
   else if (o.t === 'bye') { turn++; fail(o.why === 'hidden' ? '폰에서 두기 화면이 닫히거나 가려졌어요.' : '다른 컴퓨터나 다른 브라우저에서 관제 화면을 열어서 여기는 멈췄어요. 여기서 보려면 "지금 다시 잇기"를 눌러 주세요.', o.why === 'hidden'); }
@@ -213,7 +214,9 @@ function draw() {
 addEventListener('resize', draw);
 
 /* ── 기록. 폰은 최근 것만 갖고 있어서, 겹치는 곳을 찾아 이어 붙인다 ── */
-const carLog = [], faceLog = []; let olds = [];
+const carLog = [], faceLog = []; let olds = [], kept = [], coming = [];                       // kept: 폰에 남은 기록 모두. kind run 앱을 켠 동안, trip 방 찾아가기 한 번
+const askLogs = () => { const s = '{"t":"logs"}'; try { ch ? ch.send(s) : tabs.postMessage({k:'up', s}); } catch (e) {} };
+const whole = o => ['■ ' + o.when, ...o.car.slice().reverse(), ...(o.face.length ? ['□ 듣기 기록'] : []), ...o.face.slice().reverse()];
 function join(all, add) {
   if (!add?.length) return;
   let k = Math.min(all.length, add.length); while (k && !add.slice(0, k).every((t, i) => t === all[all.length - k + i])) k--;
@@ -221,15 +224,16 @@ function join(all, add) {
 }
 function lines() {
   const v = $('which').value;
+  if (v === 'trip') { const a = kept.filter(o => o.kind === 'trip'); return a.length ? a.reverse().flatMap(whole) : ['폰에 남은 방 가기 기록이 없어요.']; }
   if (v !== 'old') return (v === 'face' ? faceLog : carLog).slice(-400).reverse();
-  return olds.length ? olds.slice().reverse().flatMap(o => ['■ ' + o.when, ...o.car.slice().reverse(), ...(o.face.length ? ['□ 듣기 기록'] : []), ...o.face.slice().reverse()]) : ['폰에 남은 지난번 기록이 없어요.'];
+  const runs = kept.filter(o => o.kind === 'run'), a = runs.length ? runs : olds; return a.length ? a.slice().reverse().flatMap(whole) : ['폰에 남은 지난번 기록이 없어요.'];
 }
 function showLog() {
   const box = $('log'), keep = box.scrollTop > 30 ? box.scrollHeight - box.scrollTop : 0;
   box.replaceChildren(...lines().map(t => { const li = document.createElement('li'), m = t.match(/^(\d\d:\d\d) ([\s\S]*)$/); li.append(Object.assign(document.createElement('time'), {textContent:m ? m[1] : ''}), Object.assign(document.createElement('span'), {textContent:m ? m[2] : t, className:/들은 말|^말로/.test(m ? m[2] : t) ? 'hear' : ''})); return li; }));
   if (keep) box.scrollTop = box.scrollHeight - keep;         // 옛 기록을 읽는 동안에는 밀리지 않게
 }
-$('which').onchange = () => { $('log').scrollTop = 0; showLog(); };
+$('which').onchange = () => { if ($('which').value === 'trip') askLogs(); $('log').scrollTop = 0; showLog(); };
 $('copy').onclick = async () => {
   const text = ['[지금] ' + (fresh ? doing(fresh) : '이어지지 않음'), ...(fresh ? rows(fresh).map(r => r[0] + ': ' + r[1]) : []), '', '[탐사차 기록, 분:초]', ...carLog.slice(-150), '', '[듣기 기록]', ...faceLog.slice(-40), ...olds.slice(-1).flatMap(o => ['', `[지난번 기록: ${o.when}]`, ...o.car.slice(-150), '듣기 기록', ...o.face.slice(-40)])].join('\n');
   const ok = await navigator.clipboard.writeText(text).then(() => true, () => false); $('copy').textContent = ok ? '복사했어요' : '복사 안 됨'; setTimeout(() => { $('copy').textContent = '복사'; }, 2000);
