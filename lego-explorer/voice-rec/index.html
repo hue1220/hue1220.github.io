@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>두기에게 목소리 가르치기</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<!-- 녹음은 이 폰에서 잠근 뒤 두기 서버로만 보낸다. 이 페이지와 저장소에는 녹음이 없다 -->
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' blob: data: https://yuna.hue1220.workers.dev">
+<meta name="theme-color" content="#000000">
+<link rel="icon" href="../face/icon-180.png">
+<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{margin:0;height:100%}
+body{background:#000;color:#fff;font:17px/1.5 -apple-system,"Apple SD Gothic Neo","Noto Sans KR","Noto Sans CJK KR",sans-serif;word-break:keep-all;-webkit-text-size-adjust:100%;
+padding:max(16px,env(safe-area-inset-top)) max(20px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(20px,env(safe-area-inset-left))}
+main{max-width:620px;margin:auto;display:grid;gap:14px}
+h1{font-size:24px;line-height:1.3;margin:0}p{margin:0}.dim{color:#b9b29a;font-size:15px}
+button,input{font:inherit}button{font-weight:700;border:0;border-radius:14px;min-height:50px;padding:8px 16px;background:#2a2718;color:#fff}
+button.go{background:#ffd21f;color:#1a1500}button:disabled{opacity:.4}:focus-visible{outline:3px solid #fff;outline-offset:2px}
+input{width:100%;min-height:50px;border-radius:14px;border:0;padding:8px 14px;background:#fff;color:#111;font-size:17px}
+.row{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+#parts{display:grid;gap:8px;margin:0;padding:0;list-style:none}
+#parts button{width:100%;text-align:left;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 16px}
+#parts span{display:grid}#parts small{font-weight:400;color:#b9b29a;font-size:15px}#parts b{color:#ffd21f;white-space:nowrap;font-size:15px}
+#msg{min-height:1.5em;color:#ffd21f}
+/* 녹음 화면: 3미터 밖에서도 보이게 크게 */
+#rec{position:fixed;inset:0;background:#000;display:grid;grid-template-rows:auto 1fr auto;padding:max(12px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));text-align:center}
+#rec.now{background:#ffd21f;color:#1a1500}
+#big{align-self:center;font-weight:800;font-size:min(24vw,38vh);line-height:1.1}
+#big.long{font-size:min(9vw,15vh);line-height:1.3}
+#hint{font-size:min(6vw,24px);min-height:1.5em}
+#rec footer{display:flex;gap:12px;align-items:center}#rec footer div{flex:1;height:10px;border-radius:5px;background:#0004;outline:1px solid #8886;overflow:hidden}
+#bar{height:100%;background:currentColor;width:0}
+</style>
+</head>
+<body>
+<main id="home">
+<h1>두기에게 목소리 가르치기</h1>
+<p>화면이 노랗게 바뀌면 크게 뜬 말을 해 주세요. 한 사람에 5분쯤 걸려요.</p>
+<div id="who" class="row" role="group" aria-label="누구 목소리예요?"><button data-who="m">마스터 휴님</button><button data-who="q">퀸님</button><button data-who="h">휴</button></div>
+<form id="pwform" hidden><p>가족 암호를 넣어 주세요.</p><div class="row" style="margin-top:8px"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">넣기</button></div></form>
+<p id="msg" role="status" aria-live="polite"></p>
+<div id="after" class="row" hidden><button id="play">들어 보기</button><button id="redo">지우고 다시</button><button id="send" class="go">보내기</button></div>
+<ul id="parts"></ul>
+<p class="dim">"보내기"를 누른 녹음만 이 폰에서 잠가서 두기 서버로 보내요. 공개된 곳에는 올리지 않고, 서버에서는 7일 안에 지워져요.</p>
+</main>
+<div id="rec" hidden><p id="hint"></p><p id="big"></p><footer><div><div id="bar"></div></div><button id="stop">그만</button></footer></div>
+<script src="rec.js?v=1"></script>
+</body>
+</html>
