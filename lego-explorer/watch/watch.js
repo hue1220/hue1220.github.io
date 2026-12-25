@@ -114,7 +114,7 @@ function unpack(o) { const a = new Uint8Array(o.w * o.h); let i = 0; for (const 
 const WHY = {off:'', talk:'이야기하느라 서 있어요', busy:'다른 일을 하느라 서 있어요', charge:'충전하느라 쉬어요', low:'배터리가 적어서 쉬어요', help:'걸려서 도움을 기다려요', lift:'들려 있어서 기다려요', face:'얼굴이 보여서 마주 보고 있어요', rest:'잠깐 쉬고 있어요'};
 function doing(s) {
   if (!s.on) return '탐사차와 이어지지 않았어요';
-  if (s.still?.why && !s.moving) return `서 있어요: ${s.still.why}` + (s.still.left > 0 ? `. ${Math.ceil(s.still.left)}초 뒤에 이어서 가요` : '');
+  if (s.still?.why && !s.moving) return s.still.battery && s.still.face ? s.still.face.replace(/\n/g, ' ') : `${s.still.why} 서 있어요` + (s.still.left > 0 ? `. ${Math.ceil(s.still.left)}초 뒤에 이어서 가요` : s.still.how ? `. "계속"을 누르거나 ${s.still.how}라고 시키면 움직여요` : '');
   if (s.task) return `심부름 ${s.task.go ? '가는 중' : '되묻는 중'}: ${s.task.out}`;
   if (s.following) return '사람을 따라가거나 다가가고 있어요';
   if (s.roam && !WHY[s.why] && /(가는|찾는) 중/.test(s.face?.doing)) return s.moving ? '바퀴를 굴려 가고 있어요' : '서서 길을 살피고 있어요';
