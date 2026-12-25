@@ -66,6 +66,7 @@ if (pre && btn) {
 /* ── 잇기 ── */
 let pc = null, line = null, timers = [], eye = false, eyeBusy = false, sent = {};
 function close() {
+  get(() => dugiRemote.set({}));                             // PC와 끊기면 리모컨으로 몰던 바퀴를 바로 세운다
   timers.forEach(clearInterval); timers = []; eye = false; dot.hidden = true; line = null;
   const old = pc; pc = null; if (old) { old.onconnectionstatechange = null; old.close(); }
 }

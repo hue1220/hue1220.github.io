@@ -2,12 +2,13 @@
 /* 두기 수동 리모컨. robot.js 다음에 불러 쓴다. 관제 화면(watch.js)이 누르고 있는 단추를 0.12초마다 보내 준다.
    바퀴: 누르고 있는 동안만 움직인다. 누르면 탐사나 방 찾아가기를 아주 멈추고, 떼어도 저절로 이어 가지 않는다.
    고개 위아래: 다니던 일을 멈추지 않는다. 고른 각도를 yunaCar.carry 에 두면 map.js가 다닐 때 고개 각도로 쓴다.
-   안전: 관제 화면 소식이 0.5초 끊기면 폰이 세우고, 폰 소식이 0.6초 끊기면 허브가 스스로 선다(허브의 U 명령).
+   안전: 관제 화면 소식이 1.2초 끊기면 폰이 세우고, 폰 소식이 0.6초 끊기면 허브가 스스로 선다(허브의 U 명령).
    줄다리기에도 쓰므로 바퀴가 버티고 헛돌아도 걸림으로 보지 않는다. 버틴 시간이 8초 쌓이면 허브가 모터를 쉬게 한다 */
 (() => {
 const car = window.yunaCar, kit = car?.kit; if (!kit) return;
 const POWER = {3:100, 2:60}, OLD = {3:200, 2:120};           // 힘(%)과, 옛 허브 코드에서 대신 쓰는 속도(mm/초)
-const STALE = 500, AGAIN = 200, ZERO = {x:0, y:0, p:0, n:0, f:3};
+// 12/25 14:05 실물: 와이파이 소식이 1초에 한 번꼴로 0.5~0.6초씩 늦게 몰려와, 0.5초로는 누르고 있어도 자꾸 섰다
+const STALE = 1200, AGAIN = 200, ZERO = {x:0, y:0, p:0, n:0, f:3};
 const WHY = {near:'앞에 뭐가 있어서 멈췄어요.', hot:'바퀴가 오래 버텨서 모터가 쉬는 중이에요. 몇 초 뒤에 다시 눌러 주세요.', stuck:'바퀴가 걸렸어요.', edge:'앞에 바닥이 없는 것 같아 멈췄어요.', head:'고개가 정면으로 안 돌아와서 못 갔어요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요. 단추를 떼었다가 다시 눌러 주세요.'};
 let want = ZERO, at = 0, running = false, cur = '', sentAt = 0, block = '', heading = false, note = () => {};
 const sleep = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -15,6 +16,7 @@ const sign = v => Math.sign(+v || 0), now = () => Date.now() - at < STALE ? want
 
 /* 지금 누르고 있는 것. x 앞(+)뒤(-), y 왼쪽(+)오른쪽(-), p 고개 왼쪽(+)오른쪽(-), n 고개 위(+)아래(-), f 힘(3 상, 2 중) */
 function set(o, quit, tellPc) {
+  if (o.front) return void front().catch(() => {});          // 모는 중에 눌러도 바퀴는 그대로
   want = {x:sign(o.x), y:sign(o.y), p:sign(o.p), n:sign(o.n), f:o.f === 2 ? 2 : 3}; at = Date.now(); note = tellPc || note;
   const key = keyOf(want); if (!key) block = ''; else car.handled = at;
   if (key && key !== block && !running) drive(quit).catch(e => car.log.push('리모컨 오류: ' + e.message));
@@ -72,6 +74,12 @@ async function head() {
     pan = clamp(pan + w.p * 8, -70, 70); if (!kit.clogged) kit.tell('P' + Math.round(pan));
   }
   if (car.carry !== undefined && car.on) { kit.nodTo(car.carry); kit.log(`리모컨: 고개 ${car.carry}°`); }
+}
+/* 고개를 정면으로. 다니는 중이면 좌우는 이미 정면이고, 위아래는 다닐 때의 처음 각도(map.js의 10도)로 돌아간다 */
+async function front() {
+  if (!car.on) return note('탐사차와 이어지지 않았어요. 폰에서 허브를 먼저 이어 주세요.', true);
+  car.carry = undefined; const roam = !!window.dugiMap?.want; if (!roam && !running && !kit.busy) kit.tell('P0');
+  kit.nodTo(roam ? window.dugiMap.carry ?? 10 : 0); kit.log('리모컨: 고개 정면'); note('고개를 정면으로 돌려요.');
 }
 window.dugiRemote = {set, get on() { return running; }};
 })();

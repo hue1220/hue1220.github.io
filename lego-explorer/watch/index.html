@@ -71,11 +71,11 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
 <div id="right">
  <section id="rc" aria-label="리모컨"><div class="top"><h2>리모컨</h2><div id="force" role="group" aria-label="바퀴 힘"><span>힘</span><button data-power="3" class="on" aria-pressed="true">상</button><button data-power="2" aria-pressed="false">중</button></div></div>
   <div class="rc"><div class="pad" role="group" aria-label="바퀴"><p>바퀴 (화살표 키)</p><button class="u" data-hold="x1">앞</button><button class="l" data-hold="y1">왼쪽</button><button class="halt" id="halt">멈춰</button><button class="r" data-hold="y-1">오른쪽</button><button class="u" data-hold="x-1">뒤</button></div>
-  <div class="pad" role="group" aria-label="고개"><p>고개 (W A S D 키)</p><button class="u" data-hold="n1">위</button><button class="l" data-hold="p1">왼쪽</button><button class="r" data-hold="p-1">오른쪽</button><button class="u" data-hold="n-1">아래</button></div></div>
+  <div class="pad" role="group" aria-label="고개"><p>고개 (W A S D, 정면 F 키)</p><button class="u" data-hold="n1">위</button><button class="l" data-hold="p1">왼쪽</button><button class="mid" id="front">정면</button><button class="r" data-hold="p-1">오른쪽</button><button class="u" data-hold="n-1">아래</button></div></div>
   <p id="rcsay" role="status"></p></section>
  <section><div class="top"><h2>기록</h2><div style="display:flex;gap:6px"><select id="which" aria-label="볼 기록"><option value="car">탐사차</option><option value="face">듣기</option><option value="old">지난번</option></select><button id="copy">복사</button></div></div><ul id="log"></ul></section>
 </div>
 </main>
-<script src="watch.js?v=6"></script>
+<script src="watch.js?v=8"></script>
 </body>
 </html>

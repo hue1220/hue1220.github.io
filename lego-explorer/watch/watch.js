@@ -210,15 +210,16 @@ for (const b of holds) {
   b.onpointerdown = e => { if (e.button) return; e.preventDefault(); b.setPointerCapture(e.pointerId); hold(b.dataset.hold, true); };
   b.onpointerup = b.onpointercancel = b.onlostpointercapture = () => hold(b.dataset.hold, false); b.oncontextmenu = e => e.preventDefault();
 }
+const front = () => { if (rcCan()) try { ch.send(JSON.stringify({t:'rc', x:0, y:0, p:0, n:0, f:force, front:1})); } catch (e) {} }; $('front').onclick = front;
 const typing = e => e.ctrlKey || e.altKey || e.metaKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName) || $('main').hidden;
-addEventListener('keydown', e => { if (typing(e)) return; if (e.code === 'Space' && rcTimer) { e.preventDefault(); return void halt1(); } if (KEYS[e.code]) { e.preventDefault(); if (!e.repeat) hold(KEYS[e.code], true); } });
+addEventListener('keydown', e => { if (typing(e)) return; if (e.code === 'Space' && rcTimer) { e.preventDefault(); return void halt1(); } if (e.code === 'KeyF' && !e.repeat) front(); if (KEYS[e.code]) { e.preventDefault(); if (!e.repeat) hold(KEYS[e.code], true); } });
 addEventListener('keyup', e => { if (KEYS[e.code]) hold(KEYS[e.code], false); });
 addEventListener('blur', letGo); addEventListener('pagehide', letGo); document.addEventListener('visibilitychange', () => { if (document.hidden) letGo(); });
 const halt1 = () => { letGo(); order('stop', '멈춰'); }; $('halt').onclick = halt1;
 for (const b of forces) b.onclick = () => { force = +b.dataset.power; for (const f of forces) { f.classList.toggle('on', f === b); f.setAttribute('aria-pressed', f === b); } };
 let rcWas = null;
 function rcButtons() {
-  const can = rcCan(), state = !ch || !fresh ? 'off' : !fresh.can || !fresh.rc ? 'old' : !fresh.on ? 'nohub' : fresh.tug ? 'ok' : 'oldhub'; for (const b of holds) b.disabled = !can; $('halt').disabled = !(ch && fresh?.can); for (const b of forces) b.disabled = state === 'oldhub';
+  const can = rcCan(), state = !ch || !fresh ? 'off' : !fresh.can || !fresh.rc ? 'old' : !fresh.on ? 'nohub' : fresh.tug ? 'ok' : 'oldhub'; for (const b of holds) b.disabled = !can; $('front').disabled = !can; $('halt').disabled = !(ch && fresh?.can); for (const b of forces) b.disabled = state === 'oldhub';
   if (!can) letGo(); if (state === rcWas) return; rcWas = state;
   rcSay({off:'두기와 이어지면 쓸 수 있어요.', old:'폰에서 앱을 닫았다가 다시 열면 쓸 수 있어요.', nohub:'폰에서 탐사차(허브)를 이으면 쓸 수 있어요.', ok:RCHINT, oldhub:RCHINT + ' 힘 상과 중은 허브에 새 코드를 넣으면 고를 수 있어요.'}[state]);
 }
