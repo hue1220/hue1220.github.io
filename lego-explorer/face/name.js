@@ -6,7 +6,7 @@
 window.nameEar = (() => {
   const STEP = 1280, MORE = 480, RATE = 16000, me = {ready:false, on:false, calledAt:0, score:0, top:0, ms:0, onCall:null, onNear:null, moving:null, last:null, voice:0, voiceFor:0, talk:1, human:0, fedAt:-9999, onOrder:null, strict:null, order:null, near:.45};
   let mel, emb, net, wheels, cmd, held = [], ordered = 0, waiting = null, busy = false, raw = [], hold = [], pics = [], feats = [], node = null, from = null, mute = null, made = null, pos = 0, left = new Float32Array(0), over = 0, gone = 0, near = 0, rolled = -9999, humanAt = -9999, faint = -9999, sizes = [];
-  const NEAR = .4, QUIET = .3, CLEAR = .012, SURE = .85;                             // NEAR: 이만큼 닮으면 적어 둔다, QUIET: 부르기 바로 앞이 이보다 조용해야 부른 것이다(이어지는 이야기 속의 비슷한 말을 거른다)
+  const NEAR = .4, QUIET = .3, CLEAR = .012, FAINT = .008, SURE = .85;                             // NEAR: 이만큼 닮으면 적어 둔다, QUIET: 부르기 바로 앞이 이보다 조용해야 부른 것이다(이어지는 이야기 속의 비슷한 말을 거른다)
   me.load = () => waiting ||= (async () => {
     await window.loadOrt();
     [mel, emb, net, wheels, cmd] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=4').then(r => r.json()), fetch('name/roll.json?v=4').then(r => r.json()), fetch('name/cmd.json?v=3').then(r => r.json())]);
@@ -38,6 +38,7 @@ window.nameEar = (() => {
       if (word !== 'stop' && t - gone < 1200) held[i] = 0;    // "두기야"의 소리가 아직 남아 있어 "뒤로 가"로 잘못 들을 수 있다. 바로 이어서 한 말은 서버가 받아쓴다
       if (trip === 'go' && word === 'stop' && got[i] > .7 && got[i] <= SURE && t - faint > 2000) { faint = t; me.onFaint?.(got[i]); }
       if (trip === 'go' && held[i] && (t - humanAt > 1000 || heard().loud < CLEAR)) held[i] = 0; // 게임 소리를 "멈춰"로 잘못 들은 적이 있다
+      if (word === 'stop' && t - gone >= 10000 && heard().loud < FAINT) held[i] = 0; // 서 있을 때 크기 4짜리 영상 소리가 92점이었다(12/25). 진짜는 3m에서도 16이 넘는다
       if (held[i] === cmd.times && t - ordered > 1500) { ordered = t; me.order = {word, score:got[i], at:Date.now(), loud:heard().loud, moving:!!me.moving?.()}; me.onOrder?.(me.order); }
     });
   }

@@ -1576,9 +1576,9 @@ function listen(t) {
     const parts = [], rec = new MediaRecorder(t.mic, {audioBitsPerSecond:64000}), from = performance.now(), buf = new Float32Array(t.an.fftSize);
     const skip = t.cue && voiceOn ? 220 : 0; t.cue = false;            // 띵 소리를 말소리로 듣지 않게 처음 잠깐은 세지 않는다
     const pitches = [];                                     // 말소리인지 가릴 때만 쓰고 버린다
-    let loud = 0, voiced = 0, spokeAt = 0, quietAt = 0, room = null, flat = 0, end = '', sent = false, named = 0, score = 0, coast = 0, rolledAt = -9999, rolling = false, high = 0, nearAt = -9999, people1 = 0, lastCall = 0, said1 = 0; // coast: 달리다가 불려서 바퀴가 멈출 때까지
+    let loud = 0, voiced = 0, spokeAt = 0, quietAt = 0, room = null, flat = 0, end = '', sent = false, named = 0, score = 0, coast = 0, rolledAt = -9999, rolling = false, high = 0, nearAt = -9999, people1 = 0, lastCall = 0, said1 = 0, like = 0; // coast: 달리다가 불려서 바퀴가 멈출 때까지
     const begun = Date.now();
-    const out = () => { if (sent) return; sent = true; done({sound:end === 'said' && parts.length ? new Blob(parts, {type:rec.mimeType || 'audio/mp4'}) : null, human:humanVoice(pitches), long:quietAt - spokeAt, room, hush:end === 'hush', score, named:!!named, only:!!named && (voiceOn ? quietAt - named < 400 && named - spokeAt < 1700 : said1 < 3), at:spokeAt ? begun + spokeAt - from : 0, dead:end === 'dead', rolling, high}); };
+    const out = () => { if (sent) return; sent = true; done({sound:end === 'said' && parts.length ? new Blob(parts, {type:rec.mimeType || 'audio/mp4'}) : null, human:humanVoice(pitches), long:quietAt - spokeAt, room, hush:end === 'hush', score, named:!!named, only:!!named && (voiceOn ? quietAt - named < 400 && named - spokeAt < 1700 : said1 < 3), at:spokeAt ? begun + spokeAt - from : 0, dead:end === 'dead', rolling, high, like}); };
     const finish = how => {
       if (end) return;
       end = how || 'drop'; clearInterval(tick); t.hearing = t.saying = false; t.spoke = end === 'said';
@@ -1603,6 +1603,7 @@ function listen(t) {
       // 바퀴가 도는 동안과 멈춘 바로 뒤에는 크기 대신, 바퀴 소리 속의 말소리를 따로 배운 귀(name.js의 voice)로 가린다. 말소리면 지도가 서서 듣게 한다
       if (carMoving()) rolledAt = ms; const roll = canCall() && nameEar.on && ms - rolledAt < 500;
       const tone = roll ? 0 : rms > t.need * .5 && (rms > t.need || !carMoving()) ? voicePitch(buf, t.on.sampleRate) : 0, live = !roll && canCall() && nameEar.on && ms - nameEar.fedAt < 400; // live: 사람 말소리인지 가리는 귀(name.js의 human)가 돌고 있다
+      if (canCall()) like = Math.max(like, nameEar.score);     // 이 녹음에서 "두기야"와 가장 닮았던 점수
       if (rms > t.need * .4) nearAt = ms; if (live && nameEar.human > 1) people1++; else if (!spokeAt) people1 = 0;
       // 총소리, 엔진, 기침, 음악은 커도 말소리로 보지 않는다. 아주 큰 소리는 귀가 놓쳤을 수 있으니 말로 본다
       const open1 = !roll && inCall(Date.now()), voiceNow = open1 && !(named ? said1 : spokeAt) ? rms > t.need * .7 || tone > 0 || live && nameEar.human > 0 && ms - nearAt < 500 : live ? // 부른 뒤 10초 안에는 작거나 흐릿한 말도 말의 시작으로 본다
@@ -1957,6 +1958,8 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
       if (got.named && (got.only || got.score > .95 || toMe(room))) Object.assign(room, {eyes:true, ago:0, faces:Math.min(1, room.faces), hush:false}); // 이름을 불렀으니 나에게 한 말이다
       else if (soon) ;                                     // 부른 뒤 10초 안에 시작한 말은 버리지 않는다(12/25 사용자)
       else if (!got.rolling && !toMe(room) && chatty(got)) { noteOnce('둘레 이야기 소리라 넘김'); continue; }
+      // 폰 영상 소리가 이어지는 방에서 서 있을 때: 이름 비슷한 소리도 없고 화면을 보지도 않으면 서버로 보내지 않는다(12/25 기록: 1분에 열여섯 번 보냄)
+      else if (!voiceOn && canCall() && nameEar.on && !turn && !going && !paused && !got.rolling && !toMe(room) && chatter.n >= 2 && Date.now() - chatter.at < 300e3 && got.like < .4) { chatter.at = Date.now(); noteOnce('둘레 소리라 폰 안에서 넘김'); continue; }
       else if (visitor() && room.faces < 2) ;              // 앞에 혼자 온 손님과는 전처럼 이야기한다
       else if (got.long > 6000 && !toMe(room) && (mum || t.asides >= 2)) { note('긴 이야기라서 듣지 않고 넘김'); continue; }
       if (turn && !voiceOn && !got.rolling) t.next = listen(t); // 서버가 받아쓰는 동안 하는 말도 놓치지 않게 바로 다음 녹음을 시작한다
@@ -2250,7 +2253,7 @@ window.robotFace = {failed, get hearing() { return !!(ear && (ear.saying || ear.
 setVoice(voiceOn); resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 117;
+const VERSION = 118;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
@@ -2271,7 +2274,7 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
 <script src="robot.js?v=47"></script>
 <script src="remote.js?v=1"></script>
 <script src="map.js?v=33"></script>
-<script src="name.js?v=10"></script>
+<script src="name.js?v=11"></script>
 <script src="watch.js?v=7"></script>
 </body>
 </html>
