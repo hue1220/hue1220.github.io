@@ -140,11 +140,24 @@ function rows(s) {
   return out;
 }
 function facts() {
-  showFace();
+  showFace(); version();
   const s = fresh, key = s ? JSON.stringify([doing(s), rows(s)]) : ''; if (key === told) return; told = key;
   $('doing').textContent = '지금: ' + (s ? doing(s) : '두기 소식을 기다리고 있어요'); $('doing').className = s && (!s.on || s.roam && ['help', 'low', 'lift'].includes(s.why)) ? 'warn' : '';
   $('facts').replaceChildren(...(s ? rows(s) : []).flatMap(([a, b, c]) => [Object.assign(document.createElement('dt'), {textContent:a}), Object.assign(document.createElement('dd'), {textContent:b, className:c})]));
 }
+
+/* ── 폰의 판 번호와 올라간 최신 번호. 폰은 앱을 다시 열어야 새 판을 받는다 ── */
+let newest = 0;
+async function latest() { try { newest = +(await (await fetch('../face/index.html', {cache:'no-store'})).text()).match(/\bVERSION = (\d+)/)[1] || newest; } catch (e) {} version(); }
+setInterval(latest, 60e3); latest();
+function version() {
+  const v = fresh?.ver, old = !!(v && newest > v), going = fresh?.on && (fresh.moving || fresh.busy || fresh.roam || fresh.following);
+  $('ver').textContent = v ? `폰 ${v}판${newest ? `, 최신 ${Math.max(v, newest)}판` : ''}` : newest ? `최신 ${newest}판` : ''; $('old').hidden = !old; if (!old) return;
+  $('renew').hidden = !fresh.renew; $('renew').disabled = !!going;
+  const text = `폰이 옛 ${v}판이에요. 새 ${newest}판을 열어 주세요. ` + (!fresh.renew ? '폰의 Bluefy에서 새로고침(↻)을 누르면 돼요. 그다음 허브를 다시 이어 주세요.' : going ? '두기가 멈춘 뒤에 누를 수 있어요.' : '열면 허브가 끊기니, 폰에서 허브를 다시 이어 주세요.');
+  if ($('oldsay').textContent !== text) $('oldsay').textContent = text;
+}
+$('renew').onclick = () => { const n = ++sentNo; try { ch.send(JSON.stringify({t:'fresh', n})); } catch (e) { return answerSay('보내지 못했어요.', true); } asked = '새 판 열기'; answerSay('"새 판 열기" 보내는 중이에요.'); clearTimeout(waitDid); waitDid = setTimeout(late1, 4000); };
 
 /* ── 두기 화면에 뜬 글 그대로, 알아들은 지시, 들린 말 ── */
 let told1 = [];

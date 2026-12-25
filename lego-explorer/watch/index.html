@@ -39,6 +39,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
 #log .hear{color:var(--eye)}
 #orders{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:0 16px 8px}
 #type{flex:1 1 300px;display:flex;gap:8px;min-width:0}#say{flex:1;min-width:0;background:#000;border:2px solid var(--eye);border-radius:10px;padding:6px 14px;font-size:18px}#say::placeholder{color:var(--dim)}#say:disabled{border-color:var(--edge)}
+#old{margin:0 16px 8px;padding:8px 14px;border-radius:12px;background:var(--stuck);color:#1a0d00;font-weight:700;display:flex;align-items:center;gap:12px}#old span{flex:1}#renew{background:#1a0d00;color:#fff}#renew:disabled{opacity:.5;cursor:default}#ver{color:var(--dim)}
 #band{display:grid;gap:10px;padding:0 16px 10px;grid-template-columns:minmax(230px,.85fr) minmax(300px,1.15fr) minmax(300px,1.15fr);height:176px}#band section{padding:10px 12px;gap:5px}#band h2{color:var(--dim);font-size:14px;font-weight:600}
 #face{flex:1;min-height:0;background:#000;border:2px solid var(--edge);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:4px;overflow:auto}#facedoing{color:var(--eye);font-size:23px;font-weight:800;line-height:1.25}#facewords{font-size:15px;line-height:1.35;white-space:pre-line}
 #doing{font-size:15px;margin:0;line-height:1.35}#doing b{color:var(--dim);font-weight:400}
@@ -62,10 +63,11 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
 </head>
 <body>
 <div id="top">
-<header><h1>두기 관제 화면</h1><span id="link" role="status">가족 암호를 넣어 주세요.</span><button id="out" hidden>암호 지우기</button></header>
+<header><h1>두기 관제 화면</h1><span id="link" role="status">가족 암호를 넣어 주세요.</span><span id="ver"></span><button id="out" hidden>암호 지우기</button></header>
 <section id="pwbox"><h2>가족 암호</h2><p>두기 폰의 "대화" 창에 넣은 것과 같은 암호예요.</p>
 <form id="pwform"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">열기</button></form><p id="pwsay" role="alert"></p></section>
 <div id="orders" role="group" aria-label="두기에게 시키기" hidden><form id="type"><input id="say" autocomplete="off" maxlength="100" placeholder="여기에 지시를 쓰고 Enter" aria-label="글로 지시하기"><button class="go" id="send">보내기</button></form><button class="stop" data-do="stop">멈춰</button><button data-do="room">안방으로</button><button data-do="out">거실로 나와</button><button data-do="come">이리 와</button><button data-do="go">계속</button><button id="deaf" aria-pressed="false">말소리 무시</button><span id="did" role="status"></span></div>
+<div id="old" role="alert" hidden><span id="oldsay"></span><button id="renew">새 판 열기</button></div>
 <section id="wait" hidden><h2 id="waitsay" role="status"></h2><ul><li>폰에서 두기 앱이 열려 있고 얼굴 화면이 보이는지 봐 주세요.</li><li>PC와 폰이 같은 와이파이에 있어야 해요.</li></ul><div class="top"><span id="waitnext"></span><button id="again" class="go">지금 다시 잇기</button></div></section>
 <div id="band" hidden>
  <section><h2>두기 화면</h2><div id="face"><div id="facedoing"></div><div id="facewords"></div></div><p id="doing">-</p></section>
@@ -88,6 +90,6 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
  <section style="overflow:auto"><h2>자세한 상태</h2><dl id="facts"></dl></section>
  <section><div class="top"><h2>기록</h2><div style="display:flex;gap:6px"><select id="which" aria-label="볼 기록"><option value="car">탐사차</option><option value="face">듣기</option><option value="old">지난번</option></select><button id="copy">복사</button></div></div><ul id="log"></ul></section>
 </div>
-<script src="watch.js?v=9"></script>
+<script src="watch.js?v=10"></script>
 </body>
 </html>

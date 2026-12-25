@@ -102,6 +102,7 @@ function order(text) {
   else if (o.t === 'do') { let a; try { a = obey(o.key); } catch (e) { a = {ok:false, say:'폰에서 문제가 생겼어요: ' + e.message}; } put({t:'did', n:o.n, ...a}); status(); }
   else if (o.t === 'type') typed(String(o.text || ''), (ok, say, wait) => { put({t:'did', n:o.n, ok, say, wait:!!wait}); status(); heardNow(); }).catch(e => put({t:'did', n:o.n, ok:false, say:'폰에서 문제가 생겼어요: ' + e.message}));
   else if (o.t === 'rc') get(() => dugiRemote.set(o, () => { waitingOrder = null; mark('관제 화면 리모컨으로 몲'); quitAll(); }, (say, bad) => put({t:'rc', say, bad:!!bad})));
+  else if (o.t === 'fresh') renew((ok, say) => put({t:'did', n:o.n, ok, say}));
   else if (o.t === 'deaf') { deafen(o.on === true); status(); }
   else if (o.t === 'bye') close();
 }
@@ -133,6 +134,14 @@ function press(key) {
   if (!a) return {ok:false, say:'지금은 할 수 없어요.'};
   const ok = !['sad', 'curious'].includes(a.mood); if (ok) held = null; get(() => showWords(a.reply)); return {ok, say:a.reply};
 }
+/* ── PC의 "새 판 열기". 새로 고치면 허브가 끊기므로 움직이거나 일을 하는 동안에는 하지 않는다 ── */
+const working1 = () => !!get(() => { const c = window.yunaCar; return c.on && (c.moving || c.kit.busy || c.finding || c.coming || c.following || window.dugiMap.want); });
+async function renew(tell) {
+  if (working1()) return tell(false, '두기가 움직이거나 일을 하는 중이에요. 먼저 "멈춰"를 눌러 주세요.');
+  tell(true, '폰에서 새 판을 열고 있어요. 열리면 폰 화면을 한 번 톡 누르고 허브를 다시 이어 주세요.'); mark('관제 화면에서 새 판 열기를 누름'); keep();
+  await fetch(location.pathname, {cache:'reload'}).catch(() => {}); if (!working1()) location.reload();
+}
+
 /* ── PC에서 글로 쓴 지시 (12/25 사용자). 글은 확실하므로 이름이나 점수를 따지지 않고 바로 따른다. 폰이 모르는 말이면 말로 시켰을 때처럼 서버에 뜻을 묻는다 ── */
 let typeNo = 0;
 async function typed(raw, tell) {
@@ -248,7 +257,7 @@ function status() {
     stage:get(() => stage, ''), mum:!!get(() => mum), ear:get(() => nowDoing(), ''), mic:!!get(() => ear && ear.mic), heard:get(() => ear && ear.heard) || get(() => robotFace.heard, '') || '',
     face:{words:upText('words'), doing:upText('doing'), card:upText('card').slice(0, 80), wait:get(() => { const w = document.getElementById('waitNote'); return w && +w.style.opacity ? w.textContent : ''; }, ''), mood:get(() => FACES[feel || STAGE_FACE[stage]].name, '')},
     talking:!!get(() => speech.on), said:get(() => speech.text, '') || '', here:!!p.here, who:p.who || '', dist:p.here ? p.dist : 0, side:p.here ? p.side : 0,
-    cam:!!get(() => cam), eye, can:true, deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
+    cam:!!get(() => cam), eye, can:true, renew:true, deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
 }
 
 /* ── 기록: 탐사차 기록과 듣기·얼굴 기록 ── */
