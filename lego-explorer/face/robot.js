@@ -1049,7 +1049,7 @@ async function floorGuard() {                                // 지금 바닥 �
   if (!hasFloor) return false;
   const all = []; for (let at = 0, from = Date.now(); all.length < 5 && Date.now() - from < 2000; await pause(40)) if (now1.at !== at) { at = now1.at; if (now1.floor >= 0) all.push(now1.floor); }
   const mid = all.length ? middle(all) : 0; if (all.length < 3 || mid < 8) return false;
-  const gate = clamp(Math.round(mid * .25), 3, 6); tell('G' + gate); log(`바닥 밝기 ${mid}, 끝 기준 ${gate}`); return true;
+  const gate = clamp(Math.round(mid * .25), 2, 3); tell('G' + gate); log(`바닥 밝기 ${mid}, 끝 기준 ${gate}`); return true;
 }
 async function passDoor(job, gap, speak) {                   // 문 가운데 앞에 똑바로 선 뒤 지나간다
   let asked = false;
