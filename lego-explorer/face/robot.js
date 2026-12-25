@@ -285,7 +285,8 @@ async function lookTo(pan, nod = gaze) {
   if (to !== pan) await headTo(pan, nod);
 }
 let facing1 = 0;                                             // 찾기 시작한 뒤로 몸이 돈 각도(왼쪽 +)
-async function wheel(kind, value) {                          // D: 앞(+)뒤(-) mm, T: 왼쪽(+)오른쪽(-) 도
+let skews = [];                                              // 곧게 가다가 몸이 틀어진 자리
+async function wheel(kind, value, raw = false) {                          // D: 앞(+)뒤(-) mm, T: 왼쪽(+)오른쪽(-) 도
   check(); if (power.empty) return {went:0, why:'empty'};
   let got = null;
   for (const from = Date.now(); now1.moving && Date.now() - from < 1500;) await pause(30); // 고개가 다 멈춰야 허브가 달린다
@@ -294,8 +295,15 @@ async function wheel(kind, value) {                          // D: 앞(+)뒤(-) 
   try { for (const from = Date.now(); !got && Date.now() - from < 16000;) await pause(40); } finally { moveDone = null; }
   if (!got) { stopAll(); halt = false; return {went:0, why:'none'}; }
   if (was && ['ok', 'time'].includes(got.why) && await slipped(kind, got, was, front0)) { log(`헛돎: 허브가 잰 값 ${got.went}`); return {went:0, why:'slip'}; }
-  // 똑바로 가라고 했는데 몸이 제자리에서 돌았으면 한쪽 바퀴가 거꾸로 도는 것이다
-  if (kind === 'D' && Math.abs(got.went) >= 60 && Math.abs(got.gyro || 0) > 35) { log(`몸이 ${Math.abs(got.gyro)}° 돌았음: 한쪽 바퀴가 거꾸로`); pos.th += got.gyro; return {...got, went:0, why:'wrong'}; }
+  /* 똑바로 가라고 했는데 몸이 많이 틀어졌다. 바퀴 방향이 거꾸로인지는 바퀴를 맞출 때(raw)만 따진다. 12/25 실물: 의자 곁에서 40cm를 가며 -44°, +74° 틀어진 것을
+     고장으로 보고 "이리 와"를 그만뒀다. 자이로만큼 방향을 고쳐 적고 이어 간다. 같은 자리에서 세 번이면 걸린 것으로 보고 다른 쪽으로 나간다 */
+  if (kind === 'D' && Math.abs(got.went) >= 60 && Math.abs(got.gyro || 0) > 35) {
+    if (raw) { log(`몸이 ${Math.abs(got.gyro)}° 돌았음: 한쪽 바퀴가 거꾸로`); pos.th += got.gyro; return {...got, went:0, why:'wrong'}; }
+    walked(kind, got.went, got.gyro); skews = skews.filter(q => Date.now() - q.at < 60e3 && Math.hypot(q.x - pos.x, q.y - pos.y) < 500); skews.push({x:pos.x, y:pos.y, at:Date.now()});
+    log(`가다가 몸이 ${got.gyro > 0 ? '왼' : '오른'}쪽으로 ${Math.abs(got.gyro)}° 틀어짐: 방향을 고쳐 적음(이 자리에서 ${skews.length}번째)`);
+    if (skews.length > 2 && value > 0) { skews = []; return {...got, why:'stuck'}; }
+    return {...got, skew:true};
+  }
   walked(kind, got.went);
   if (kind === 'T') { facing1 += got.went; if (Math.abs(got.went) >= 40 && head0 !== undefined && now1.heading !== undefined) { const at = now1.at; for (const from = Date.now(); now1.at <= at && Date.now() - from < 300;) await pause(20); const d = turnTo(now1.heading - head0); if (Math.abs(d) > 20 && Math.abs(got.went) < 170) headSign = Math.sign(d) * Math.sign(got.went); } }
   return got;
@@ -399,6 +407,7 @@ async function rove(kind, value, steer) {                    // G: 서지 않고
       if (['ok', 'time'].includes(r.why)) await wheel('D', -50);
     }
   }
+  if (r.skew && value > 0 && ['ok', 'time', 'near'].includes(r.why)) { await wheel('D', -60); return r; } // 옆의 다리에 스쳤을 수 있다. 조금 물러나면 부른 쪽이 다시 방향을 맞춘다
   if (kind === 'T' && r.why === 'edge') {
     const did = r.went; if (!await offEdge(Math.sign(value))) return {...r, why:'stuck'};
     r = await wheel('T', value - did); r = {...r, went:r.went + did};
@@ -606,7 +615,7 @@ function shiftOf(a, b) {                                     // b 가 a 보다 �
 // 바퀴 방향 맞추기: 10cm만 뒤로 가 보고(뒤로 갈 때는 거리 센서가 막지 않는다) 몸이 돌면 한쪽을, 벽에 가까워지면 양쪽을 뒤집는다. 고쳤으면 true
 async function fixWheels(far) {
   const other = c => c === '1' ? '0' : '1', first = flips, both = f => other(f[0]) + other(f[1]);
-  const back1 = async () => { const r = await wheel('D', -100); if (!['ok', 'time', 'wrong'].includes(r.why)) throw new Bad(r.why); return r.why === 'wrong'; };
+  const back1 = async () => { const r = await wheel('D', -100, true); if (!['ok', 'time', 'wrong'].includes(r.why)) throw new Bad(r.why); return r.why === 'wrong'; };
   let fixed = false;
   if (await back1()) {
     setFlips(both(first)); await back1();                    // 양쪽을 다 뒤집어 뒤로 가면 돈 만큼 되돌아와 다시 벽을 본다
