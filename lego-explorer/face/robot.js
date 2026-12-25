@@ -223,8 +223,8 @@ function banner(text) { sign1.textContent = text; sign1.hidden = !text; sign1.st
 let backing = false, backAt = 0; const LOST_TEXT = '허브와 연결이 끊겼어요\n허브 불이 켜졌는지 보고 여기를 눌러 다시 연결해 주세요';
 for (const k of ['pointerdown', 'touchstart', 'mousedown']) sign1.addEventListener(k, e => e.stopPropagation());
 sign1.onclick = e => { e.stopPropagation(); if (backing) return; show('car'); rest(); box.hidden = false; connect(); };
-async function comeBack(dev) {
-  if (backing) return; backing = true; let ok = false; const me = turnNo; let mine = me;
+async function comeBack(dev) {                               // 이어졌으면 true
+  if (backing) return false; backing = true; let ok = false; const me = turnNo; let mine = me;
   try {
     for (let n = 1; n <= 8 && !ok; n++) {
       banner(`허브와 연결이 끊겼어요\n다시 연결하는 중이에요 (${n}번째)`);
@@ -237,6 +237,17 @@ async function comeBack(dev) {
     if (ok || on) { banner('다시 연결됐어요!'); setTimeout(() => { if (on) banner(''); }, 3000); }
     else banner(turnNo === mine ? LOST_TEXT : '');
   }
+  return ok || on;
+}
+/* 관제 화면의 "허브 다시 잇기" (12/25 사용자: 폰을 꺼내지 않고 허브 연결). 한 번 이었던 허브에만 잇는다. 앱을 새로 열었으면 브라우저가 기억하는 허브에서 찾는다 */
+let lastHub = null;
+async function rejoinHub() {
+  if (on) return {ok:true, say:'허브가 이미 이어져 있어요.'}; if (backing) return {ok:true, say:'지금 허브를 다시 잇는 중이에요.'};
+  let dev = lastHub; const id = (() => { try { return localStorage.getItem('dugiHub'); } catch (e) { return ''; } })();
+  if (!dev && navigator.bluetooth?.getDevices) try { const list = await soon(navigator.bluetooth.getDevices(), 6000); dev = list.find(d => d.id === id) || (list.length === 1 ? list[0] : null); } catch (e) { log('기억하는 허브 묻기 실패: ' + e.message); }
+  if (on || backing) return {ok:true, say:'지금 허브를 다시 잇는 중이에요.'}; if (!dev) return {ok:false, say:'두기 폰이 허브를 기억하지 못해요. 이번에는 두기 폰에서 허브를 이어 주세요.'};
+  log('관제 화면에서 허브 다시 잇기를 누름');
+  return await comeBack(dev) ? {ok:true, say:'허브가 다시 이어졌어요.'} : {ok:false, say:'허브를 못 찾았어요. 허브 불이 켜져 있는지 보고 다시 눌러 주세요.'};
 }
 /* 새 판 열기 (12/25 사용자: 폰을 꺼내 앱을 닫았다 열고 허브를 다시 잇는 것이 번거로움). handOver 는 새로 고치기 바로 전에 허브 프로그램을 끝내고 어느 허브였는지 적어 둔다.
    새로 열린 화면의 rejoin 이 목록 없이 같은 허브에 잇는다(Bluefy 3.2의 getDevices). 고개 자리는 허브가 기억하므로 기본자세를 다시 묻지 않는다. 안 되면 화면을 눌러 고르게 한다 */
@@ -280,6 +291,7 @@ function begin(how) {
   if (how === 'Z' && canPose) { keepTrim(0); now1.pan = now1.nod = 0; }
   else if (how === 'Z') { const left = trim - saved.nod; keepTrim(left > 0 && left <= 20 ? left : 0); now1.pan = 0; now1.nod = -trim; } else Object.assign(now1, {pan:saved.pan, nod:saved.nod - trim});
   if (stayPut) { tell('P' + saved.pan); tell('N' + saved.nod); } else { tell('P0'); nodTo(0); }                                      // 한 번 움직이라고 해야 고개 모터가 힘을 주고 버틴다. 안 그러면 달릴 때 덜렁거린다
+  lastHub = device; try { localStorage.setItem('dugiHub', device.id || ''); } catch (e) {}
   say1(canDrive ? '준비됐어요! 바닥에 놓고 바퀴부터 시험해 주세요.' : '고개만 움직일 수 있어요. 바퀴(F, B)와 거리 센서(E)를 봐 주세요.');
   robotFace.seek = seek; robotFace.follow = follow;
   if (canDrive) askTune().then(async t => {
@@ -2057,7 +2069,7 @@ el('carFollow').onclick = () => {
 el('c').addEventListener('pointerdown', () => { if (on && (finding || act.busy || rolling || scanning || solo || window.yunaCar.roaming)) { halted(); stopAll(); } }, true);
 addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
-window.yunaCar = {handOver, get on() { return on; }, get finding() { return finding; }, get coming() { return coming; }, get comeStage() { return comeStage; }, speedWords, get staying() { return staying(); }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll,
+window.yunaCar = {handOver, rejoinHub, get joining() { return backing; }, get canRejoin() { return !!lastHub || !!navigator.bluetooth?.getDevices; }, get on() { return on; }, get finding() { return finding; }, get coming() { return coming; }, get comeStage() { return comeStage; }, speedWords, get staying() { return staying(); }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll,
   // map.js(집을 돌아다니며 지도 그리기)가 쓰는 것. 사용자가 멈추라고 하면 onstop 을 부른다
   words:t => moveWords(t || ''), kit:{headTo, lookTo, stayTurned, rove, backOff, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready, copyOf, askWhat, LENS, get canNear() { return canNear; }, nodTo, get canTug() { return canTug; }, get headSign() { return headSign; }, get clogged() { return queue.length > 0; }, unsend(kinds) { queue = queue.filter(j => j.bytes[0] !== 6 || !kinds.includes(String.fromCharCode(j.bytes[1]))); }, // 뒤의 넷은 remote.js(리모컨)
    

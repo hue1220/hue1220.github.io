@@ -128,6 +128,10 @@ function order(text) {
   else if (o.t === 'rc') get(() => dugiRemote.set(o, () => { waitingOrder = null; mark('관제 화면 리모컨으로 몲'); quitAll(); }, (say, bad) => put({t:'rc', say, bad:!!bad})));
   else if (o.t === 'logs') sendAll();
   else if (o.t === 'fresh') renew((ok, say) => put({t:'did', n:o.n, ok, say}));
+  else if (o.t === 'hub') {                                  // 허브만 끊겼을 때. 멀리서 잇는 것이므로 새로 시킬 때까지 스스로 움직이지 않는다
+    if (!get(() => window.yunaCar.on)) byHand('hand'); put({t:'did', n:o.n, ok:true, say:'허브를 찾아 다시 잇고 있어요. 1분쯤 걸릴 수 있어요.', wait:true});
+    get(() => window.yunaCar.rejoinHub()).then(a => { put({t:'did', n:o.n, ...a}); status(); }, e => put({t:'did', n:o.n, ok:false, say:'폰에서 문제가 생겼어요: ' + e.message}));
+  }
   else if (o.t === 'deaf') { deafen(o.on === true); status(); }
   else if (o.t === 'bye') close();
 }
@@ -317,7 +321,7 @@ function status() {
     stage:get(() => stage, ''), mum:!!get(() => mum), ear:get(() => nowDoing(), ''), mic:!!get(() => ear && ear.mic), heard:get(() => ear && ear.heard) || get(() => robotFace.heard, '') || '',
     face:{words:upText('words'), doing:upText('doing'), card:upText('card').slice(0, 80), wait:get(() => { const w = document.getElementById('waitNote'); return w && +w.style.opacity ? w.textContent : ''; }, ''), mood:get(() => FACES[feel || STAGE_FACE[stage]].name, '')},
     talking:!!get(() => speech.on), said:get(() => speech.text, '') || '', here:!!p.here, who:p.who || '', dist:p.here ? p.dist : 0, side:p.here ? p.side : 0,
-    cam:!!get(() => cam), eye, can:true, renew:get(() => navigator.bluetooth.getDevices) ? 2 : true, mode:mode(), deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
+    cam:!!get(() => cam), eye, can:true, renew:get(() => navigator.bluetooth.getDevices) ? 2 : true, mode:mode(), hub:get(() => window.yunaCar.joining) ? 2 : get(() => window.yunaCar.canRejoin) ? 1 : 0, deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
 }
 
 /* ── 기록: 탐사차 기록과 듣기·얼굴 기록 ── */

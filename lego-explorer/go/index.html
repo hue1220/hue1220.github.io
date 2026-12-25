@@ -39,9 +39,11 @@ button:active{background:#4a4428}button:disabled{opacity:.4}
 #eye{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 #eyeoff{color:var(--dim);text-align:center;padding:16px}
 #chips{position:absolute;left:8px;right:8px;bottom:8px;display:flex;gap:6px;flex-wrap:wrap}#chips span{background:rgba(0,0,0,.72);border-radius:8px;padding:3px 9px;font-size:15px;font-weight:600}#chips .warn{color:var(--warn)}
-#old{position:absolute;left:8px;right:8px;top:8px;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 12px;border-radius:12px;background:var(--warn);color:#1a0d00;font-size:14px;font-weight:700}#old span{flex:1;min-width:0}#old button{flex:none;background:#1a0d00;color:#fff}.typing #old{display:none}
+#ver{position:absolute;left:0;right:0;top:0;min-height:34px;display:flex;align-items:center;gap:4px 10px;padding:4px 6px 4px 12px;background:rgba(0,0,0,.78);font-size:16px;font-weight:700}#ver div{flex:1;min-width:0}#ver small{display:block;font-size:13px;font-weight:600}#ver i{font-style:normal;font-size:13px;font-weight:400;color:var(--dim);white-space:nowrap}
+#ver.old{background:var(--warn);color:#1a0d00}#ver.old i{color:#1a0d00}#renew{flex:none;background:#1a0d00;color:#fff;font-size:15px}.typing #renew,.typing #oldsay{display:none}
+#hub{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:0 22px}.typing #hub{display:none}
 #wait{position:absolute;inset:0;background:var(--box);display:flex;flex-direction:column;justify-content:center;gap:10px;padding:16px;text-align:center;overflow:auto}
-#wait>*{flex:none}#waitsay{font-size:18px;font-weight:700}#waitwhy,#waitnext{color:var(--dim);font-size:14px}#wait div:last-child{display:flex;gap:8px;justify-content:center}
+#wait>*{flex:none}#waitsay{font-size:18px;font-weight:700}#waitwhy,#waitnext,#wait .mine{color:var(--dim);font-size:14px}#wait div:last-child{display:flex;gap:8px;justify-content:center}
 #now{grid-area:now;min-width:0}#doing{font-size:18px;font-weight:700;color:var(--eye);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#did{font-size:14px;color:var(--dim);height:2.7em;overflow:hidden}#did.warn{color:var(--warn)}
 #orders{grid-area:orders;display:grid;grid-template-columns:repeat(4,1fr);gap:6px}#orders button{padding:0 4px;font-size:15px}
 #form{grid-area:form;display:flex;gap:6px}#say{flex:1;min-width:0;height:44px;padding:0 12px;background:#000;border:2px solid var(--edge);border-radius:12px;font-size:16px;-webkit-user-select:text;user-select:text;touch-action:auto;-webkit-appearance:none}#say::placeholder{color:var(--dim)}#say:focus{border-color:var(--eye);outline:0}
@@ -73,8 +75,8 @@ button:active{background:#4a4428}button:disabled{opacity:.4}
 <body>
 <div id="app">
  <div id="bar"><span id="mode" role="status">-</span><span id="link" role="status"></span><button id="force" hidden>주행</button><button id="eyebtn" aria-pressed="true">카메라 끄기</button></div>
- <div id="eyebox"><canvas id="eye" hidden role="img" aria-label="두기가 보는 장면"></canvas><div id="eyeoff"></div><div id="chips"></div><div id="old" role="alert" hidden><span id="oldsay"></span><button id="renew">새 판 열기</button></div>
-  <div id="wait" hidden><div id="waitsay" role="status"></div><div id="waitwhy">두기 폰에 얼굴 화면이 켜져 있고, 이 아이폰과 두기 폰이 같은 와이파이에 있어야 해요. LTE나 5G로는 안 될 수 있어요.</div><div id="waitnext"></div><div><button id="again" class="go">지금 다시 잇기</button><button id="out">암호 바꾸기</button></div></div></div>
+ <div id="eyebox"><canvas id="eye" hidden role="img" aria-label="두기가 보는 장면"></canvas><div id="eyeoff"></div><button id="hub" class="go" hidden>허브 다시 잇기</button><div id="chips"></div><div id="ver" role="status" hidden><div><span id="vers"></span><small id="oldsay" hidden></small></div><i class="mine"></i><button id="renew" hidden>새 판 열기</button></div>
+  <div id="wait" hidden><div id="waitsay" role="status"></div><div id="waitwhy">두기 폰에 얼굴 화면이 켜져 있고, 이 아이폰과 두기 폰이 같은 와이파이에 있어야 해요. LTE나 5G로는 안 될 수 있어요.</div><div id="waitnext"></div><div class="mine"></div><div><button id="again" class="go">지금 다시 잇기</button><button id="out">암호 바꾸기</button></div></div></div>
  <div id="now"><div id="doing">-</div><div id="did" role="status"></div></div>
  <div id="orders" role="group" aria-label="시키기"><button data-do="room">안방으로</button><button data-do="out">거실로 나와</button><button data-do="come">이리 와</button><button data-do="go">계속</button></div>
  <form id="form"><input id="say" autocomplete="off" autocorrect="off" enterkeyhint="send" maxlength="100" placeholder="글로 시키기" aria-label="글로 시키기"><button type="button" id="mic" aria-label="말로 쓰기"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><b>끝</b></button><button class="go" id="send">보내기</button><button type="button" class="stop" id="halt2">멈춰</button></form>
@@ -84,6 +86,6 @@ button:active{background:#4a4428}button:disabled{opacity:.4}
  </div>
 </div>
 <section id="pwbox"><h1>두기 리모컨</h1><p>두기 폰의 "대화" 창에 넣은 것과 같은 가족 암호를 넣어 주세요. 한 번만 넣으면 돼요.</p><form id="pwform"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">열기</button></form><p id="pwsay" role="alert"></p></section>
-<script src="go.js?v=3"></script>
+<script src="go.js?v=4"></script>
 </body>
 </html>
