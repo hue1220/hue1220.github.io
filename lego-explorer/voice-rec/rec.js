@@ -9,7 +9,7 @@ const READ = ['두부야 어디 있어?', '누구야, 문 열어 줘', '그거 �
 const PARTS = {
   near:{name:'가까이서', about:'폰에서 1m 앞 · 1분쯤', list:turns(8)},
   far:{name:'멀리서', about:'폰에서 3m 떨어져서 · 1분쯤', list:turns(8)},
-  roll:{name:'두기가 움직일 때', about:'허브를 연결하고 바닥에서 · 1분 30초쯤', hub:true, list:[{say:'조용히', tag:'wheels', how:'바퀴 소리만 녹음해요', ms:12000}, ...turns(10)]},
+  roll:{name:'두기가 움직일 때', about:'허브를 연결하고 바닥에서 · 1분 45초쯤', hub:true, list:[{say:'조용히', tag:'wheels', how:'바퀴 소리만 녹음해요', ms:12000}, {say:'조용히', tag:'wheels', how:'바퀴 소리만 녹음해요', ms:12000}, ...turns(10)]},
   talk:{name:'다른 말 읽기', about:'잘못 듣지 않게 · 1분쯤', list:READ},
 };
 let who = '', password = '', now = null, sent = {}, stream, ctx, tap, stopIt = false, lock = null;
