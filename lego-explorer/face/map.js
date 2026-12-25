@@ -853,17 +853,18 @@ class Plan {
   roomAt(x, y) { return this.o.rooms.find(r => inside(r.poly, x, y))?.name || ''; }
   nogo(x, y) { const r = 130; return (this.o.nogo || []).some(g => inside(g.poly, x - r, y - r) && inside(g.poly, x + r, y - r) && inside(g.poly, x - r, y + r) && inside(g.poly, x + r, y + r)); } // 자리마다 이미 여유를 두고 적어 두었고, 길을 찾을 때 몸의 반폭이 더해진다
   avoid(x, y) { return (this.o.avoid || []).some(g => inside(g.poly, x, y)); }
+  lane(x, y) { return (this.o.lanes || []).find(g => inside(g.poly, x, y)); } // 여기서 떠날 때 먼저 갈 곳
   door(name) { return this.o.doors.find(d => same(d.to, name)); }
   stand(name) { return this.o.stands.find(d => same(d.room, name)); }
   // 칸마다 지나는 값. 1 은 맨바닥, 되도록 돌아갈 자리는 비싸고, 못 가는 곳과 벽 가까이는 아주 비싸다(이미 그 안에 서 있으면 나올 수는 있게)
   tolls() {
     if (this.toll) return this.toll; const t = this.toll = new Float32Array(this.wall.length); const near = (f, x, y, r) => f(x, y) || [0, 45, 90, 135, 180, 225, 270, 315].some(a => f(x + r * Math.cos(a * RAD), y + r * Math.sin(a * RAD)));
-    for (let c = 0; c < t.length; c++) { const g = this.gap[c], s = this.spot(c); t[c] = g < 150 ? 60 : g < 250 ? 3 : g < 400 ? 1.4 : 1; if (g < 100) continue; const no = (x, y) => this.nogo(x, y), av = (x, y) => this.avoid(x, y); if (near(no, s.x, s.y, 170)) t[c] = Math.max(t[c], 40); else if (near(no, s.x, s.y, 260)) t[c] = Math.max(t[c], 1.8); if (av(s.x, s.y)) t[c] = Math.max(t[c], 7); else if (near(av, s.x, s.y, 200)) t[c] = Math.max(t[c], 2); }
+    for (let c = 0; c < t.length; c++) { const g = this.gap[c], s = this.spot(c); t[c] = g < 150 ? 60 : g < 250 ? 3 : g < 400 ? 1.4 : 1; if (g < 100) continue; const no = (x, y) => this.nogo(x, y), av = (x, y) => this.avoid(x, y); if (near(no, s.x, s.y, 170)) t[c] = Math.max(t[c], 40); else if (near(no, s.x, s.y, 260)) t[c] = Math.max(t[c], 1.8); if (av(s.x, s.y)) t[c] = Math.max(t[c], 7); else if (near(av, s.x, s.y, 180)) t[c] = Math.max(t[c], 3.2); else if (near(av, s.x, s.y, 330)) t[c] = Math.max(t[c], 1.7); }
     return t;
   }
   // 문 한가운데로 난 길. [{x, y}] 꺾이는 자리만. bumps: 가다가 부딪힌 자리 [{x, y}]
-  path(from, to, bumps = []) {
-    const a = this.at(from.x, from.y), b = this.at(to.x, to.y); if (a < 0 || b < 0) return null; const base = this.tolls(), t = bumps.length ? base.slice() : base; for (const q of bumps) for (let c = this.at(q.x, q.y), n = Math.round((q.r || 250) / CELL), j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const e = c + j * this.w + i; if (c >= 0 && Math.hypot(i, j) <= n && t[e]) t[e] = Math.max(t[e], 25); }
+  path(from, to, bumps = [], good = []) {   // good: 막힘없이 지나간 길 [x0, y0, x1, y1]. 조금 싸게 쳐서 되도록 다시 지난다
+    const a = this.at(from.x, from.y), b = this.at(to.x, to.y); if (a < 0 || b < 0) return null; const base = this.tolls(), t = bumps.length || good.length ? Float32Array.from(base) : base; for (const [x0, y0, x1, y1] of good) for (let l = Math.hypot(x1 - x0, y1 - y0), d = 0; d <= l; d += CELL) for (const [i, j] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]]) { const e = this.at(x0 + (x1 - x0) * d / l + i * CELL, y0 + (y1 - y0) * d / l + j * CELL); if (e >= 0 && base[e] && t[e] === base[e]) t[e] = Math.max(.6, base[e] * .6); } for (const q of bumps) for (let c = this.at(q.x, q.y), n = Math.round((q.r || 250) / CELL), j = -n; j <= n; j++) for (let i = -n; i <= n; i++) { const e = c + j * this.w + i; if (c >= 0 && Math.hypot(i, j) <= n && t[e]) t[e] = Math.max(t[e], 25); }
     const cost = new Float32Array(this.wall.length).fill(1e9), prev = new Int32Array(this.wall.length).fill(-1), rows = [[a]]; cost[a] = 0;
     for (let k = 0, over = false; k < rows.length && !over; k++) for (const c of rows[k] || []) { if ((cost[c] / 25 | 0) !== k) continue; if (c === b) { over = true; break; }
       for (const [d, l] of [[1, 50], [-1, 50], [this.w, 50], [-this.w, 50], [this.w + 1, 71], [this.w - 1, 71], [1 - this.w, 71], [-this.w - 1, 71]]) { const e = c + d; if (e < 0 || e >= cost.length || this.wall[e]) continue; const v = cost[c] + l * t[e]; if (v < cost[e]) { cost[e] = v; prev[e] = c; (rows[v / 25 | 0] ||= []).push(e); } } }
@@ -1108,7 +1109,7 @@ async function arrived(q) {
   const p = kit().pos, old = map.rooms.find(r => sameRoom(r.name, q.seek)), at = {x:Math.round(p.x), y:Math.round(p.y)}, r = {...old, name:old?.name || q.seek, ...at, by:'been', stand:{...at, th:Math.round(p.th)}, from:q.from || old?.from, gate:q.gate || old?.gate};
   map.rooms = map.rooms.filter(o => o !== old && !(o.by === 'eyes' && Math.hypot(o.x - at.x, o.y - at.y) < 1000)).concat(r); map.asks = map.asks.filter(a => a.kind !== 'where' || Math.hypot(a.x - p.x, a.y - p.y) > 2500);
   been1 = {q:{...q, t:null}, at}; save(true); draw(); arrivedAt = {name:r.name, at:Date.now()}; log(`${r.name}에 도착${q.t ? ', ' + cueName(q.t) + ' 앞' : ''}`); if (q.roam) { errand = null; return; }
-  q.done = true; try { for (let i = 0; i < 2; i++) await step('T', 180 * (spinWay || 1)); log('도착해서 한 바퀴 돎'); } catch (e) { if (!(e instanceof Stop)) throw e; } if (!want) return; // 12/25 사용자 "목적지에 도착하면 한 바퀴 돌게 만들자"
+  q.done = true; try { let turn1 = 0; for (let i = 0; i < 9 && turn1 < 345; i++) turn1 += Math.abs((await step('T', clamp(360 - turn1, 20, 120) * (spinWay || 1))).went); log(`도착해서 ${Math.round(turn1)}° 돎`); } catch (e) { if (!(e instanceof Stop)) throw e; } if (!want) return; // 12/25 사용자 "목적지에 도착하면 한 바퀴 돌게 만들자"
   standBy(`${r.name} 찾아가기를 마침`); badge(`${r.name}에 왔어요 · "거실로 나와"라고 하면 나가요`);
 }
 // 한 번에 한 걸음. 할 것이 있었으면 true, 더 돌아다녀 봐야 하면 false
@@ -1227,15 +1228,22 @@ function paint(plan, b) {                                    // 평면도의 벽
 const gateOf = (d, L) => { const g = L.to(d); return {x:g.x, y:g.y, th:Math.round(turnTo(g.th)), w:d.w, at:d}; };
 // 평면도의 문으로 가서 문틀을 재어 자리를 바로잡고 지난다
 /* 평면도의 길을 따라 at(지도 자리)까지. 거리 센서는 넓게 퍼져 좁은 길을 막힌 것으로 적으므로, 앞이 트였으면 지도의 벽보다 평면도를 믿고 간다. 막히거나 걸리면 그 자리를 비싸게 치고 다시 길을 고른다 */
+/* 다닌 길에서 배우기: 부딪힌 자리와 막힘없이 지나간 길을 평면도 자리로 적어 두었다가 다음 길 고르기에 쓴다. 폰에만 남는다 */
+let learned = null;
+function lessons() { if (!learned) { try { learned = JSON.parse(read('dugiTrail') || ''); } catch (e) {} if (!learned?.hits) learned = {hits:[], ok:[]}; } const old = Date.now() - 2 * 864e5; learned.hits = learned.hits.filter(h => h.t > old).slice(-40); learned.ok = learned.ok.slice(-80); return learned; }
+const keepLessons = () => { try { write('dugiTrail', JSON.stringify(learned)); } catch (e) {} };
+function learnHit(x, y) { const L = lessons(), o = linkOf().back({x, y}), old = L.hits.find(h => Math.hypot(h.x - o.x, h.y - o.y) < 250); if (old) { old.t = Date.now(); old.n++; } else L.hits.push({x:Math.round(o.x), y:Math.round(o.y), n:1, t:Date.now()}); keepLessons(); }
+function learnWay(a, b) { const L = lessons(), k = linkOf(), p = k.back(a), q = k.back(b), l = Math.hypot(q.x - p.x, q.y - p.y); if (l < 150) return; L.ok.push([p.x, p.y, q.x, q.y].map(Math.round)); L.hits = L.hits.filter(h => { const t = clamp(((h.x - p.x) * (q.x - p.x) + (h.y - p.y) * (q.y - p.y)) / l / l, 0, 1); return Math.hypot(p.x + t * (q.x - p.x) - h.x, p.y + t * (q.y - p.y) - h.y) > 130; }); keepLessons(); }
+function recallHits(hit) { if (map.taught) return; map.taught = true; const k = linkOf(); for (const h of lessons().hits) { const s = k.to(h); if (!hit.some(o => Math.hypot(o.x - s.x, o.y - s.y) < 200)) hit.push({x:s.x, y:s.y, r:200}); } if (lessons().hits.length || lessons().ok.length) log(`전에 다닌 길을 떠올림: 막힌 곳 ${learned.hits.length}, 지난 길 ${learned.ok.length}`); }
 async function sail(plan, at, close) {
-  const p = kit().pos, hit = map.hits ||= []; let shut = 0, still = 0, turns = 0, was = {...p};
+  const p = kit().pos, hit = map.hits ||= []; recallHits(hit); let shut = 0, still = 0, turns = 0, was = {...p};
   for (let i = 0; i < 24; i++) {
     if (farFrom(at) < close) return 'ok'; if (quit) throw new Stop(); roost = null;
     if (farFrom(was) > 250) { was = {...p}; still = 0; shut = Math.max(0, shut - 2); } if (still > 1 && turns < 8) { still = 0; turns++; if (await detour(plan, at, hit)) { shut = Math.max(0, shut - 2); continue; } } // 같은 자리에서 두 번 막히면 제자리에서 셈만 하지 말고 옆으로 비켜 간다
-    const L = linkOf(), way = plan.path(L.back(p), L.back(at), hit.map(L.back)); if (!way?.length) return travel(at, close); if (shut > (map.plan.conf > .9 ? 7 : 3)) { log('평면도와 달리 자꾸 막힘. 자리를 잘못 안 것 같음'); return 'lost'; } let to = L.to(way[0]); if (farFrom(to) < 120 && way[1]) to = L.to(way[1]);
-    const a = turnTo(Math.atan2(to.y - p.y, to.x - p.x) / RAD - p.th); if (Math.abs(a) > 6) { const base = p.th; await turnRead(a, (went, f) => map.beam(p, base + went, f)); } await settled(); const far = farFrom(to), front = now().front, bump = d => { const x = p.x + d * Math.cos(p.th * RAD), y = p.y + d * Math.sin(p.th * RAD), old = hit.find(h => Math.hypot(h.x - x, h.y - y) < 250); if (old) old.r = Math.min(600, (old.r || 250) + 120); else hit.push({x, y, r:250}); if (hit.length > 40) hit.shift(); shut++; still++; };
+    const L = linkOf(), way = plan.path(L.back(p), L.back(at), hit.map(L.back), lessons().ok); if (!way?.length) return travel(at, close); if (shut > (map.plan.conf > .9 ? 7 : 3)) { log('평면도와 달리 자꾸 막힘. 자리를 잘못 안 것 같음'); return 'lost'; } let to = L.to(way[0]); if (farFrom(to) < 120 && way[1]) to = L.to(way[1]);
+    const a = turnTo(Math.atan2(to.y - p.y, to.x - p.x) / RAD - p.th); if (Math.abs(a) > 6) { const base = p.th; await turnRead(a, (went, f) => map.beam(p, base + went, f)); } await settled(); const far = farFrom(to), front = now().front, bump = d => { const x = p.x + d * Math.cos(p.th * RAD), y = p.y + d * Math.sin(p.th * RAD), old = hit.find(h => Math.hypot(h.x - x, h.y - y) < 250); if (old) old.r = Math.min(600, (old.r || 250) + 120); else hit.push({x, y, r:250}); if (hit.length > 90) hit.shift(); shut++; still++; learnHit(x, y); };
     if (front < 330 && far > front) { map.beam(p, p.th, front); if (front > 230 && far < 260) { await step('D', 80); continue; } bump(EYE + front); if (front < 170) await reverse(120); continue; }
-    const r = far > 260 && front > 550 ? await step('G', far, sailor(to)) : await step('D', clamp(Math.min(far, front - 220), 50, 400)); draw(); save(); if (r.freed) { bump(300); const last = hit.last; hit.last = {x:p.x, y:p.y, n:last && farFrom(last) < 300 ? last.n + 1 : 1}; if (hit.last.n > 1) { await reverse(350); bump(500); if (hit.last.n > 2 && await dash(500)) hit.last = null; } } else if (Math.abs(r.went) < 40) { shut++; still++; }
+    const a0 = {...p}, r = far > 260 && front > 550 ? await step('G', far, sailor(to)) : await step('D', clamp(Math.min(far, front - 220), 50, 400)); draw(); save(); if (!r.freed && ['ok', 'time', 'near'].includes(r.why)) learnWay(a0, p); if (r.freed) { bump(300); const last = hit.last; hit.last = {x:p.x, y:p.y, n:last && farFrom(last) < 300 ? last.n + 1 : 1}; if (hit.last.n > 1) { await reverse(350); bump(500); if (hit.last.n > 2 && await dash(500)) hit.last = null; } } else if (Math.abs(r.went) < 40) { shut++; still++; }
   }
   return farFrom(at) < close * 2 ? 'ok' : 'noway';
 }
@@ -1243,7 +1251,8 @@ async function sail(plan, at, close) {
 async function detour(plan, at, hit) {
   const p = kit().pos, all = [], mid = p.th, take = base => (went, f) => { all.push({th:base + went, far:f}); map.beam(p, base + went, f); }; if (now().front < 200) await reverse(120); take(p.th)(0, now().front);
   for (const a of [80, -80]) { await turnRead(turnTo(mid + a - p.th), take(p.th)); await settled(); take(p.th)(0, now().front); }
-  const L = linkOf(), goal = L.back(at), bumps = hit.map(L.back), len = o => { const w = plan.path(o, goal, bumps); if (!w?.length) return 1e9; let s = 0, q = o; for (const e of w) { s += Math.hypot(e.x - q.x, e.y - q.y); q = e; } return s; }; let best = null;
+  for (let a = -90, last = null; a <= 90; a += 8) { const near = all.filter(b => Math.abs(turnTo(b.th - mid - a)) < 7); if (!near.length) continue; const far = Math.min(...near.map(b => b.far)) + EYE; if (far > 750) continue; const x = p.x + far * Math.cos((mid + a) * RAD), y = p.y + far * Math.sin((mid + a) * RAD); if (last && Math.hypot(last.x - x, last.y - y) < 130) continue; last = {x, y}; if (!hit.some(h => Math.hypot(h.x - x, h.y - y) < 130)) hit.push({x, y, r:170}); } while (hit.length > 90) hit.shift(); // 막은 것의 모양을 통째로 적어야 돌아서자마자 같은 것에 또 막히지 않는다
+  const L = linkOf(), goal = L.back(at), bumps = hit.map(L.back), len = o => { const w = plan.path(o, goal, bumps, lessons().ok); if (!w?.length) return 1e9; let s = 0, q = o; for (const e of w) { s += Math.hypot(e.x - q.x, e.y - q.y); q = e; } return s; }; let best = null;
   for (let a = -100; a <= 100; a += 10) { const near = all.filter(b => Math.abs(turnTo(b.th - mid - a)) < 17); if (near.length < 2) continue; const far = Math.min(...near.map(b => b.far)) - 220; if (far < 220) continue;
     for (const d of [300, 500, 750]) { if (d > far) break; const x = p.x + d * Math.cos((mid + a) * RAD), y = p.y + d * Math.sin((mid + a) * RAD), o = L.back({x, y}); if (plan.nogo(o.x, o.y) || hit.some(h => Math.hypot(h.x - x, h.y - y) < (h.r || 250) - 60)) continue; const v = len(o) + d * .6 + Math.abs(a) * 1.5; if (v < (best?.v ?? 9e8)) best = {v, a, d}; } }
   if (!best) { log('좌우도 막혀 뒤로 물러남'); await reverse(350); return false; }
@@ -1260,7 +1269,8 @@ function sailor(to) {
 }
 /* 평면도의 문으로 가서, 문 쪽을 보고 좌우로 천천히 재어 자리를 바로잡고 지난다. 문설주를 못 가려내도 가장 그럴듯한 자리로 간다. back: 그 방에서 나오기. 돌려주는 것은 지도에서의 문 {x, y, th: 들어가는 쪽, w} */
 async function viaPlan(plan, d, back) {
-  const p = kit().pos;
+  const p = kit().pos, h0 = linkOf().back(p), lane = !back && plan.lane(h0.x, h0.y);
+  if (lane && Math.hypot(lane.x - h0.x, lane.y - h0.y) > 500) { log(`먼저 벽 쪽으로 ${Math.round(Math.hypot(lane.x - h0.x, lane.y - h0.y) / 10)}cm`); const w = await sail(plan, linkOf().to(lane), 380); if (w === 'lost' && farFrom(linkOf().to(lane)) > 1500) return null; } // 12/25 사용자: 우선 벽 쪽으로 바로 나가고, 거기서부터 벽 쪽 길로
   for (let n = 0; n < 3; n++) {
     let g = gateOf(d, linkOf()), th = g.th + (back ? 180 : 0), c = Math.cos(th * RAD), s = Math.sin(th * RAD); const off = [850, 700, 1000][n], at = {x:g.x - off * c, y:g.y - off * s};
     if (farFrom(at) > 220) { const w = await sail(plan, at, 180); if (w !== 'ok') log(`문 앞까지 못 감 ${Math.round(farFrom(at) / 10)}cm 남음`); if (w === 'lost') return null; if (w !== 'ok' && farFrom(at) > 700) return null; }
@@ -1293,7 +1303,7 @@ async function byPlan(q, plan) {                             // 한 걸음. 도�
   const g = gateOf(door, L); log(`평면도 길: ${q.seek} 문 ${Math.round(farFrom(g) / 10)}cm`); const gate = await viaPlan(plan, door, false); if (!gate) return again(q); q.gate = gate; const L2 = linkOf(); await kit().ready(900); // 밝은 곳에서 어두운 방으로 들어왔다. 카메라 밝기가 맞을 때까지
   const cue = cuesOf(q.seek); let hit = (await cuesNow(cue))[0]; draw();
   if (stand) {                                               // 문에서 가까운 쪽에 선다. 거리 센서가 놓치는 낮은 것이 있을 수 있어 더 깊이 들어가지 않는다
-    const to = L2.to(stand); let a = turnTo(Math.atan2(to.y - p.y, to.x - p.x) / RAD - p.th); if (farFrom(to) > 250) { if (Math.abs(a) > 6) await step('T', a); hit = (await cuesNow(cue))[0] || hit; await settled(); const free = await kit().room(), go = Math.min(free - 280, farFrom(to)); if (go > 60) await step('D', go); }
+    const to = L2.to(stand); let a = turnTo(Math.atan2(to.y - p.y, to.x - p.x) / RAD - p.th); for (let n = 0; n < 4 && farFrom(to) > 160; n++) { a = turnTo(Math.atan2(to.y - p.y, to.x - p.x) / RAD - p.th); if (Math.abs(a) > 6) await step('T', a); if (!n) hit = (await cuesNow(cue))[0] || hit; await settled(); const free = await kit().room(), go = Math.min(free - 230, farFrom(to)); if (go < 60) break; await step('D', go); } log(`침대 앞 자리까지 ${Math.round(farFrom(to) / 10)}cm 남음`); // 12/25 실물: 문을 지나자마자 섰다. 원래 목표는 침대 앞까지
     a = turnTo(to.th - p.th); if (Math.abs(a) > 10) await step('T', a); for (const pan of [0, 40]) if (!hit) { await kit().headTo(pan, 0); hit = (await cuesNow(cue))[0]; } await kit().headTo(0, 0);
   }
   if (!hit && !q.sureIn) { q.sureIn = true; const b = await stars(q, plan), r = plan.roomAt(b.x, b.y); if (b.conf > .6 && !sameRoom(r, q.seek)) { log(`${q.seek}이 아니라 ${r || '모르는 곳'}. 다시`); q.gate = null; paint(plan, b); Object.assign(map.plan, {made1:map.made, sure:true}); return true; } }
@@ -1641,5 +1651,5 @@ if (setBox) {
 // 쉬는 동안의 톡도 멈춤으로 듣게 robot.js 에 알린다(roaming)
 function show() { if (car()) car().roaming = want; if (!setBox) return; el('mapGo').textContent = want ? '그만 다니기' : '돌아다니기'; el('mapGo').classList.toggle('on', want); el('mapFar').textContent = range / 1000 + 'm 안'; el('mapSelf').textContent = self ? '저절로: 켬' : '저절로: 끔'; el('mapSelf').classList.toggle('on', self); }
 show();
-window.dugiMap = {HomeMap, words, taskWords, get adrift() { return adrift; }, get task() { return task; }, get errand() { return errand; }, get parked() { return parked; }, get arrived() { return arrivedAt; }, trip() { return want && (errand?.seek || errand?.out) ? 'go' : calledOnly ? 'wait' : ''; },  roam, showMap, hideMap, get map() { return map; }, get want() { return want; }, get state() { return state; }, get placed() { return placed; }, get gate() { return gate; }, set range(v) { range = v; }};
+window.dugiMap = {HomeMap, words, taskWords, get adrift() { return adrift; }, get task() { return task; }, get errand() { return errand; }, get parked() { return parked; }, get carry() { return carry(); }, get arrived() { return arrivedAt; }, trip() { return want && (errand?.seek || errand?.out) ? 'go' : calledOnly ? 'wait' : ''; },  roam, showMap, hideMap, get map() { return map; }, get want() { return want; }, get state() { return state; }, get placed() { return placed; }, get gate() { return gate; }, set range(v) { range = v; }};
 }

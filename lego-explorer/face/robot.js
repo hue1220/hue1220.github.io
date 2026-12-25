@@ -348,7 +348,7 @@ async function slipped(kind, got, was, front0) {
 const SAME_SCENE = .12, FAR_SCENE = .05;
 const sceneGap = (a, b) => a.reduce((s, x, i) => s + Math.abs(x - b[i]), 0) / a.length;
 /* 길게 달리는 중에 얇은 다리에 걸린 것을 알아챈다. 거리 센서에는 다리가 안 보이고, 허브는 바퀴가 멈춘 것만 안다.
-   bent: 틀라고 하지 않았는데 1초 안에 몸이 휙 돌았으면 한쪽이 걸린 것이다.
+   bent: 1초 안에 몸이 시킨 것보다 훨씬 많이 휙 돌았으면 한쪽이 걸린 것이다.
    slips: 2.5초(40cm쯤) 동안 바퀴는 돌았는데 장면이 그대로이면 헛돈 것이다. 앞이 멀리 트이면 장면이 천천히 변하니 훨씬 똑같아야 그렇게 본다 */
 let headSign = 0;                                            // 허브 방향 값의 부호(왼쪽이 + 면 1). 제자리에서 크게 돌 때 알아낸다
 function bent() {
@@ -357,7 +357,7 @@ function bent() {
     const t = Date.now(); asked += turn * (t - at) / 1000; at = t;
     if (!headSign || now1.heading === undefined) return false;
     past.push({t, h:now1.heading * headSign, asked}); while (t - past[0].t > 1000) past.shift();
-    const odd = turnTo(now1.heading * headSign - past[0].h) - (asked - past[0].asked); if (Math.abs(odd) < 15) return false;
+    const went = turnTo(now1.heading * headSign - past[0].h), odd = went - (asked - past[0].asked); if (Math.abs(went) < Math.abs(asked - past[0].asked) + 32) return false; // 시킨 것보다 덜 돈 것은 걸린 것이 아니다. 12/25 실물: 폭신한 바닥에서 잘 가고 있는데 15~22° 차이로 세 번 물러났다
     log(`달리다가 몸이 ${odd > 0 ? '왼' : '오른'}쪽으로 ${Math.round(Math.abs(odd))}° 틀어짐`); return true;
   };
 }
