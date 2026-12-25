@@ -157,7 +157,7 @@ $('form').onsubmit = e => { e.preventDefault(); const t = $('say').value.trim();
 
 /* ── 말로 쓰기 (12/25 사용자: 글 입력이 느려서 말로 쓰고 싶다). 말을 글로 바꿔 입력란에 넣기만 하고, 보내기는 사용자가 누른다.
    아이폰의 말 알아듣기(SpeechRecognition)는 홈 화면에 추가한 앱에서 안 되거나 두 번째부터 못 들어서, 두기가 쓰는 서버의 받아쓰기를 쓴다. 소리는 메모리에만 있다가 버린다.
-   guest 와 early 는 서버가 이 말을 수첩에 적지 않고 들은 글을 돌려주게 하는 값이다. 적는 것은 보낸 뒤에 두기 폰이 시킨다 ── */
+   글로만 바꾸는 길(hear)을 쓰고, 서버가 아직 그 이름을 모르면(bad) 대화 길을 빌린다. guest 와 early 는 서버가 이 말을 수첩에 적지 않고 들은 글을 돌려주게 하는 값이다. 적는 것은 보낸 뒤에 두기 폰이 시킨다 ── */
 const RATE = 16000, HEARBAD = {quiet:'말이 안 들렸어요. 마이크 단추를 누르고 다시 말해 주세요.', limit:'오늘 받아쓸 수 있는 횟수를 다 썼어요.', locked:'암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.', net:'인터넷이나 서버에 닿지 않아서 글로 못 바꿨어요.'};
 let hearing = null, writing = false;                         // hearing: 듣는 중이면 끝내는 함수. true면 글로 바꾸고, false면 버린다
 const hint = t => { $('say').placeholder = t || '글로 시키기'; $('say').readOnly = !!t; };
@@ -199,7 +199,8 @@ $('mic').onclick = async () => {
   try {
     const audio = await record(); if (document.hidden) return;
     if (!audio) return tell(HEARBAD.quiet, true);
-    hint('글로 바꾸는 중이에요'); const r = await ask({action:'talk', audio, type:'audio/wav', soon:1, early:true, car:true, guest:{name:''}, history:[]});
+    hint('글로 바꾸는 중이에요'); let r = await ask({action:'hear', audio, type:'audio/wav'});
+    if (r.error === 'bad') r = await ask({action:'talk', audio, type:'audio/wav', soon:1, early:true, car:true, guest:{name:''}, history:[]});
     text = String(r.heard || '').trim().replace(/[.。]+$/, ''); tell(text ? '글을 확인하고 "보내기"를 눌러 주세요.' : HEARBAD[r.ok ? 'quiet' : r.error] || '글로 못 바꿨어요. 다시 말해 주세요.', !text);
   } catch (e) { tell(e.name === 'NotAllowedError' ? '마이크를 허용해야 말로 쓸 수 있어요. 앱을 닫았다가 열고 "허용"을 눌러 주세요.' : '마이크가 켜지지 않았어요. 앱을 완전히 닫았다가 다시 열어 주세요.', true); }
   finally { writing = false; hint(''); $('say').value = text || old; show(); }
