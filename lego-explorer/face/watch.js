@@ -111,7 +111,7 @@ function obey(key) {
   const stamp = new Date().toTimeString().slice(3, 8); get(() => car.log.push(`${stamp} 관제 화면에서 시킴: ${text}`)); mark('관제 화면에서 시킴: ' + text);
   get(() => { waitingOrder = null; });                       // 조금 전에 말로 들은 것이 뒤늦게 끼어들지 않게
   if (key === 'stop') {
-    held = trip() || held; get(() => quitJobs()); get(() => brake()); get(() => robotFace.move('멈춰')); get(() => car.stop()); get(() => car.onstop()); // onstop: 20초 뒤에 저절로 이어 가지 않게
+    held = trip() || held; get(() => quitJobs()); get(() => brake()); get(() => robotFace.move('두기야 그만해')); get(() => car.stop()); get(() => car.onstop()); // "멈춰"라고 하면 20초 뒤에 저절로 이어 가므로 "그만해"로 아주 멈춘다
     get(() => showWords('멈췄어요.')); return {ok:true, say:'멈췄어요.'};
   }
   if (!get(() => car.on)) return {ok:false, say:'탐사차와 이어지지 않았어요. 폰에서 허브를 먼저 이어 주세요.'};
