@@ -35,12 +35,13 @@ tabs.onmessage = e => {
 };
 
 /* ── 잇기. 못 이으면 점점 뜸하게, 그다음은 10분마다 다시 해 본다(서버의 하루 쓰기 횟수를 아끼려고). 창을 다시 보면 바로 해 본다 ── */
-const GAPS = [2e3, 10e3, 30e3, 60e3, 120e3, 300e3, 600e3], LOOK = [12, 18, 24, 32, 44];
+const GAPS = [2e3, 10e3, 30e3, 60e3, 120e3, 300e3, 1200e3], LOOK = [12, 18, 24, 32, 44];
 let pc = null, ch = null, turn = 0, tries = 0, retry = 0, retryAt = 0, lastAt = 0, linkAt = 0, stopped = false;
 function drop() { clearTimeout(retry); retry = retryAt = 0; const p = pc; pc = ch = null; if (p) { p.onconnectionstatechange = null; p.close(); } fresh = null; parts = []; draw(); facts(); eyeOff(); buttons(); }
 function fail(text, again = true) {
   turn++; drop(); stopped = !again; say(text); if (!again) return;
-  const ms = GAPS[Math.min(tries++, GAPS.length - 1)]; retryAt = Date.now() + ms; retry = setTimeout(link, ms); waiting();
+  // 서버의 적기는 하루 1,000번뿐이고 한 번 부를 때마다 셋씩 쓴다. 창이 가려져 있으면 30분에 한 번만(창을 보면 hurry가 바로 다시 잇는다)
+  const ms = document.hidden && tries > 1 ? (tries++, 1800e3) : GAPS[Math.min(tries++, GAPS.length - 1)]; retryAt = Date.now() + ms; retry = setTimeout(link, ms); waiting();
 }
 const hurry = () => { if (lead && !document.hidden && !ch && !stopped && retryAt && Date.now() - linkAt > 20e3) { tries = Math.min(tries, 2); link(); } };
 document.addEventListener('visibilitychange', hurry); addEventListener('focus', hurry); addEventListener('online', hurry);
@@ -80,7 +81,7 @@ async function link() {
 }
 function refused(e) {
   if (e === 'password') { turn++; drop(); forget(); $('pwsay').textContent = '가족 암호가 맞지 않아요.'; return; }
-  fail(e === 'locked' ? '암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.' : e === 'bad' ? '서버에 관제 기능이 아직 올라가지 않았어요.' : e === 'net' ? '인터넷이나 서버에 닿지 않아요.' : '서버가 대답하지 못했어요.', !['locked', 'bad'].includes(e));
+  fail(e === 'locked' ? '암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.' : e === 'bad' ? '서버에 관제 기능이 아직 올라가지 않았어요.' : e === 'net' ? '인터넷이나 서버에 닿지 않아요.' : e === 'limit' ? '서버를 오늘 쓸 수 있는 횟수만큼 다 썼어요. 아침 9시에 다시 풀려요. 이미 이어진 화면은 그대로 쓸 수 있어요.' : '서버가 대답하지 못했어요. 자꾸 이러면 오늘 쓸 수 있는 횟수를 다 쓴 것일 수 있어요(아침 9시에 풀려요).', !['locked', 'bad', 'limit'].includes(e));
 }
 setInterval(() => { if (!ch || Date.now() - lastAt < 15000) return; if (lead) fail('두기 소식이 끊겼어요.'); else { drop(); say('두기 소식이 끊겼어요.'); tabs.postMessage({k:'hi'}); } }, 2000);
 addEventListener('pagehide', () => { try { if (lead) ch?.send('{"t":"bye"}'); else tabs.postMessage({k:'eye', id:ME, on:false}); } catch (e) {} });

@@ -20,7 +20,7 @@ async function seal(o) {
   const shut = new Uint8Array(await S.encrypt({name:'AES-GCM', iv}, await S.importKey('raw', k, 'AES-GCM', false, ['encrypt']), raw)), key = new Uint8Array(await S.encrypt({name:'RSA-OAEP'}, pub, k));
   const all = new Uint8Array(key.length + 12 + shut.length); all.set(key); all.set(iv, key.length); all.set(shut, key.length + 12); return b64(all);
 }
-const WHY = {password:'폰의 가족 암호가 맞지 않아요.', locked:'암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 눌러 주세요.'};
+const WHY = {password:'폰의 가족 암호가 맞지 않아요.', locked:'암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 눌러 주세요.', limit:'서버를 오늘 쓸 수 있는 횟수만큼 다 써서 못 보냈어요. 아침 9시 뒤에 다시 눌러 주세요.'};
 /* post(q): 서버에 묻는 함수. runs: 켠 동안의 기록(끝이 지금 것), trips: 방 가기 기록. 너무 크면 오래된 것부터 뺀다 */
 async function sendAll(post, runs, trips, now) {
   let r = runs.map(clean), t = trips.map(clean), box;
