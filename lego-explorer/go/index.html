@@ -61,6 +61,8 @@ button:active{background:#4a4428}button:disabled{opacity:.4}
 .pad>span{display:grid;place-items:center;color:var(--dim);font-size:14px;grid-area:1/1}
 .pad button{padding:0;min-height:0;font-size:16px;pointer-events:none}.pad.off button:not(.stop){opacity:.4}.pad button.down{background:var(--eye);color:#1a1500}
 .u{grid-area:1/2}.l{grid-area:2/1}.m{grid-area:2/2}.r{grid-area:2/3}.d{grid-area:3/2}
+#sendbox{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;padding-bottom:8px}#sendbox small{flex:1;color:var(--dim);font-size:13px}#sent{flex-basis:100%;margin:0;font-size:14px}
+@media(orientation:portrait){#doing{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;font-size:17px;line-height:1.25}}
 /* 더 보기: 장면을 줄이고 지시 단추와 글 칸 자리에 편다. 바퀴·고개·멈춰는 그대로 */
 #more{display:none;grid-area:more;min-height:0;background:var(--box);border-radius:14px;overflow:hidden;flex-direction:column}.more #more{display:flex}.more #orders,.more #form,.more #lately,.more #did{display:none}
 #tabs{display:flex;gap:4px;padding:6px}#tabs button{flex:1;padding:0 2px;font-size:15px;min-height:40px}#tabs [aria-pressed=true]{background:var(--eye);color:#1a1500}
@@ -97,7 +99,7 @@ body.more #app{grid-template:"bar" auto "eye" minmax(0,2fr) "now" auto "more" mi
   <div class="page" id="p-heard"><h2>두기에게 들린 말</h2><ul id="said"></ul><h2>두기가 알아들은 지시</h2><ul id="obeyed"></ul><h2>시끄러울 때</h2><button id="deaf" aria-pressed="false">말소리 무시</button></div>
   <div class="page" id="p-map" hidden><canvas id="map" role="img" aria-label="두기가 그린 집 지도"></canvas><div id="nomap"></div></div>
   <div class="page" id="p-state" hidden><dl id="facts"></dl></div>
-  <div class="page" id="p-log" hidden><div class="row"><select id="which" aria-label="볼 기록"><option value="car">탐사차</option><option value="face">듣기</option><option value="old">지난번</option><option value="trip">방 가기</option></select><button id="copy">복사</button></div><ul id="log"></ul></div></div>
+  <div class="page" id="p-log" hidden><div class="row"><select id="which" aria-label="볼 기록"><option value="car">탐사차</option><option value="face">듣기</option><option value="old">지난번</option><option value="trip">방 가기</option></select><button id="copy">복사</button></div><div id="sendbox" hidden><button id="logsend" class="go">기록 보내기</button><small>클로드가 볼 수 있게 움직임 기록과 지나온 자리를 잠가서 보내요. 들은 말은 빼요.</small><p id="sent" role="status"></p></div><ul id="log"></ul></div></div>
  <div id="orders" role="group" aria-label="시키기"><button data-do="room">안방으로</button><button data-do="out">거실로 나와</button><button data-do="come">이리 와</button><button data-do="go">계속</button></div>
  <form id="form"><input id="say" autocomplete="off" autocorrect="off" enterkeyhint="send" maxlength="100" placeholder="글로 시키기" aria-label="글로 시키기"><button type="button" id="mic" aria-label="말로 쓰기"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg><b>끝</b></button><button class="go" id="send">보내기</button><button type="button" class="stop" id="halt2">멈춰</button></form>
  <div id="pads">
@@ -106,7 +108,7 @@ body.more #app{grid-template:"bar" auto "eye" minmax(0,2fr) "now" auto "more" mi
  </div>
 </div>
 <section id="pwbox"><h1>두기 리모컨</h1><p>두기 폰의 "대화" 창에 넣은 것과 같은 가족 암호를 넣어 주세요. 한 번만 넣으면 돼요.</p><form id="pwform"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">열기</button></form><p id="pwsay" role="alert"></p></section>
-<script src="go.js?v=6"></script>
-<script src="more.js?v=6"></script>
+<script src="go.js?v=7"></script>
+<script src="more.js?v=7"></script>
 </body>
 </html>

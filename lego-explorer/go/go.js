@@ -84,6 +84,7 @@ function take(b) {
 const WHY = {talk:'이야기하느라 서 있어요', charge:'충전하느라 쉬어요', low:'배터리가 적어서 쉬어요', help:'걸려서 도움을 기다려요', lift:'들려 있어서 기다려요', busy:'다른 일을 하느라 서 있어요', face:'얼굴이 보여서 마주 보고 있어요', rest:'잠깐 쉬고 있어요'};
 function doing(s) {
   if (!s.on) return s.hub === 2 ? '허브를 다시 잇는 중이에요' : s.hub ? '허브가 끊겨 있어요' : '두기 폰에서 허브를 이어 주세요';
+  const w = s.still; if (w?.why && !s.moving) return w.battery && w.face ? w.face.replace(/\n/g, ' ') : `${w.why} 서 있어요` + (w.left > 0 ? `. ${Math.ceil(w.left)}초 뒤에 다시 가요` : w.how ? '. "계속"을 누르면 움직여요' : ''); // 133판부터. 다시 시킬 말(how)은 단추가 있어서 줄인다
   if (s.roam && WHY[s.why]) return WHY[s.why];
   if (s.face?.doing) return s.face.doing;
   return s.following ? '사람에게 다가가고 있어요' : s.roam ? s.lost ? '어디인지 몰라서 새로 살펴보고 있어요' : '돌아다니고 있어요' : s.mode === 'hand' && !s.moving ? '수동이라 서 있어요' : s.busy ? '시킨 일을 하고 있어요' : s.moving ? '움직이고 있어요' : '가만히 있어요';
@@ -100,7 +101,7 @@ function show() {
   for (const p of document.querySelectorAll('.pad')) p.classList.toggle('off', !canDrive()); if (!canDrive()) letGo();
   $('force').hidden = !(up && s.on && s.tug);
   battery(up && s.on ? s.power : null, up && s.on); if (up && !s.other) $('link').hidden = !$('bat').hidden; else $('link').hidden = false; version(up ? s : null); $('hub').hidden = !(up && !s.on && s.hub) || !!job; $('hub').disabled = s?.hub === 2;
-  $('deaf').disabled = !up || !s.can; put($('deaf'), up && s.deaf ? '말소리 다시 듣기' : '말소리 무시'); $('deaf').setAttribute('aria-pressed', !!(up && s.deaf));
+  $('sendbox').hidden = !(up && s.can && s.logsend); $('deaf').disabled = !up || !s.can; put($('deaf'), up && s.deaf ? '말소리 다시 듣기' : '말소리 무시'); $('deaf').setAttribute('aria-pressed', !!(up && s.deaf));
   const out = [], shown = up && s.face && [s.face.words, s.face.card && '그림 ' + s.face.card, s.face.wait].filter(Boolean).join(' '); if (shown) out.push(['두기 화면: ' + (shown.length > 60 ? shown.slice(0, 60) + '…' : shown), 0]); if (up && s.on) { if (s.fresh > 3000) out.push([`허브 소식 ${Math.round(s.fresh / 1000)}초째 없음`, 1]); else if (s.front !== undefined) out.push([s.front >= 2000 ? '앞 2m 넘게 트임' : `앞 ${Math.round(s.front / 10)}cm`, s.front < 200]); if (s.nod > 3) out.push([`고개 위 ${Math.round(s.nod)}°`]); }
   const key = JSON.stringify(out); if ($('chips').dataset.key !== key) { $('chips').dataset.key = key; $('chips').replaceChildren(...out.map(([t, bad]) => Object.assign(document.createElement('span'), {textContent:t, className:bad ? 'warn' : ''}))); }
   if (up && wantEye && !s.rest && Date.now() - picAt > 4000) eyeSay(!s.cam ? '두기 폰의 카메라가 꺼져 있어요. 얼굴 화면이 보이는지 봐 주세요.' : '장면이 늦어지고 있어요. 와이파이가 약하거나 두기 폰이 바빠요.');
@@ -134,6 +135,7 @@ function version(s) {
   $('renew').hidden = !old || !s.renew; $('renew').disabled = going;
   put($('oldsay'), !old ? '' : !s.renew ? '두기 폰에서 새로고침(↻)을 눌러 주세요.' : going ? '두기가 멈춘 뒤에 열 수 있어요.' : s.renew === 2 || !s.on ? '' : '열면 두기 폰에서 허브를 다시 이어야 해요.'); $('oldsay').hidden = !$('oldsay').textContent;
 }
+$('logsend').onclick = () => send({t:'logsend'}, '기록 보내기'); $('doing').onclick = () => open1('state');
 $('hub').onclick = () => send({t:'hub'}, '허브 다시 잇기');
 $('renew').onclick = () => { job = {at:Date.now(), hub:!!fresh?.on, no:sentNo + 1}; send({t:'fresh'}, '새 판 열기'); show(); };
 // 다시 이어진 뒤 허브까지 이어졌는지 보고 알린다. 40초를 기다려도 허브가 안 이어지면 할 일을 적는다
@@ -160,10 +162,10 @@ async function showEye(blob) {
 
 /* ── 시키기. 두기 폰이 받았다고 답할 때까지 기다렸다가 그 답을 보여 준다 ── */
 let sentNo = Math.floor(Math.random() * 1e9), waitDid = 0, asked = '';
-const tell = (text, bad) => { put($('did'), text); $('did').className = bad ? 'warn' : ''; };
+const tell = (text, bad) => { put($('did'), text); $('did').className = bad ? 'warn' : ''; put($('sent'), asked === '기록 보내기' ? text : ''); };
 const late = () => tell(`"${asked}"에 두기가 대답하지 않았어요. 다시 눌러 주세요.`, true);
 function send(o, name) { asked = name; clearTimeout(waitDid); if (!post({...o, n:++sentNo})) return tell('보내지 못했어요. 두기와 이어졌는지 봐 주세요.', true); tell(`"${name}" 보내는 중이에요.`); waitDid = setTimeout(late, 3500); }
-function did(o) { if (job && o.n === job.no && !o.ok) job = null; if (o.n !== sentNo) return; clearTimeout(waitDid); if (o.wait) { waitDid = setTimeout(late, asked === '허브 다시 잇기' ? 150000 : 40000); return tell(`"${asked}" ${o.say}`); } tell(`"${asked}" ${o.ok ? '받았어요' : '못 했어요'}: ${o.say}`, !o.ok); }
+function did(o) { if (job && o.n === job.no && !o.ok) job = null; if (o.n !== sentNo) return; clearTimeout(waitDid); if (o.wait) { waitDid = setTimeout(late, {'허브 다시 잇기':150000, '기록 보내기':90000}[asked] || 40000); return tell(`"${asked}" ${o.say}`); } tell(`"${asked}" ${o.ok ? '받았어요' : '못 했어요'}: ${o.say}`, !o.ok); }
 for (const b of $('orders').children) b.onclick = () => send({t:'do', key:b.dataset.do}, b.textContent);
 const halt = () => { letGo(); send({t:'do', key:'stop'}, '멈춰'); }; $('halt2').onpointerdown = e => { e.preventDefault(); halt(); };
 $('form').onsubmit = e => { e.preventDefault(); const t = $('say').value.trim(); if (!t || !ch) return; send({t:'type', text:t}, t); setTimeout(() => { $('say').value = ''; $('say').blur(); }); };
