@@ -30,7 +30,7 @@ video{position:absolute;left:0;top:0;width:2px;height:2px;opacity:.01;pointer-ev
 #state{position:absolute;right:var(--r);top:var(--t);max-width:46%;text-align:right;color:var(--soft);font-size:14px;font-variant-numeric:tabular-nums}
 #words{position:absolute;left:50%;bottom:calc(var(--b) + 30px);transform:translateX(-50%);max-width:88%;padding:8px 18px;border-radius:14px;background:rgba(0,0,0,.78);color:#fff;font-size:28px;line-height:1.35;text-align:center;white-space:pre-line;pointer-events:none;opacity:0;transition:opacity .3s}
 #words.up{opacity:1}
-#doing{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 5px);transform:translateX(-50%);max-width:94%;white-space:nowrap;padding:2px 18px;border-radius:14px;background:rgba(0,0,0,.72);color:#ffd21f;font-size:42px;font-weight:700;line-height:1.2;z-index:3;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s}
+#doing{position:absolute;left:50%;top:calc(env(safe-area-inset-top) + 5px);transform:translateX(-50%);max-width:94%;white-space:pre;padding:2px 18px;border-radius:14px;background:rgba(0,0,0,.72);color:#ffd21f;font-size:42px;font-weight:700;line-height:1.2;z-index:3;text-align:center;pointer-events:none;opacity:0;transition:opacity .3s}
 #doing.up{opacity:.9}
 #waitNote{display:none!important}
 button{position:absolute;bottom:var(--b);font:inherit;color:#fff;background:var(--deep);border:0;border-radius:14px;min-height:46px;padding:0 16px;touch-action:manipulation}
@@ -1231,6 +1231,7 @@ function quitJobs() {                                        // 찾기, 이리 �
 function hearOrder(o) {
   note(`폰이 들은 말: ${ORDERS[o.word]} (닮음 ${Math.round(o.score * 100)}, 크기 ${Math.round((o.loud || 0) * 1000)}${o.moving ? ', 달리는 중' : ''})`);
   if (busy() || card || mum && !myTurn(Date.now())) return;
+  if (o.word === 'roam' && trip() === 'wait' && !paused && !window.dugiMap?.parked && Date.now() - o.at < 1500 && Date.now() - Math.max(haltAt, robotFace.calledAt || 0) > 4000 && o.score >= .95 && o.human && o.loud >= .012) { note('서 있는 동안 "돌아다녀"를 들어 다시 감'); waitingOrder = o; return doOrder(); } // 이름이나 "멈춰"에 서서 기다리는 동안에는 이름 없이도 듣는다. 잘못 들어도 곧 갈 것을 조금 일찍 가는 것뿐이다. "그만해"나 수동 뒤에는 이름이 있어야 한다
   if (o.word !== 'stop' && !voiceOn && o.at - Math.max(turnAt, robotFace.calledAt || 0) > CALLED) return; // 폰 귀는 게임 소리나 식구 말을 "돌아다녀", "이리 와"로 잘못 들을 때가 많았다(104판 기록). 부르고 곧바로 한 말만 믿고, 나머지는 서버가 받아쓴 글로 한다
   if (!myTurn(o.at) && !freeOrder(ORDERS[o.word])) return showWhy('aside', '저한테 한 말이면 "두기야"를 앞에 붙여 주세요.');
   waitingOrder = o; if (o.word === 'stop') doOrder();
@@ -1268,14 +1269,18 @@ const AGAIN = /(이리|여기로|나한테|나에게|내쪽으로|내게로?).*�
 const bareOf = text => (text || '').replace(/[^가-힣]/g, '');
 let job = null, paused = null, again = '', haltAt = 0;       // job: 지금 하는 일 {goal 또는 text, at}, paused: 세워 둔 일, again: 이어서 찾을 것
 const working = () => { const c = window.yunaCar; return !!(ear?.finding || c && c.on !== false && (c.finding || c.coming || c.following || c.moving)); };
-function pauseJob() { if (job && working()) paused = {...job, at:Date.now()}; else if (paused) paused.at = Date.now(); job = null; }
+function pauseJob() { if (job && working()) paused = {...job, at:Date.now(), from:paused?.from || Date.now()}; else if (paused) paused.at = Date.now(); job = null; }
 function newJob(goal, text) { if (!goal && PACE.test(text)) return; gaveUp = ''; gave = null; paused = null; again = ''; job = goal ? {goal, at:Date.now()} : AGAIN.test(bareOf(text)) ? {text, at:Date.now()} : null; }
 function dropJobs() { job = paused = null; again = ''; }
+// "멈춰"에 섰으면 15초, 이름에 섰으면 10초. 말소리가 이어지면 더 기다리지만 마지막으로 부른 뒤 25초, 처음 선 때부터 2분은 넘기지 않는다(map.js goAgainAt과 같은 뜻)
+function pausedLeft(t) {
+  const at1 = robotFace.calledAt || 0, last = Math.max(paused.at, paused.now ? 0 : at1); if (!paused.now && (speech.on || ear?.asking || ear?.spoke)) paused.said = t;
+  let due = last + (haltAt > at1 ? TURN : CALLED); if (paused.said > last) due = Math.max(due, Math.min(paused.said + 2000, last + 25000)); return Math.min(due, (paused.from || paused.at) + 120e3) - t;
+}
 setInterval(() => {
   const t = Date.now(); if (job && working()) job.at = t; else if (job && t - job.at > 6000) job = null; // 다 했다
   if (!paused) return; if (window.yunaCar?.on === false) return dropJobs();
-  const at1 = robotFace.calledAt || 0; if (t - Math.max(paused.at, paused.now ? 0 : at1) < (haltAt > at1 ? TURN : CALLED) || // "멈춰"에 섰으면 15초, 이름에 섰으면 10초
-      speech.on || ear?.asking || ear?.spoke) return;
+  const wait1 = pausedLeft(t); if (wait1 > 0) return;
   const p = paused; paused = null; note('시키는 말이 없어서 하던 일을 이어 감'); turnAt = 0; job = {goal:p.goal, text:p.text, at:t};
   if (p.goal) { again = p.goal; ear?.stopListen?.(); } else if (!robotFace.move?.(p.text)) followWords(p.text);
 }, 500);
@@ -1333,13 +1338,16 @@ function doingNow() {
   const way = window.dugiMap?.trip?.(), going = goingNow(), t = Date.now(), waits = way === 'wait' || !!paused;
   const came = /^(.+)에 왔어요/.exec($('waitNote')?.textContent || ''); if (came && came[0] !== reached.seen) reached = {name:came[1], at:t, seen:came[0]}; else if (!came) reached.seen = '';
   const e = window.dugiMap?.errand, a = window.dugiMap?.arrived; if (e?.seek && e.done && t - reached.at > 60000) reached = {...reached, name:nameOf(e.seek), at:t}; else if (a?.name && a.at > reached.at + 60000) reached = {...reached, name:a.name, at:a.at};
-  if (waits) return '듣는 중' + (wasDoing ? ` (${wasDoing.replace(/는 중$/, '다가').replace(/사 중$/, '사하다가')} 멈춤)` : '');
+  const why = window.dugiMap?.waitWhy, left = paused ? Math.max(0, Math.ceil(pausedLeft(t) / 1000)) : why?.left; // 왜 서 있는지, 언제 다시 가는지 늘 보여 준다(12/25 "멈춘 상태에서도 계속 멈춰 있어")
+  if (why?.battery) return why.face;
+  if (waits) return (paused ? haltAt > (robotFace.calledAt || 0) : why?.stop) ? `“멈춰” 듣고 섬${left === undefined ? '' : ` · ${left}초 뒤 다시 감`}` : '듣는 중' + (left === undefined ? '' : ` · ${left}초 뒤 다시 감`);
+  if (why?.face) return why.face;
   if (going) { goneAt = t; gaveUp = ''; if (gave && t - gave.at > 2000) gave = null; if (going !== '움직이는 중') { wasDoing = going; reached.at = 0; } return going; }
   if (window.yunaCar?.on && t - reached.at < 20000 && !gaveUp) return `${reached.name}에 도착!`;
   if (gave && t - gave.at > 1500) failed(gave.text);         // 말한 뒤에도 서 있으면 정말 못 끝낸 것이다
-  return !voiceOn && canCall() && robotFace.calledAt && t - robotFace.calledAt < TURN && myTurn(t) ? '듣는 중' : gaveUp || (!voiceOn && canCall() && myTurn(t) ? '듣는 중' : '');
+  return !voiceOn && canCall() && robotFace.calledAt && t - robotFace.calledAt < TURN && myTurn(t) ? '듣는 중' : gaveUp || (!voiceOn && canCall() && myTurn(t) ? '듣는 중' : why?.how ? (window.yunaCar?.manual ? '수동 모드' : '기다리는 중') + ` · “두기야, 돌아다녀”` : '');
 }
-setInterval(() => { const x = doingNow(), d = $('doing'); if (x && d.textContent !== x) { d.textContent = x; d.style.fontSize = Math.min(42, innerWidth * .88 / x.length) + 'px'; } d.classList.toggle('up', !!x); }, 300);
+setInterval(() => { const x = doingNow(), d = $('doing'); if (x && d.textContent !== x) { d.textContent = x; d.style.fontSize = Math.min(42, innerWidth * .88 / Math.max(...x.split('\n').map(q => q.length))) + 'px'; } d.classList.toggle('up', !!x); }, 300);
 $('c').addEventListener('pointerdown', () => { wasDoing = gaveUp = ''; gave = null; }, true);
 const TO_ME = /^(야|저기|어이)?두[기끼]야|^.{0,8}두[기끼]야$/;       // "두기가 간다"처럼 두기 이야기를 하는 말은 부른 것이 아니다
 const TURN = 15000, CALLED = 10000; let turnAt = 0, askedAgain = 0; // askedAgain: 이번에 부른 뒤 다시 말해 달라고 한 횟수
@@ -1998,7 +2006,8 @@ async function converse(name, wake = false) {                // wake: 쉬면서 
       if (['aside', 'quiet'].includes(r.error) || r.error === 'unclear' && (got.rolling || !toMe(room))) notForMe(got); else if (r.ok) Object.assign(chatter, {n:0, roll:0, until:0});
       const called = got.named || (voiceOn ? r.called || r.ok && /두[기끼]/.test(r.heard) : going !== 'go' && r.ok && TO_ME.test(bareOf(r.heard))); // 폰이 이름을 놓쳤어도 받아쓴 글이 "두기야"로 시작하면 부른 것이다. 가는 중에는 치지 않는다: 서버가 잡음을 "두기."로 받아쓰거나 식구 이야기 속에 이름이 나올 때가 많았다(12/25 기록)
       if (called && !got.named && !soon) { robotFace.calledAt = nameEar.calledAt = robotFace.textCall = Date.now(); askedAgain = 0; quitJobs(); if (carMoving() || roams()) brake(); note('받아쓴 글에서 이름을 들어서 멈춤'); } // 폰이 알아들었을 때와 똑같이 선다
-      if (r.ok && !turn && !called && !r.kept && !freeOrder(r.heard)) { note('부르지 않은 말이라 넘김: ' + r.heard.slice(0, 20)); showWhy('aside', '저한테 한 말이면 "두기야"를 앞에 붙여 주세요.'); t.cue = false; if (stage === 'think') setStage('facing'); continue; }
+      const goOn1 = r.ok && trip() === 'wait' && (/^(이제|다시|그럼)*계속(해|가)(라|봐|줘)?$/.test(bareOf(r.heard)) || !paused && !window.dugiMap?.parked && /^(이제|다시|그럼)*(계속)?(돌아다녀|탐사해|탐험해)(라|봐|줘)?$/.test(bareOf(r.heard))); // 서서 기다리는 동안의 이 짧은 말은 이름이 없어도 듣는다
+      if (r.ok && !turn && !called && !r.kept && !freeOrder(r.heard) && !goOn1) { note('부르지 않은 말이라 넘김: ' + r.heard.slice(0, 20)); showWhy('aside', '저한테 한 말이면 "두기야"를 앞에 붙여 주세요.'); t.cue = false; if (stage === 'think') setStage('facing'); continue; }
       if (!voiceOn && turn && soon && !waitingOrder && !got.only && (r.error === 'unclear' || r.error === 'quiet' && (got.named ? got.long > 1500 : got.human) || r.error === 'aside' && got.long < 5000) && askAgain(r.heard)) { t.cue = false; if (stage === 'think') setStage('facing'); continue; }
       if (r.error === 'aside') { t.asides = (t.asides || 0) + 1; t.cue = false; note(mum ? '조용히 있는 중(부르면 말함)' : '나에게 한 말이 아니라서 조용히 있음'); if (got.long < 4000 && !called) showWhy('aside', '저한테 한 말인지 몰랐어요. "두기야"를 앞에 붙여 주세요.'); if (t.brief) t.sureAt = 0; /* 잘못 깼으면 바로 다시 쉰다 */ if (stage === 'think') setStage('facing'); continue; }
       if (r.ok && r.hush) { await speakTo(t, often('mum')); mum = true; t.asides = 0; t.cue = false; spokeLast = 0; note('조용히 하기로 함'); continue; }
@@ -2253,7 +2262,7 @@ window.robotFace = {failed, get hearing() { return !!(ear && (ear.saying || ear.
 setVoice(voiceOn); resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 130;
+const VERSION = 131;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
@@ -2273,8 +2282,8 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
 <script src="body.js?v=1"></script>
 <script src="robot.js?v=54"></script>
 <script src="remote.js?v=5"></script>
-<script src="map.js?v=39"></script>
-<script src="name.js?v=11"></script>
+<script src="map.js?v=40"></script>
+<script src="name.js?v=12"></script>
 <script src="watch.js?v=15"></script>
 </body>
 </html>

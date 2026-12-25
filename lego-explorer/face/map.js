@@ -1800,13 +1800,44 @@ const keep = () => { kept = {sure:placed && !unsure && !!map?.plan?.sure, made:m
 function pickUp(again1) {
   const h = compass(), turned = h !== null && sign && north !== null && Math.abs(turnTo(north + sign * h - kit().pos.th)) > 20, ok = placed && !lifted && !turned && kept && map?.made === kept.made; if ((parked || again1) && ok) { unsure = false; log(kept.sure ? '알던 자리에서 그대로 이어 감' : '보던 것을 이어 감'); } kept = null;
 }
-let calledOnly = 0, heldFrom = 0, stopAt = 0;                                           // 탐사하다가 이름만 듣고 멈춘 때. 20초 동안 아무 말이 없으면 하던 일을 잇는다(12/25 사용자). 멈추라거나 다른 말을 들었으면 0
+/* 이름이나 "멈춰"에 섰다가 하던 일을 잇기(12/25 사용자). 이름 뒤에는 10초, "멈춰" 뒤에는 15초 조용하면 간다. 사람이 말하는 동안에는 더 기다리지만
+   영상 소리나 식구 이야기가 끊이지 않는 방에서도 마지막으로 부른 뒤 25초를 넘기지 않는다. 이름 비슷한 소리가 거듭되면 처음 선 때부터 1분, "멈춰"가 거듭되면 2분이 끝이다
+   (12/25 17:19 사용자 "주변 소음 때문에 멈춰온 것 같긴 한데 … 멈춘 상태에서도 계속 멈춰 있어": 129판까지는 말소리마다 처음부터 다시 세었다). 아주 서게 하려면 "그만해" */
+let calledOnly = 0, heldFrom = 0, stopAt = 0, spokeAt1 = 0;  // calledOnly: 섰고 이어 갈 일이 있다. heldFrom: 처음 선 때
+const lastCall1 = () => Math.max(calledOnly, stopAt, window.robotFace?.calledAt || 0);
+function goAgainAt() {                                       // 다시 갈 때
+  const from = heldFrom || calledOnly, last = lastCall1(); let due = Math.max(calledOnly + 10000, (window.robotFace?.calledAt || 0) + 10000, stopAt + 15000);
+  if (spokeAt1 > last) due = Math.max(due, Math.min(spokeAt1 + 10000, last + 25000));
+  return Math.min(due, from + (stopAt > from + 1000 ? 120000 : 60000));
+}
 setInterval(() => {
-  if (!calledOnly) { heldFrom = 0; return; } const t = Date.now(), f = face1(), at1 = window.robotFace?.calledAt || 0; if (!heldFrom || at1 > heldFrom) heldFrom = t; const long1 = parked && t - heldFrom > 60000; /* 방을 찾아가던 중이면 옆에서 이야기가 끊이지 않아도 1분 뒤에는 이어 간다 */ if (want || !car()?.on) { calledOnly = 0; return; }
-  calledOnly = Math.max(calledOnly, window.robotFace?.calledAt || 0); if (!long1 && !kit().busy && (f === 'talk' || f === 'think' || window.robotFace?.hearing)) { calledOnly = t; return; } /* 사람과 이야기하는 동안은 세지 않고, 말이 끝난 뒤부터 센다 */ if (parked && kit().busy) { calledOnly = heldFrom = t; return; } if (kit().busy || f === 'talk' && !long1) { if (t - calledOnly > 3000) calledOnly = 0; return; } // 시킨 일을 하거나 대답하는 중이면 지시를 받은 것이다
-  if (long1 && !kit().busy || t - calledOnly > ((window.robotFace?.calledAt || 0) > stopAt ? 10000 : 15000) && f !== 'think') { calledOnly = 0; log('이름만 듣고 지시가 없어서 하던 ' + (parked ? '방 찾아가기를' : '탐사를') + ' 이어 감'); const back = parked; pickUp(); roam(true); if (want) errand = back; parked = null; }
+  if (!calledOnly) { heldFrom = 0; return; } const t = Date.now(), f = face1(), busy1 = kit()?.busy; if (want || !car()?.on || car().manual) { calledOnly = heldFrom = 0; return; }
+  if (!heldFrom) { heldFrom = t; spokeAt1 = 0; }
+  if (parked && busy1) { calledOnly = heldFrom = t; return; } // 가던 길에 시킨 작은 동작을 하는 중. 마친 뒤부터 센다
+  if (busy1) { let told = true; try { told = turnAt > heldFrom - 1500; } catch (e) {} if (told && t - heldFrom > 3000) calledOnly = 0; return; } // 새로 시킨 일을 하는 중이다
+  if (f === 'talk' || f === 'think' || window.robotFace?.hearing) spokeAt1 = t;
+  if (t < goAgainAt()) return;
+  calledOnly = heldFrom = 0; log('새로 시키는 말이 없어서 하던 ' + (parked ? '방 찾아가기를' : '탐사를') + ' 이어 감'); const back = parked; pickUp(); roam(true); if (want) errand = back; parked = null;
 }, 500);
 let waiting = 0;                                             // 멈추고 다음 말을 기다리는 중
+/* 왜 서 있는지와 다시 가는 때. 얼굴과 관제 화면이 함께 쓴다. left: 다시 가기까지 남은 초, 저절로 가지 않으면 null */
+const STANDS = {talk:'말소리를 듣느라', face:'얼굴을 보느라', low:'배터리가 적어서', charge:'충전하느라', help:'걸려서', lift:'들려 있어서', busy:'다른 일을 하느라', rest:'잠깐 쉬느라'}; let stoodAt = 0;
+setInterval(() => { if (!want || !state || car()?.moving || kit()?.busy && state !== 'busy') stoodAt = 0; else stoodAt ||= Date.now(); }, 300);
+// 남은 배터리 어림(%). 전압으로 잰 것이라 정확하지 않아 5씩 끊는다. 7.2V 아래면 탐사를 쉬고 6.8V 아래면 바퀴를 모두 쉰다
+function percent(mv) { return mv > 0 ? Math.max(0, Math.min(100, Math.round((mv - 6800) / 70) * 5)) : null; } // 관제 화면(watch.js pct)과 같은 잣대
+function batteryWhy() {                                      // 배터리 때문에 못 가면 무엇보다 먼저 크게 보인다(12/25 17:20 사용자: 배터리가 적어 쉬는 줄 모르고 "돌아다녀"를 거듭 시킴)
+  const p = kit()?.power; if (!p) return null; const n = percent(p.mv), much = n === null ? '' : `약 ${n}%`;
+  if (p.charging) return want ? {why:'충전하느라', left:null, battery:true, percent:n, face:`충전 중 ${much}\n다 되면 다시 갈게요`} : null;
+  if (!p.empty && !(want && (state === 'low' || low === 2)) || car().moving) return null;
+  return {why:`배터리가 ${much || '적어'}${much ? '라' : '서'}`, left:null, battery:true, percent:n, face:`배터리가 ${much ? much + '라' : '적어서'} 쉬어요\n충전해 주세요`};
+}
+function waitWhy() {
+  const t = Date.now(), c = car(); if (!c?.on) return null; const dry = batteryWhy(); if (dry) return dry;
+  if (c.manual) return c.moving ? null : {why:'수동 모드라서', left:null, how:'"두기야, 돌아다녀"'};
+  if (calledOnly && !want) { const last = lastCall1(), stop = stopAt >= Math.max(calledOnly, window.robotFace?.calledAt || 0); return {why:(stop ? '"멈춰"를 들어서' : '이름을 들어서') + (spokeAt1 > last + 8000 ? ', 말소리가 이어져서' : ''), stop, left:Math.max(0, Math.ceil((goAgainAt() - t) / 1000)), then:parked ? parked.seek ? `${parked.seek} 가기` : '거실로 나가기' : '탐사'}; }
+  if (want) return stoodAt && t - stoodAt > 3000 && STANDS[state] ? {why:STANDS[state], left:null, face:`탐사 중 · ${STANDS[state]} 잠깐 섬`} : null;
+  return waiting && t - waiting < 600e3 && !kit()?.busy && !c.moving ? {why:'시킨 말을 기다리느라', left:null, how:'"두기야, 돌아다녀"'} : null;
+}
 function badge(text) {                                           // 고장 난 것이 아니라 기다리는 것임을 8초만 작게 보여 준다
   try { let b = document.getElementById('waitNote'); if (!b) { b = document.createElement('div'); b.id = 'waitNote'; b.style.cssText = 'position:fixed;left:50%;bottom:7%;transform:translateX(-50%);color:#8a7a3a;font:500 17px system-ui;z-index:5;pointer-events:none;transition:opacity .5s'; document.body.append(b); }
   b.textContent = text || '기다리는 중 · "계속 탐사해"라고 하면 다시 다녀요'; b.style.opacity = 1; clearTimeout(badge.off); badge.off = setTimeout(() => { b.style.opacity = 0; }, 8000); } catch (e) {}
@@ -1817,12 +1848,12 @@ const move1 = robotFace.move; robotFace.move = text => {
   // 이름 말고 무슨 말이든 들었으면(못 알아들었어도) 기다린다
   const trip1 = want && !!(errand?.seek || errand?.out), stop1 = stopWord(text); if (trip1 && !stop1 && !/두기야/.test(text || '')) { log('가는 중이라 이름 없는 말은 넘김'); return null; } // 12/25 사용자: 이동을 시키면 이름을 부르거나 멈추라고 할 때만 멈추고, 닿을 때까지 계속 간다
   const fast = car()?.speedWords?.(text); if (fast) return fast;
-  if (stopWord(text) && (want || kit()?.busy || car()?.moving || dropped && Date.now() - dropped.at < 3000)) { const end1 = /그만/.test(text), before = want ? {errand:errand?.done ? null : errand, done:!!errand?.done} : dropped && Date.now() - dropped.at < 3000 ? dropped : null, going = !!before && !before.done, got = move1?.('멈춰'); standBy('멈추라고 함'); dropped = null; if (going) parked = before.errand?.seek || before.errand?.out ? before.errand : null; if (before) { waiting = Date.now(); onAt = 0; } calledOnly = going && !end1 ? stopAt = Date.now() : 0; if (end1) parked = null; /* 12/25 사용자: 이름이나 "멈춰"에 섰다가 20초 동안 말이 없으면 하던 일을 잇는다. "그만해"는 아주 그만두기 */ if (kit()?.busy) kit().stopAll(); return got || {reply:line('off'), mood:'calm'}; }
+  if (stopWord(text) && (want || kit()?.busy || car()?.moving || dropped && Date.now() - dropped.at < 3000)) { const end1 = /그만/.test(text), before = want ? {errand:errand?.done ? null : errand, done:!!errand?.done} : dropped && Date.now() - dropped.at < 3000 ? dropped : null, going = !!before && !before.done, held1 = calledOnly, got = move1?.('멈춰'); standBy('멈추라고 함'); dropped = null; if (going) parked = before.errand?.seek || before.errand?.out ? before.errand : null; if (before) { waiting = Date.now(); onAt = 0; } calledOnly = (going || held1) && !end1 ? stopAt = Date.now() : 0; if (end1) parked = null; /* 12/25 사용자: 이름이나 "멈춰"에 섰다가 20초 동안 말이 없으면 하던 일을 잇는다. "그만해"는 아주 그만두기 */ if (kit()?.busy) kit().stopAll(); return got || {reply:line('off'), mood:'calm'}; }
   if (!want && waiting && /^(두기야|두기)?(이제|다시|그럼|하던거|하던일)*계속(하던거|하던일|다시)?(해|가|찾아|찾아가|들어가|다녀|돌아|움직여|놀아|하자|해도돼|다녀도돼)(줘|라|요|봐)?$/.test((text || '').replace(/[\s,.!?~]/g, ''))) { const back = parked; pickUp(); const s = roam(true); if (want) errand = back; parked = null; return {reply:s, mood:want ? 'happy' : 'sad'}; }
   if (calledOnly && stop1) { if (/그만/.test(text)) { calledOnly = 0; parked = null; } else calledOnly = stopAt = Date.now(); return {reply:line('off'), mood:'calm'}; }
-  const own = words(text); if (own) { calledOnly = parked && !want ? stopAt = Date.now() : 0; return own; }
+  const own = words(text); if (own) { calledOnly = (parked || calledOnly) && !want ? stopAt = Date.now() : 0; heldFrom = 0; return own; }
   const r = move1?.(text); if (!r) return calledOnly ? null : vague(text); calledOnly = 0; const small = parked && !/이리|이쪽|나한테|내게|에게|한테|와$|와줘|따라|찾|나가|계속|들어가|충전/.test(text.replace(/[\s,.!?~]/g, '')); // 돌기나 앞뒤로 가기는 새 목표가 아니다. 하고 나서 20초 조용하면 가던 방으로 간다(12/25 사용자 "목표를 다시 정해주기 전까지는 먼저 받은 목표를 달성할때까지")
-  if (small) calledOnly = stopAt = Date.now(); else parked = null;
+  heldFrom = 0; if (small) calledOnly = stopAt = Date.now(); else parked = null;
   if (want && !['sad', 'curious'].includes(r.mood)) standBy('시킨 동작만 하고 서 있기');
   return r;
 };
@@ -1878,5 +1909,5 @@ if (setBox) {
 // 쉬는 동안의 톡도 멈춤으로 듣게 robot.js 에 알린다(roaming)
 function show() { if (car()) car().roaming = want; if (!setBox) return; el('mapGo').textContent = want ? '그만 다니기' : '돌아다니기'; el('mapGo').classList.toggle('on', want); el('mapFar').textContent = range / 1000 + 'm 안'; el('mapSelf').textContent = self ? '저절로: 켬' : '저절로: 끔'; el('mapSelf').classList.toggle('on', self); }
 show();
-window.dugiMap = {HomeMap, words, taskWords, get adrift() { return adrift; }, get task() { return task; }, get errand() { return errand; }, get parked() { return parked; }, get carry() { return carry(); }, get arrived() { return arrivedAt; }, trip() { return want && (errand?.seek || errand?.out) ? 'go' : calledOnly ? 'wait' : ''; },  roam, toOpen, keepSpot, takeSpot, banRoom, inBan, showMap, hideMap, get map() { return map; }, get want() { return want; }, get state() { return state; }, get placed() { return placed; }, get gate() { return gate; }, set range(v) { range = v; }};
+window.dugiMap = {HomeMap, words, taskWords, get adrift() { return adrift; }, get task() { return task; }, get errand() { return errand; }, get parked() { return parked; }, get carry() { return carry(); }, get arrived() { return arrivedAt; }, trip() { return want && (errand?.seek || errand?.out) ? 'go' : calledOnly ? 'wait' : ''; },  roam, toOpen, keepSpot, takeSpot, banRoom, inBan, get waitWhy() { return waitWhy(); }, showMap, hideMap, get map() { return map; }, get want() { return want; }, get state() { return state; }, get placed() { return placed; }, get gate() { return gate; }, set range(v) { range = v; }};
 }

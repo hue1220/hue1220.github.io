@@ -39,7 +39,7 @@ window.nameEar = (() => {
       if (trip === 'go' && word === 'stop' && got[i] > .7 && got[i] <= SURE && t - faint > 2000) { faint = t; me.onFaint?.(got[i]); }
       if (trip === 'go' && held[i] && (t - humanAt > 1000 || heard().loud < CLEAR)) held[i] = 0; // 게임 소리를 "멈춰"로 잘못 들은 적이 있다
       if (word === 'stop' && t - gone >= 10000 && heard().loud < FAINT) held[i] = 0; // 서 있을 때 크기 4짜리 영상 소리가 92점이었다(12/25). 진짜는 3m에서도 16이 넘는다
-      if (held[i] === cmd.times && t - ordered > 1500) { ordered = t; me.order = {word, score:got[i], at:Date.now(), loud:heard().loud, moving:!!me.moving?.()}; me.onOrder?.(me.order); }
+      if (held[i] === cmd.times && t - ordered > 1500) { ordered = t; me.order = {word, score:got[i], at:Date.now(), loud:heard().loud, human:t - humanAt < 1000, moving:!!me.moving?.()}; me.onOrder?.(me.order); }
     });
   }
   async function eat() {                                     // 쌓인 소리를 0.08초씩 본다
