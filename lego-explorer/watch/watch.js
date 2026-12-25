@@ -114,6 +114,7 @@ function unpack(o) { const a = new Uint8Array(o.w * o.h); let i = 0; for (const 
 const WHY = {off:'', talk:'이야기하느라 서 있어요', busy:'다른 일을 하느라 서 있어요', charge:'충전하느라 쉬어요', low:'배터리가 적어서 쉬어요', help:'걸려서 도움을 기다려요', lift:'들려 있어서 기다려요', face:'얼굴이 보여서 마주 보고 있어요', rest:'잠깐 쉬고 있어요'};
 function doing(s) {
   if (!s.on) return '탐사차와 이어지지 않았어요';
+  if (s.still?.why && !s.moving) return `서 있어요: ${s.still.why}` + (s.still.left > 0 ? `. ${Math.ceil(s.still.left)}초 뒤에 이어서 가요` : '');
   if (s.task) return `심부름 ${s.task.go ? '가는 중' : '되묻는 중'}: ${s.task.out}`;
   if (s.following) return '사람을 따라가거나 다가가고 있어요';
   if (s.roam && !WHY[s.why] && /(가는|찾는) 중/.test(s.face?.doing)) return s.moving ? '바퀴를 굴려 가고 있어요' : '서서 길을 살피고 있어요';
@@ -141,9 +142,14 @@ function rows(s) {
   return out;
 }
 const MODES = {hand:'수동: 리모컨으로만 움직여요', auto:'자동: 두기가 스스로 움직여요', rest:'쉬는 중'};
+function showBatt() {                                        // 허브 배터리와 쉬기 시작하는 선
+  const p = fresh?.on ? fresh.power : null, has = p?.pct !== undefined; $('batt').hidden = !has; if (!has) return;
+  const low = !p.charging && p.pct < p.rest, t = `배터리 ${p.pct}%` + (p.charging ? ' (충전 중)' : low ? `, ${p.again}%까지 충전해 주세요` : ` (${p.rest}% 아래면 쉬어요)`);
+  $('batt').className = low ? 'low' : ''; if ($('batt').textContent !== t) $('batt').textContent = t;
+}
 function showMode() { const m = fresh?.on ? fresh.mode : ''; $('mode').hidden = !m; $('mode').className = m || ''; if (m && $('mode').textContent !== MODES[m]) $('mode').textContent = MODES[m]; }
 function facts() {
-  showFace(); version(); showMode();
+  showFace(); version(); showMode(); showBatt();
   const s = fresh, key = s ? JSON.stringify([doing(s), rows(s)]) : ''; if (key === told) return; told = key;
   $('doing').textContent = '지금: ' + (s ? doing(s) : '두기 소식을 기다리고 있어요'); $('doing').className = s && (!s.on || s.roam && ['help', 'low', 'lift'].includes(s.why)) ? 'warn' : '';
   $('facts').replaceChildren(...(s ? rows(s) : []).flatMap(([a, b, c]) => [Object.assign(document.createElement('dt'), {textContent:a}), Object.assign(document.createElement('dd'), {textContent:b, className:c})]));
@@ -155,12 +161,13 @@ async function latest() { try { newest = +(await (await fetch('../face/index.htm
 setInterval(latest, 60e3); latest();
 function version() {
   const v = fresh?.ver, old = !!(v && newest > v), going = fresh?.on && (fresh.moving || fresh.busy || fresh.roam || fresh.following);
-  $('ver').textContent = v ? `폰 ${v}판${newest ? `, 최신 ${Math.max(v, newest)}판` : ''}` : newest ? `최신 ${newest}판` : ''; $('old').hidden = !old; if (!old) return;
+  $('ver').textContent = v ? `두기 ${v}판${newest ? v >= newest ? ' (최신)' : `, 최신은 ${newest}판` : ''}` : newest ? `최신 ${newest}판` : ''; $('old').hidden = !old; if (!old) return;
   $('renew').hidden = !fresh.renew; $('renew').disabled = !!going;
   const text = `폰이 옛 ${v}판이에요. 새 ${newest}판을 열어 주세요. ` + (!fresh.renew ? '폰의 Bluefy에서 새로고침(↻)을 누르면 돼요. 그다음 허브를 다시 이어 주세요.' : going ? '두기가 멈춘 뒤에 누를 수 있어요.' : fresh.renew === 2 ? '누르면 허브까지 스스로 다시 이어 볼게요. 20초쯤 걸려요.' : '열면 허브가 끊기니, 폰에서 허브를 다시 이어 주세요.');
   if ($('oldsay').textContent !== text) $('oldsay').textContent = text;
 }
-$('renew').onclick = () => { const n = ++sentNo; try { ch.send(JSON.stringify({t:'fresh', n})); } catch (e) { return answerSay('보내지 못했어요.', true); } asked = '새 판 열기'; answerSay('"새 판 열기" 보내는 중이에요.'); clearTimeout(waitDid); waitDid = setTimeout(late1, 4000); };
+function ask1(t, name) { const n = ++sentNo; try { ch.send(JSON.stringify({t, n})); } catch (e) { return answerSay('보내지 못했어요.', true); } asked = name; delete $('did').dataset.idle; answerSay(`"${name}" 보내는 중이에요.`); clearTimeout(waitDid); waitDid = setTimeout(late1, 4000); }
+$('renew').onclick = () => ask1('fresh', '새 판 열기'); $('hub').onclick = () => ask1('hub', '허브 다시 잇기');
 
 /* ── 두기 화면에 뜬 글 그대로, 알아들은 지시, 들린 말 ── */
 let told1 = [];
@@ -242,11 +249,13 @@ $('copy').onclick = async () => {
 /* ── 지시 단추. 폰이 받았다고 답할 때까지 기다렸다가 그 답을 보여 준다 ── */
 const keys = [...document.querySelectorAll('#orders [data-do]')]; let sentNo = Math.floor(Math.random() * 1e9), waitDid = 0, asked = '', wantDeaf = false;
 const answerSay = (text, bad) => { $('did').textContent = text; $('did').className = bad ? 'warn' : ''; };
+let whyWas = null;
 function buttons() {
-  const up = !!ch && !!fresh, can = up && fresh.can; for (const b of keys) b.disabled = !can || b.dataset.do !== 'stop' && !fresh.on; $('deaf').disabled = !can;
+  const up = !!ch && !!fresh, can = up && fresh.can; for (const b of keys) b.disabled = !can || b.dataset.do !== 'stop' && !fresh.on; $('deaf').disabled = !can; $('hub').hidden = !(can && !fresh.on && fresh.hub); $('hub').disabled = fresh?.hub === 2;
   const deaf = !!(can && fresh.deaf); $('deaf').classList.toggle('on', deaf); $('deaf').setAttribute('aria-pressed', deaf); $('deaf').textContent = deaf ? '말소리 다시 듣기' : '말소리 무시';
   $('say').disabled = $('send').disabled = !can || !fresh.face; rcButtons(); $('eyename').textContent = fresh?.rest ? '두기의 눈 (듣는 동안 잠깐 쉬어요)' : '두기의 눈';
-  const why = !up ? '두기와 이어지면 단추로 시킬 수 있어요.' : !can ? '폰에서 앱을 닫았다가 다시 열면 단추를 쓸 수 있어요.' : !fresh.on ? '폰에서 탐사차(허브)를 이으면 시킬 수 있어요.' : '';
+  const why = !up ? '두기와 이어지면 단추로 시킬 수 있어요.' : !can ? '폰에서 앱을 닫았다가 다시 열면 단추를 쓸 수 있어요.' : !fresh.on ? fresh.hub === 2 ? '허브를 다시 잇는 중이에요.' : fresh.hub ? '허브가 끊겨 있어요. "허브 다시 잇기"를 눌러 주세요.' : '폰에서 탐사차(허브)를 이으면 시킬 수 있어요.' : '';
+  if (why === whyWas) return; whyWas = why;
   if (why) { answerSay(why); $('did').dataset.idle = 1; } else if ($('did').dataset.idle) { delete $('did').dataset.idle; answerSay('글을 쓰고 Enter를 누르거나 단추를 누르면 바로 시켜요.'); }
 }
 function order(key, name) {
@@ -260,7 +269,7 @@ function send1(text) {
 const late1 = () => answerSay(`"${asked}"에 두기가 대답하지 않았어요. 다시 보내 주세요.`, true);
 $('type').onsubmit = e => { e.preventDefault(); const t = $('say').value.trim(); if (!t || !ch || $('say').disabled) return; send1(t); setTimeout(() => { $('say').value = ''; }); }; // 한글 조합이 끝난 뒤에 비운다
 $('say').onkeydown = e => { if (e.key === 'Escape') $('say').blur(); }; $('say').onfocus = () => { letGo(); rcSay('글을 쓰는 동안 키보드 리모컨은 쉬어요. Esc를 누르면 다시 돼요.'); }; $('say').onblur = () => { rcWas = null; rcButtons(); };
-function did(o) { if (o.n !== sentNo) return; clearTimeout(waitDid); if (o.wait) { waitDid = setTimeout(late1, 40000); return answerSay(`"${asked}" ${o.say}`); } answerSay(`"${asked}" ${o.ok ? '받았어요' : '못 했어요'}: ${o.say}`, !o.ok); }
+function did(o) { if (o.n !== sentNo) return; clearTimeout(waitDid); if (o.wait) { waitDid = setTimeout(late1, asked === '허브 다시 잇기' ? 150000 : 40000); return answerSay(`"${asked}" ${o.say}`); } answerSay(`"${asked}" ${o.ok ? '받았어요' : '못 했어요'}: ${o.say}`, !o.ok); }
 for (const b of keys) b.onclick = () => order(b.dataset.do, b.textContent);
 
 /* ── 리모컨. 누르고 있는 단추를 0.12초마다 보낸다. 떼거나 이 창을 떠나면 바로 멈춘다 ── */

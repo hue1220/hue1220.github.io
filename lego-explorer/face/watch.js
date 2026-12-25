@@ -177,6 +177,8 @@ setInterval(() => {
   car.handled = Date.now(); get(() => { dropJobs(); }); get(() => { upFor = robotFace.calledAt || 0; raised = false; });
   if (Date.now() - cutAt > 700 && (get(() => window.dugiMap.want) || car.finding || car.coming || car.following || get(() => car.kit.busy && !window.dugiRemote.on))) { cutAt = Date.now(); const h = held; mark('수동인데 스스로 움직이려 해서 멈춤'); quitAll(); held = h; }
 }, 100);
+// 배터리 %. 0은 바퀴를 못 쓰는 6.8V, 100은 다 찬 8.2V(어림). 7.2V 아래면 탐사를 쉬고 7.4V부터 다시 다닌다(robot.js powerCame, map.js)
+const pct = mv => Math.max(0, Math.min(100, Math.round((mv - 6800) / 14)));
 const mode = () => { const c = window.yunaCar; return c?.manual || (get(() => window.dugiMap.want || c.finding || c.coming || c.following || c.kit.busy || c.moving) ? 'auto' : 'rest'); };
 document.addEventListener('click', e => { const b = e.target.closest?.('[id^=car][id] button, #mapGo'); if (b && !['carStop', 'carLog', 'carClose', 'carOff'].includes(b.id)) byHand(''); }, true); // 폰의 "돌아다니기"나 탐사차 창의 단추도 새로 시킨 것이다
 
@@ -315,7 +317,7 @@ function status() {
   const car = window.yunaCar, map = window.dugiMap, s = get(() => car.state, {}), on = !!get(() => car.on), p = get(() => person, {}), pos = get(() => car.kit.pos);
   put({t:'s', ver:get(() => VERSION), on, late:Math.round(late), fresh:on ? Date.now() - s.at : null,
     front:s.front, floor:s.floor, pan:s.pan, nod:s.nod, moving:!!get(() => car.moving), following:!!get(() => car.following), busy:!!get(() => car.kit.busy),
-    power:get(() => ({level:car.power.level, mv:car.power.mv, charging:car.power.charging})), wheels:!!get(() => car.kit.canGo),
+    power:get(() => ({level:car.power.level, mv:car.power.mv, charging:car.power.charging, ...(car.power.mv ? {pct:pct(car.power.mv), rest:pct(7200), again:pct(7400)} : {})})), still:get(() => window.dugiMap.waitWhy) || null, wheels:!!get(() => car.kit.canGo),
     roam:!!get(() => map.want), why:get(() => map.state, ''), task:get(() => map.task && {out:map.task.out, go:!!map.task.go}), lost:!!get(() => map.adrift),
     pos:get(() => map.placed) && pos ? {x:Math.round(pos.x), y:Math.round(pos.y), th:Math.round(pos.th)} : null,
     stage:get(() => stage, ''), mum:!!get(() => mum), ear:get(() => nowDoing(), ''), mic:!!get(() => ear && ear.mic), heard:get(() => ear && ear.heard) || get(() => robotFace.heard, '') || '',
