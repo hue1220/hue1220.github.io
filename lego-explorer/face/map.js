@@ -1665,6 +1665,9 @@ function stopped() { if (want) keep(); if (want) dropped = {at:Date.now(), erran
 if (car()) car().onstop = stopped;
 // 허브가 이어지면 스스로 시작(고른 사람만). 켜기를 고르지 않으면 단추나 말로만 시작한다
 let wasOn = false, onAt = 0;
+/* 새 판 열기(robot.js handOver·rejoin)로 새로 고쳤을 때 두기는 그 자리에 가만히 있었다. 지도 위의 자리를 이어받아 별 보기부터 다시 하지 않게 한다. 자이로는 허브가 0부터 다시 세므로 방향의 기준만 새로 잡는다 */
+const keepSpot = () => { if (!map || !placed || lifted) return null; save(true); return {made:map.made, unsure, adrift, sign, sure:!!map.plan?.sure}; };
+function takeSpot(q) { wasOn = true; onAt = 0; if (!q || !map || map.made !== q.made) return false; placed = true; unsure = !!q.unsure; adrift = !!q.adrift; sign = q.sign || 0; if (map.plan && q.sure) map.plan.sure = true; setNorth(); draw(); return true; }
 setInterval(() => {
   if (car()) car().quiet = !!task?.go;                       // 심부름 동안에는 불을 약하게 켜고 어둡다는 말을 하지 않는다(robot.js). 어떻게 끝나든 풀린다
   const is = !!car()?.on; if (is && !wasOn) { onAt = Date.now(); placed = false; } if (!is && wasOn) { placed = false; gate = 0; north = null; sign = 0; }
@@ -1875,5 +1878,5 @@ if (setBox) {
 // 쉬는 동안의 톡도 멈춤으로 듣게 robot.js 에 알린다(roaming)
 function show() { if (car()) car().roaming = want; if (!setBox) return; el('mapGo').textContent = want ? '그만 다니기' : '돌아다니기'; el('mapGo').classList.toggle('on', want); el('mapFar').textContent = range / 1000 + 'm 안'; el('mapSelf').textContent = self ? '저절로: 켬' : '저절로: 끔'; el('mapSelf').classList.toggle('on', self); }
 show();
-window.dugiMap = {HomeMap, words, taskWords, get adrift() { return adrift; }, get task() { return task; }, get errand() { return errand; }, get parked() { return parked; }, get carry() { return carry(); }, get arrived() { return arrivedAt; }, trip() { return want && (errand?.seek || errand?.out) ? 'go' : calledOnly ? 'wait' : ''; },  roam, toOpen, banRoom, inBan, showMap, hideMap, get map() { return map; }, get want() { return want; }, get state() { return state; }, get placed() { return placed; }, get gate() { return gate; }, set range(v) { range = v; }};
+window.dugiMap = {HomeMap, words, taskWords, get adrift() { return adrift; }, get task() { return task; }, get errand() { return errand; }, get parked() { return parked; }, get carry() { return carry(); }, get arrived() { return arrivedAt; }, trip() { return want && (errand?.seek || errand?.out) ? 'go' : calledOnly ? 'wait' : ''; },  roam, toOpen, keepSpot, takeSpot, banRoom, inBan, showMap, hideMap, get map() { return map; }, get want() { return want; }, get state() { return state; }, get placed() { return placed; }, get gate() { return gate; }, set range(v) { range = v; }};
 }

@@ -156,7 +156,7 @@ function version() {
   const v = fresh?.ver, old = !!(v && newest > v), going = fresh?.on && (fresh.moving || fresh.busy || fresh.roam || fresh.following);
   $('ver').textContent = v ? `폰 ${v}판${newest ? `, 최신 ${Math.max(v, newest)}판` : ''}` : newest ? `최신 ${newest}판` : ''; $('old').hidden = !old; if (!old) return;
   $('renew').hidden = !fresh.renew; $('renew').disabled = !!going;
-  const text = `폰이 옛 ${v}판이에요. 새 ${newest}판을 열어 주세요. ` + (!fresh.renew ? '폰의 Bluefy에서 새로고침(↻)을 누르면 돼요. 그다음 허브를 다시 이어 주세요.' : going ? '두기가 멈춘 뒤에 누를 수 있어요.' : '열면 허브가 끊기니, 폰에서 허브를 다시 이어 주세요.');
+  const text = `폰이 옛 ${v}판이에요. 새 ${newest}판을 열어 주세요. ` + (!fresh.renew ? '폰의 Bluefy에서 새로고침(↻)을 누르면 돼요. 그다음 허브를 다시 이어 주세요.' : going ? '두기가 멈춘 뒤에 누를 수 있어요.' : fresh.renew === 2 ? '누르면 허브까지 스스로 다시 이어 볼게요. 20초쯤 걸려요.' : '열면 허브가 끊기니, 폰에서 허브를 다시 이어 주세요.');
   if ($('oldsay').textContent !== text) $('oldsay').textContent = text;
 }
 $('renew').onclick = () => { const n = ++sentNo; try { ch.send(JSON.stringify({t:'fresh', n})); } catch (e) { return answerSay('보내지 못했어요.', true); } asked = '새 판 열기'; answerSay('"새 판 열기" 보내는 중이에요.'); clearTimeout(waitDid); waitDid = setTimeout(late1, 4000); };

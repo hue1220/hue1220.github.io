@@ -153,10 +153,28 @@ document.addEventListener('click', e => { const b = e.target.closest?.('[id^=car
 
 /* ── PC의 "새 판 열기". 새로 고치면 허브가 끊기므로 움직이거나 일을 하는 동안에는 하지 않는다 ── */
 const working1 = () => !!get(() => { const c = window.yunaCar; return c.on && (c.moving || c.kit.busy || c.finding || c.coming || c.following || window.dugiMap.want); });
+// 새 판의 파일을 모두 새로 받아 글이 온전한지 먼저 본다. 하나라도 못 받거나 깨졌으면 까닭을 돌려주고 지금 판에 그대로 있는다
+async function sound1() {
+  const load = async u => { const r = await fetch(u, {cache:'reload'}); if (!r.ok) throw new Error(`${u.split('?')[0]} 받기 실패 ${r.status}`); return r.text(); };
+  const whole = (name, code) => { try { new Function(code); } catch (e) { throw new Error(`${name}에 틀린 곳이 있음(${e.message.slice(0, 60)})`); } };
+  const html = await load(location.pathname), ver = +(html.match(/const VERSION = (\d+)/) || [])[1]; if (!ver || !/<\/html>\s*$/.test(html)) throw new Error('새 판을 다 받지 못함');
+  const tags = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+  await Promise.all(tags.map(async ([, a, code]) => { const src = (a.match(/src="([^"]+)"/) || [])[1]; if (/type="module"/.test(a)) return; whole(src ? src.split('?')[0] : 'index.html', src ? await load(src) : code); }));
+  return ver;
+}
+let renewing = false;
 async function renew(tell) {
+  if (renewing) return tell(true, '이미 새 판을 여는 중이에요.');
   if (working1()) return tell(false, '두기가 움직이거나 일을 하는 중이에요. 먼저 "멈춰"를 눌러 주세요.');
-  tell(true, '폰에서 새 판을 열고 있어요. 열리면 폰 화면을 한 번 톡 누르고 허브를 다시 이어 주세요.'); mark('관제 화면에서 새 판 열기를 누름'); keep();
-  await fetch(location.pathname, {cache:'reload'}).catch(() => {}); if (!working1()) location.reload();
+  renewing = true; tell(true, '새 판을 받아 확인하고 있어요.'); mark('관제 화면에서 새 판 열기를 누름');
+  try {
+    let ver = 0; try { ver = await Promise.race([sound1(), new Promise((r, no) => setTimeout(() => no(new Error('30초 안에 다 받지 못함')), 30000))]); }
+    catch (e) { mark('새 판을 안 엶: ' + e.message); return tell(false, `새 판을 열지 않고 지금 판에 그대로 있어요. ${e.message}`); }
+    if (working1()) return tell(false, '그사이 두기가 움직이기 시작해서 새 판을 열지 않았어요. "멈춰"를 누르고 다시 해 주세요.');
+    const had = !!get(() => window.yunaCar.on), self1 = !!get(() => navigator.bluetooth.getDevices);
+    tell(true, !had ? `${ver}판을 열어요. 허브는 이어져 있지 않았어요.` : self1 ? `${ver}판을 열고 허브를 스스로 다시 이을게요. 20초쯤 걸려요.` : `${ver}판을 열어요. 열리면 폰에서 허브를 다시 이어 주세요.`);
+    keep(); if (had) await get(() => window.yunaCar.handOver()); await new Promise(r => setTimeout(r, 300)); location.reload();
+  } finally { setTimeout(() => { renewing = false; }, 5000); }
 }
 
 /* ── PC에서 글로 쓴 지시 (12/25 사용자). 글은 확실하므로 이름이나 점수를 따지지 않고 바로 따른다. 폰이 모르는 말이면 말로 시켰을 때처럼 서버에 뜻을 묻는다 ── */
@@ -274,7 +292,7 @@ function status() {
     stage:get(() => stage, ''), mum:!!get(() => mum), ear:get(() => nowDoing(), ''), mic:!!get(() => ear && ear.mic), heard:get(() => ear && ear.heard) || get(() => robotFace.heard, '') || '',
     face:{words:upText('words'), doing:upText('doing'), card:upText('card').slice(0, 80), wait:get(() => { const w = document.getElementById('waitNote'); return w && +w.style.opacity ? w.textContent : ''; }, ''), mood:get(() => FACES[feel || STAGE_FACE[stage]].name, '')},
     talking:!!get(() => speech.on), said:get(() => speech.text, '') || '', here:!!p.here, who:p.who || '', dist:p.here ? p.dist : 0, side:p.here ? p.side : 0,
-    cam:!!get(() => cam), eye, can:true, renew:true, mode:mode(), deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
+    cam:!!get(() => cam), eye, can:true, renew:get(() => navigator.bluetooth.getDevices) ? 2 : true, mode:mode(), deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
 }
 
 /* ── 기록: 탐사차 기록과 듣기·얼굴 기록 ── */

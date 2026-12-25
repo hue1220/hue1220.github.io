@@ -2253,7 +2253,7 @@ window.robotFace = {failed, get hearing() { return !!(ear && (ear.saying || ear.
 setVoice(voiceOn); resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 125;
+const VERSION = 126;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
@@ -2271,10 +2271,10 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
 }).catch(() => badge('최신인지 확인을 못 했어요', 5000));
 </script>
 <script src="body.js?v=1"></script>
-<script src="robot.js?v=49"></script>
+<script src="robot.js?v=50"></script>
 <script src="remote.js?v=3"></script>
-<script src="map.js?v=38"></script>
+<script src="map.js?v=39"></script>
 <script src="name.js?v=11"></script>
-<script src="watch.js?v=11"></script>
+<script src="watch.js?v=12"></script>
 </body>
 </html>
