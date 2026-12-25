@@ -4,33 +4,59 @@
 const $ = id => document.getElementById(id), API = 'https://yuna.hue1220.workers.dev/', KEY = 'yunaPassword';
 const sleep = ms => new Promise(ok => setTimeout(ok, ms));
 let password = ''; try { password = localStorage.getItem(KEY) || ''; } catch (e) {}
-const say = (text, up) => { $('link').textContent = text; $('link').classList.toggle('up', !!up); };
+const say = (text, up) => { linkText = [text, !!up]; toTabs({k:'say', text, up:!!up}); waiting(); $('link').textContent = text; $('link').classList.toggle('up', !!up); };
 async function ask(body) {
   try { return await (await fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({action:'watch', side:'pc', ...body, password}), signal:AbortSignal.timeout(15000)})).json(); }
   catch (e) { return {ok:false, error:'net'}; }
 }
 
-/* ── 곁에서 보기(?see). 폰은 한 창하고만 이어지므로, 이 창은 폰과 잇지 않고 같은 크롬의 다른 관제 창이 받은 상태·지도·기록만 나눠 본다. 시키는 단추는 꺼져 있다 ── */
-const SEE = location.search === '?see', tabs = new BroadcastChannel('dugiWatch'), share = o => { if (!SEE) tabs.postMessage(o); };
+/* ── 여러 창. 폰은 한 창하고만 이어지므로, 같은 크롬에서는 창 하나(lead)만 폰과 잇고 나머지는 그 창을 거쳐 똑같이 보고 시킨다.
+   이은 창을 닫으면 자물쇠(navigator.locks)가 다음 창으로 넘어가 그 창이 스스로 잇는다 ── */
+const tabs = new BroadcastChannel('dugiWatch2'), ME = Math.random().toString(36).slice(2), eyes = new Map(); let lead = false, started = false, linkText = ['', false];
+const toTabs = o => { if (lead) tabs.postMessage(o); };
+const viaLead = {send:s => tabs.postMessage({k:'up', s})};
+function start() {
+  if (started) return lead ? link() : tabs.postMessage({k:'hi'}); started = true; say('두기를 부르고 있어요. 20초쯤 걸려요.');
+  if (!navigator.locks) { lead = true; return void link(); }
+  navigator.locks.request('dugiWatch2', () => { lead = true; link(); return new Promise(() => {}); }); tabs.postMessage({k:'hi'});
+}
 tabs.onmessage = e => {
-  if (SEE) { if (['s', 'map', 'log'].includes(e.data.t)) { lastAt = Date.now(); say('다른 창이 받은 것을 함께 보고 있어요.', true); got(e.data); } }
-  else if (e.data.t === 'hi' && ch) { if (fresh) share(fresh); if (plan) share(plan); share({t:'log', car:carLog, face:faceLog}); }
+  const m = e.data;
+  if (lead) {
+    if (m.k === 'hi') { tabs.postMessage({k:'say', text:linkText[0], up:linkText[1]}); if (ch && fresh) for (const o of [fresh, plan, {t:'log', car:carLog, face:faceLog}, {t:'old', list:olds}, {t:'told', list:told1}]) if (o) tabs.postMessage({k:'got', o}); }
+    else if (m.k === 'up') { try { ch?.send(m.s); } catch (x) {} }
+    else if (m.k === 'eye') { m.on ? eyes.set(m.id, Date.now()) : eyes.delete(m.id); eyeSync(); }
+    else if (m.k === 'again' && !ch) { tries = 0; link(); }
+  } else if (started) {
+    if (m.k === 'got') { lastAt = Date.now(); if (!ch) { ch = viaLead; say('두기와 이어졌어요.', true); tellEye(); } got(m.o); }
+    else if (m.k === 'pic') showEye(m.blob);
+    else if (m.k === 'say') { if (!m.up && ch) drop(); say(m.text, m.up); }
+  }
 };
 
-/* ── 잇기. 서버의 하루 쓰기 횟수를 아끼려고 저절로는 네 번까지만 다시 해 보고, 그다음은 단추를 기다린다 ── */
-const GAPS = [3e3, 30e3, 120e3, 300e3], LOOK = [12, 18, 24, 32, 44];
-let pc = null, ch = null, turn = 0, tries = 0, retry = 0, lastAt = 0;
-function drop() { clearTimeout(retry); retry = 0; const p = pc; pc = ch = null; if (p) { p.onconnectionstatechange = null; p.close(); } fresh = null; parts = []; draw(); facts(); eyeOff(); buttons(); }
+/* ── 잇기. 못 이으면 점점 뜸하게, 그다음은 10분마다 다시 해 본다(서버의 하루 쓰기 횟수를 아끼려고). 창을 다시 보면 바로 해 본다 ── */
+const GAPS = [2e3, 10e3, 30e3, 60e3, 120e3, 300e3, 600e3], LOOK = [12, 18, 24, 32, 44];
+let pc = null, ch = null, turn = 0, tries = 0, retry = 0, retryAt = 0, lastAt = 0, linkAt = 0, stopped = false;
+function drop() { clearTimeout(retry); retry = retryAt = 0; const p = pc; pc = ch = null; if (p) { p.onconnectionstatechange = null; p.close(); } fresh = null; parts = []; draw(); facts(); eyeOff(); buttons(); }
 function fail(text, again = true) {
-  drop(); $('again').hidden = false;
-  if (again && tries < GAPS.length) { const ms = GAPS[tries++]; say(`${text} ${ms < 60e3 ? ms / 1000 + '초' : ms / 60e3 + '분'} 뒤에 다시 해 볼게요.`); retry = setTimeout(link, ms); }
-  else say(text + (again ? ' 두기 화면을 켠 뒤 "다시 잇기"를 눌러 주세요.' : ''));
+  turn++; drop(); stopped = !again; say(text); if (!again) return;
+  const ms = GAPS[Math.min(tries++, GAPS.length - 1)]; retryAt = Date.now() + ms; retry = setTimeout(link, ms); waiting();
 }
+const hurry = () => { if (lead && !document.hidden && !ch && !stopped && retryAt && Date.now() - linkAt > 20e3) { tries = Math.min(tries, 2); link(); } };
+document.addEventListener('visibilitychange', hurry); addEventListener('focus', hurry); addEventListener('online', hurry);
+/* 안 이어졌을 때 가운데에 크게 까닭과 할 일을 보여 준다 */
+function waiting() {
+  const wait = started && !ch; $('wait').hidden = !wait; $('main').hidden = $('band').hidden = $('below').hidden = !started || wait && !carLog.length; if (!wait) return;
+  $('waitsay').textContent = linkText[0]; const left = Math.ceil((retryAt - Date.now()) / 1000);
+  $('waitnext').textContent = retryAt && left > 0 ? `${left > 90 ? Math.round(left / 60) + '분' : left + '초'} 뒤에 스스로 다시 이어 볼게요.` : '';
+  $('again').hidden = lead && !retryAt && !stopped;
+}
+setInterval(waiting, 1000);
 async function link() {
-  const me = ++turn, mine = () => me === turn; drop(); $('again').hidden = true; say('두기를 부르고 있어요. 20초쯤 걸려요.');
+  const me = ++turn, mine = () => me === turn; drop(); linkAt = Date.now(); stopped = false; say('두기를 부르고 있어요. 20초쯤 걸려요.');
   const p = pc = new RTCPeerConnection({iceServers:[{urls:'stun:stun.cloudflare.com:3478'}]}), c = p.createDataChannel('dugi');
   c.binaryType = 'arraybuffer';
-  c.onopen = () => { if (!mine()) return; ch = c; tries = 0; lastAt = Date.now(); say('두기와 이어졌어요.', true); if (wantEye) tellEye(); if (wantDeaf) tellDeaf(); };
+  c.onopen = () => { if (!mine()) return; ch = c; tries = 0; lastAt = Date.now(); say('두기와 이어졌어요.', true); eyeSync(); if (wantDeaf) tellDeaf(); };
   c.onmessage = e => { if (mine()) take(new Uint8Array(e.data)); };
   c.onclose = () => { if (mine() && ch) fail('두기와 끊겼어요.'); };
   p.onconnectionstatechange = () => { if (mine() && p.connectionState === 'failed') fail(ch ? '두기와 끊겼어요.' : '두기를 찾았지만 바로 이을 수 없었어요. PC와 폰이 같은 와이파이인지 봐 주세요.'); };
@@ -49,36 +75,37 @@ async function link() {
       if (a.ok && a.sdp) { say('두기가 대답했어요. 잇는 중이에요.'); await p.setRemoteDescription({type:'answer', sdp:a.sdp}); setTimeout(() => { if (mine() && !ch) fail('두기를 찾았지만 바로 이을 수 없었어요. PC와 폰이 같은 와이파이인지 봐 주세요.'); }, 25e3); return; }
       if (!a.ok && a.error !== 'net') return refused(a.error);
     }
-    fail('두기가 대답이 없어요. 폰에서 두기 화면이 켜져 있어야 해요.');
+    fail('두기가 대답이 없어요. 폰에서 두기 앱이 닫혔거나 화면이 꺼진 것 같아요.');
   } catch (e) { if (mine()) fail('잇지 못했어요(' + e.name + ').'); }
 }
 function refused(e) {
   if (e === 'password') { turn++; drop(); forget(); $('pwsay').textContent = '가족 암호가 맞지 않아요.'; return; }
   fail(e === 'locked' ? '암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.' : e === 'bad' ? '서버에 관제 기능이 아직 올라가지 않았어요.' : e === 'net' ? '인터넷이나 서버에 닿지 않아요.' : '서버가 대답하지 못했어요.', !['locked', 'bad'].includes(e));
 }
-setInterval(() => { if (ch && Date.now() - lastAt > 12000) fail('두기 소식이 끊겼어요.'); }, 2000);
-addEventListener('pagehide', () => { try { ch?.send('{"t":"bye"}'); } catch (e) {} });
+setInterval(() => { if (!ch || Date.now() - lastAt < 15000) return; if (lead) fail('두기 소식이 끊겼어요.'); else { drop(); say('두기 소식이 끊겼어요.'); tabs.postMessage({k:'hi'}); } }, 2000);
+addEventListener('pagehide', () => { try { if (lead) ch?.send('{"t":"bye"}'); else tabs.postMessage({k:'eye', id:ME, on:false}); } catch (e) {} });
 
 /* ── 받기 ── */
 let parts = [], fresh = null, plan = null, cells = null, told = '';
 function take(b) {
   lastAt = Date.now(); parts.push(b.subarray(2)); if (!b[1]) return;
   const all = parts; parts = [];
-  if (b[0] === 2) return void showEye(new Blob(all, {type:'image/jpeg'}));
+  if (b[0] === 2) { const blob = new Blob(all, {type:'image/jpeg'}); if (eyes.size) toTabs({k:'pic', blob}); return void showEye(blob); }
   try {
     const whole = new Uint8Array(all.reduce((n, x) => n + x.length, 0)); let n = 0; for (const x of all) { whole.set(x, n); n += x.length; }
     const o = JSON.parse(new TextDecoder().decode(whole));
-    share(o); got(o);
+    if (o.t !== 'bye') toTabs({k:'got', o}); got(o);
   } catch (e) { console.warn(e); }
 }
 function got(o) {
   if (o.t === 's') { fresh = o; walk(o.pos); facts(); draw(); buttons(); }
   else if (o.t === 'did') did(o);
+  else if (o.t === 'told') { told1 = o.list || []; showTold(); }
   else if (o.t === 'rc') rcSay(o.say, o.bad);
   else if (o.t === 'old') { olds = o.list || []; showLog(); }
   else if (o.t === 'map') { plan = o.none ? null : o; cells = plan && unpack(plan); draw(); }
   else if (o.t === 'log') { join(carLog, o.car); join(faceLog, o.face); showLog(); }
-  else if (o.t === 'bye') { turn++; fail(o.why === 'hidden' ? '폰에서 두기 화면이 닫히거나 가려졌어요.' : '다른 창에서 관제 화면을 열어서 여기는 멈췄어요.', o.why === 'hidden'); }
+  else if (o.t === 'bye') { turn++; fail(o.why === 'hidden' ? '폰에서 두기 화면이 닫히거나 가려졌어요.' : '다른 컴퓨터나 다른 브라우저에서 관제 화면을 열어서 여기는 멈췄어요. 여기서 보려면 "지금 다시 잇기"를 눌러 주세요.', o.why === 'hidden'); }
 }
 function unpack(o) { const a = new Uint8Array(o.w * o.h); let i = 0; for (const q of o.cells.split(',')) if (q) { const n = q.length > 1 ? parseInt(q.slice(1), 36) : 1; a.fill(+q[0], i, i += n); } return a; }
 
@@ -88,6 +115,7 @@ function doing(s) {
   if (!s.on) return '탐사차와 이어지지 않았어요';
   if (s.task) return `심부름 ${s.task.go ? '가는 중' : '되묻는 중'}: ${s.task.out}`;
   if (s.following) return '사람을 따라가거나 다가가고 있어요';
+  if (s.roam && !WHY[s.why] && /(가는|찾는) 중/.test(s.face?.doing)) return s.moving ? '바퀴를 굴려 가고 있어요' : '서서 길을 살피고 있어요';
   if (s.roam) return s.why && WHY[s.why] ? '돌아다니다가 ' + WHY[s.why] : s.lost ? '어디인지 몰라서 새로 살펴보고 있어요' : '돌아다니고 있어요';
   if (s.busy) return '시킨 일을 하고 있어요';
   return s.moving ? '움직이고 있어요' : '가만히 있어요';
@@ -112,10 +140,28 @@ function rows(s) {
   return out;
 }
 function facts() {
+  showFace();
   const s = fresh, key = s ? JSON.stringify([doing(s), rows(s)]) : ''; if (key === told) return; told = key;
-  $('doing').textContent = s ? doing(s) : '두기 소식을 기다리고 있어요'; $('doing').className = s && s.roam && ['help', 'low', 'lift'].includes(s.why) ? 'warn' : '';
+  $('doing').textContent = '지금: ' + (s ? doing(s) : '두기 소식을 기다리고 있어요'); $('doing').className = s && (!s.on || s.roam && ['help', 'low', 'lift'].includes(s.why)) ? 'warn' : '';
   $('facts').replaceChildren(...(s ? rows(s) : []).flatMap(([a, b, c]) => [Object.assign(document.createElement('dt'), {textContent:a}), Object.assign(document.createElement('dd'), {textContent:b, className:c})]));
 }
+
+/* ── 두기 화면에 뜬 글 그대로, 알아들은 지시, 들린 말 ── */
+let told1 = [];
+function showFace() {
+  const f = fresh?.face, put = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+  put('facedoing', f ? f.doing || (f.words || f.card || f.wait ? '' : '얼굴만 보여요') : fresh ? '폰에서 앱을 닫았다가 다시 열면 보여요' : ''); put('facewords', f ? [f.words, f.card && '띄운 그림: ' + f.card, f.wait].filter(Boolean).join('\n') : '');
+}
+const BY = {type:'글로 씀', button:'단추', voice:'말로'}, el = (tag, text, cls = '') => Object.assign(document.createElement(tag), {textContent:text, className:cls});
+const howOf = r => [r.how, r.end].filter(Boolean).join(' → '), by = r => BY[r.by] + (r.score ? ` ${r.score}점` : '');
+function told2(r) { const li = el('li', '', r.state === 'cannot' || r.bad ? 'cannot' : ['skip', 'noise', 'talk'].includes(r.state) ? 'no' : ''), s = el('span', ''); s.append(el('b', r.state === 'noise' ? `글자로 못 받아쓴 소리 ${r.n}번` : `“${r.text}”` + (r.n > 1 ? ` ${r.n}번` : '')), r.act ? ` (“${r.act}”로 알아들음)` : '', ' ', el('span', (r.state === 'noise' ? '넘겼어요.' : howOf(r)) + (r.score ? ` ${r.score}점.` : ''))); li.append(el('time', r.at), s); return li; }
+function showTold() {
+  const mine = told1.filter(r => ['did', 'cannot'].includes(r.state)).reverse(), r = mine[0];
+  $('lastorder').textContent = r ? r.act || r.text : '아직 없어요'; $('lasthow').textContent = r ? `${r.at} ${by(r)}${r.act ? `, “${r.text}”` : ''} · ${howOf(r)}` : '말이나 글이나 단추로 시키면 여기에 보여요.'; $('lasthow').className = r && (r.state === 'cannot' || r.bad) ? 'fail' : '';
+  $('obeyed').replaceChildren(...mine.slice(1, 20).map(told2));
+  const said = told1.filter(r => r.by === 'voice' || r.state === 'skip').reverse().slice(0, 30); $('heard').replaceChildren(...(said.length ? said.map(told2) : [el('li', '아직 없어요.')]));
+}
+showTold();
 
 /* ── 지도. 이 창을 연 뒤로 간 길은 가는 줄로 잇는다. 자리를 새로 맞추어 훌쩍 뛴 곳은 끊는다 ── */
 let path = [];
@@ -175,20 +221,27 @@ $('copy').onclick = async () => {
 };
 
 /* ── 지시 단추. 폰이 받았다고 답할 때까지 기다렸다가 그 답을 보여 준다 ── */
-const keys = [...document.querySelectorAll('#orders [data-do]')]; let sentNo = 0, waitDid = 0, asked = '', wantDeaf = false;
+const keys = [...document.querySelectorAll('#orders [data-do]')]; let sentNo = Math.floor(Math.random() * 1e9), waitDid = 0, asked = '', wantDeaf = false;
 const answerSay = (text, bad) => { $('did').textContent = text; $('did').className = bad ? 'warn' : ''; };
 function buttons() {
   const up = !!ch && !!fresh, can = up && fresh.can; for (const b of keys) b.disabled = !can || b.dataset.do !== 'stop' && !fresh.on; $('deaf').disabled = !can;
   const deaf = !!(can && fresh.deaf); $('deaf').classList.toggle('on', deaf); $('deaf').setAttribute('aria-pressed', deaf); $('deaf').textContent = deaf ? '말소리 다시 듣기' : '말소리 무시';
-  rcButtons(); $('eyename').textContent = fresh?.rest ? '두기의 눈 (듣는 동안 잠깐 쉬어요)' : '두기의 눈';
+  $('say').disabled = $('send').disabled = !can || !fresh.face; rcButtons(); $('eyename').textContent = fresh?.rest ? '두기의 눈 (듣는 동안 잠깐 쉬어요)' : '두기의 눈';
   const why = !up ? '두기와 이어지면 단추로 시킬 수 있어요.' : !can ? '폰에서 앱을 닫았다가 다시 열면 단추를 쓸 수 있어요.' : !fresh.on ? '폰에서 탐사차(허브)를 이으면 시킬 수 있어요.' : '';
-  if (why) { answerSay(why); $('did').dataset.idle = 1; } else if ($('did').dataset.idle) { delete $('did').dataset.idle; answerSay('단추를 누르면 바로 시켜요.'); }
+  if (why) { answerSay(why); $('did').dataset.idle = 1; } else if ($('did').dataset.idle) { delete $('did').dataset.idle; answerSay('글을 쓰고 Enter를 누르거나 단추를 누르면 바로 시켜요.'); }
 }
 function order(key, name) {
   const n = ++sentNo; try { ch.send(JSON.stringify({t:'do', n, key})); } catch (e) { return answerSay('보내지 못했어요.', true); }
   answerSay(`"${name}" 보내는 중이에요.`); clearTimeout(waitDid); waitDid = setTimeout(() => answerSay(`"${name}"에 두기가 대답하지 않았어요. 다시 눌러 주세요.`, true), 3000); asked = name;
 }
-function did(o) { if (o.n !== sentNo) return; clearTimeout(waitDid); answerSay(`"${asked}" ${o.ok ? '받았어요' : '못 했어요'}: ${o.say}`, !o.ok); }
+function send1(text) {
+  const n = ++sentNo; try { ch.send(JSON.stringify({t:'type', n, text})); } catch (e) { return answerSay('보내지 못했어요.', true); }
+  asked = text; answerSay(`"${text}" 보내는 중이에요.`); clearTimeout(waitDid); waitDid = setTimeout(late1, 4000);
+}
+const late1 = () => answerSay(`"${asked}"에 두기가 대답하지 않았어요. 다시 보내 주세요.`, true);
+$('type').onsubmit = e => { e.preventDefault(); const t = $('say').value.trim(); if (!t || !ch || $('say').disabled) return; send1(t); setTimeout(() => { $('say').value = ''; }); }; // 한글 조합이 끝난 뒤에 비운다
+$('say').onkeydown = e => { if (e.key === 'Escape') $('say').blur(); }; $('say').onfocus = () => { letGo(); rcSay('글을 쓰는 동안 키보드 리모컨은 쉬어요. Esc를 누르면 다시 돼요.'); }; $('say').onblur = () => { rcWas = null; rcButtons(); };
+function did(o) { if (o.n !== sentNo) return; clearTimeout(waitDid); if (o.wait) { waitDid = setTimeout(late1, 40000); return answerSay(`"${asked}" ${o.say}`); } answerSay(`"${asked}" ${o.ok ? '받았어요' : '못 했어요'}: ${o.say}`, !o.ok); }
 for (const b of keys) b.onclick = () => order(b.dataset.do, b.textContent);
 
 /* ── 리모컨. 누르고 있는 단추를 0.12초마다 보낸다. 떼거나 이 창을 떠나면 바로 멈춘다 ── */
@@ -227,11 +280,22 @@ function tellDeaf() { try { ch?.send(JSON.stringify({t:'deaf', on:wantDeaf})); }
 $('deaf').onclick = () => { wantDeaf = !fresh?.deaf; tellDeaf(); };
 
 /* ── 두기의 눈. 물건 이름은 폰이 쓰는 것과 같은 물건 찾기를 PC에서 돌려 붙인다(폰은 더 바빠지지 않는다) ── */
-let wantEye = false, finder = null, finderWait = null, painting = false, found = [];
+let wantEye = false, picAt = 0, finder = null, finderWait = null, painting = false, found = [];
 const eyeSay = text => { $('eye').hidden = true; $('eyeoff').hidden = false; $('eyeoff').textContent = text; };
 const eyeOff = () => { found = []; eyeSay(wantEye ? '이어지면 다시 보여요.' : '꺼져 있어요. 켜 두면 폰 배터리를 더 써요.'); };
-function tellEye() { const on = wantEye && !document.hidden; try { ch?.send(JSON.stringify({t:'eye', on})); } catch (e) {} if (on && $('eye').hidden) eyeSay('장면을 기다리고 있어요.'); }
-$('eyebtn').onclick = () => { wantEye = !wantEye; $('eyebtn').textContent = wantEye ? '카메라 끄기' : '카메라 켜기'; $('eyebtn').classList.toggle('on', wantEye); $('eyebtn').setAttribute('aria-pressed', wantEye); if (!wantEye) eyeOff(); tellEye(); if (wantEye) loadFinder(); };
+const seeing = () => wantEye && !document.hidden;
+function tellEye() { if (seeing()) { picAt = Date.now(); if ($('eye').hidden) eyeSay('장면을 기다리고 있어요.'); } if (lead) eyeSync(); else tabs.postMessage({k:'eye', id:ME, on:seeing()}); }
+function eyeSync() {                                         // 보고 싶은 창이 하나라도 있는데 폰이 안 보내고 있으면 다시 켠다. 폰 앱이 다시 열려도 스스로 돌아온다
+  if (!lead || !ch) return; for (const [id, t] of eyes) if (Date.now() - t > 9000) eyes.delete(id);
+  const on = seeing() || eyes.size > 0; if (!fresh || !!fresh.eye !== on) try { ch.send(JSON.stringify({t:'eye', on})); } catch (e) {}
+}
+setInterval(() => {
+  if (!lead && started && seeing()) tabs.postMessage({k:'eye', id:ME, on:true}); eyeSync();
+  if (!seeing() || !fresh || fresh.rest || Date.now() - picAt < 4000) return; // 장면이 안 오면 까닭을 적는다
+  eyeSay(!fresh.eye ? '폰에 카메라를 켜 달라고 다시 말하고 있어요.' : !fresh.cam ? '폰의 카메라가 꺼져 있어요. 폰에서 두기 얼굴 화면이 보이는지 봐 주세요.' : '장면이 늦어지고 있어요. 폰이 바쁘거나 와이파이가 약해요.');
+}, 2000);
+function setEye(on) { wantEye = on; try { sessionStorage.setItem('dugiEye', on ? '1' : ''); } catch (e) {} $('eyebtn').textContent = on ? '카메라 끄기' : '카메라 켜기'; $('eyebtn').classList.toggle('on', on); $('eyebtn').setAttribute('aria-pressed', on); if (!on) eyeOff(); tellEye(); if (on) loadFinder(); }
+$('eyebtn').onclick = () => setEye(!wantEye);
 document.addEventListener('visibilitychange', () => { if (wantEye) tellEye(); }); // 이 창을 안 보는 동안에는 폰도 쉬게 한다
 function loadFinder() {
   return finderWait ||= (async () => {
@@ -240,21 +304,22 @@ function loadFinder() {
   })().catch(e => { finderWait = null; console.warn(e); });
 }
 async function showEye(blob) {
-  if (!wantEye || painting) return; painting = true;
+  picAt = Date.now(); if (!wantEye || painting) return; painting = true;
   try {
     const im = await createImageBitmap(blob), cv = $('eye'), g = cv.getContext('2d'); if (!wantEye || !ch) return;
     cv.width = im.width; cv.height = im.height; g.drawImage(im, 0, 0); im.close();
+    cv.hidden = false; $('eyeoff').hidden = true;                // 물건 찾기가 잘못되어도 장면은 보인다
     if (finder) found = finder.detect(cv).detections;
     g.lineWidth = 2; g.font = '600 15px system-ui,sans-serif'; g.textBaseline = 'top';
     for (const d of found) { const b = d.boundingBox, t = NAMES[d.categories[0].categoryName] || d.categories[0].categoryName, y = Math.max(0, b.originY); g.strokeStyle = '#ffd21f'; g.strokeRect(b.originX, b.originY, b.width, b.height); g.fillStyle = '#ffd21f'; g.fillRect(b.originX, y, g.measureText(t).width + 10, 20); g.fillStyle = '#1a1500'; g.fillText(t, b.originX + 5, y + 3); }
-    cv.hidden = false; $('eyeoff').hidden = true;
   } catch (e) { console.warn(e); } finally { painting = false; }
 }
 
 /* ── 암호 ── */
-function open() { if (SEE) { $('pwbox').hidden = true; $('main').hidden = false; say('다른 관제 창을 찾고 있어요.'); return tabs.postMessage({t:'hi'}); } $('pwbox').hidden = true; $('main').hidden = $('orders').hidden = false; $('out').hidden = false; $('pwsay').textContent = ''; tries = 0; facts(); link(); }
-function forget() { password = ''; try { localStorage.removeItem(KEY); } catch (e) {} $('main').hidden = $('orders').hidden = $('out').hidden = $('again').hidden = true; $('pwbox').hidden = false; $('pw').value = ''; say('가족 암호를 넣어 주세요.'); $('pw').focus(); }
+function open() { $('pwbox').hidden = true; $('orders').hidden = $('out').hidden = false; $('pwsay').textContent = ''; tries = 0; facts(); start(); waiting(); }
+function forget() { password = ''; try { localStorage.removeItem(KEY); } catch (e) {} started = lead ? started : false; $('main').hidden = $('band').hidden = $('below').hidden = $('orders').hidden = $('out').hidden = $('wait').hidden = true; $('pwbox').hidden = false; $('pw').value = ''; say('가족 암호를 넣어 주세요.'); $('pw').focus(); }
 $('pwform').onsubmit = e => { e.preventDefault(); password = $('pw').value.trim(); if (!password) return; try { localStorage.setItem(KEY, password); } catch (x) {} open(); };
-$('out').onclick = () => { turn++; drop(); forget(); };
-$('again').onclick = () => { tries = 0; link(); };
-if (password || SEE) open();
+$('out').onclick = () => { forget(); location.reload(); };    // 새로 열면 다른 창이 이어받는다
+$('again').onclick = () => { if (!lead) return tabs.postMessage({k:'again'}); tries = 0; link(); };
+if (password) open();
+if (sessionStorage.getItem('dugiEye')) setEye(true);

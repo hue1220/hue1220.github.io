@@ -13,69 +13,81 @@
 <style>
 :root{--bg:#000;--box:#15140f;--edge:#35311f;--ink:#fff;--dim:#b9b29a;--eye:#ffd21f;--stuck:#ff9d3b;--end:#ff5a4f;--good:#7fd6a4}
 *{box-sizing:border-box}
-html,body{margin:0;height:100%}
-body{background:var(--bg);color:var(--ink);font:16px/1.5 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere;display:flex;flex-direction:column}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Pretendard","Apple SD Gothic Neo","Malgun Gothic",system-ui,sans-serif;word-break:keep-all;overflow-wrap:anywhere}
 [hidden]{display:none!important}
 button,input,select{font:inherit;color:inherit}select{background:#2a2718;border:0;border-radius:10px;padding:7px 10px;min-height:38px}
 button{background:#2a2718;border:0;border-radius:10px;padding:7px 14px;cursor:pointer;min-height:38px}
 button:hover{background:#3a3620}button.on,button.go{background:var(--eye);color:#1a1500;font-weight:700}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
-header{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap}
+header{display:flex;align-items:center;gap:12px;padding:8px 16px;flex-wrap:wrap}
 h1{font-size:20px;margin:0}h2{font-size:16px;margin:0}
 #link{color:var(--dim);flex:1;min-width:12em}#link.up{color:var(--good)}
-main{flex:1;min-height:0;display:grid;gap:12px;padding:0 16px 16px;grid-template-columns:minmax(290px,1fr) minmax(340px,1.35fr) minmax(280px,.95fr)}
-section{background:var(--box);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:10px;min-height:0;min-width:0}
+#top{min-height:100vh;display:flex;flex-direction:column}
+main{flex:1;min-height:0;display:grid;gap:10px;padding:0 16px 12px;grid-template-columns:minmax(260px,.9fr) minmax(300px,1.1fr) 392px}
+#below{display:grid;gap:10px;padding:0 16px 16px;grid-template-columns:minmax(260px,.9fr) minmax(300px,1.5fr);height:80vh}
+section{background:var(--box);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:8px;min-height:0;min-width:0}
 .top{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
-#left{padding:0;background:none;gap:12px}#left section{flex:none}#left section+section{flex:1;overflow:auto}
-#eyebox{position:relative;background:#000;border-radius:10px;overflow:hidden;aspect-ratio:4/3;max-height:42vh;display:grid;place-items:center}
-#eye{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;grid-area:1/1}#eyeoff{grid-area:1/1;color:var(--dim);padding:16px;text-align:center}
-#doing{font-size:21px;font-weight:700;line-height:1.35;margin:0}
+#eyebox{position:relative;background:#000;border-radius:10px;overflow:hidden;flex:1;min-height:180px;display:grid;place-items:center}
+#eye{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#eyeoff{color:var(--dim);padding:16px;text-align:center}
 dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:var(--dim)}dd{margin:0}
 .warn{color:var(--stuck)}.bad{color:var(--end)}
-#mapbox{flex:1;min-height:320px;position:relative}#map{position:absolute;inset:0;width:100%;height:100%}#nomap{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);text-align:center;padding:20px}
-#keys{display:flex;flex-wrap:wrap;gap:4px 14px;color:var(--dim);font-size:14px}#keys i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+#mapbox{flex:1;min-height:190px;position:relative}#map{position:absolute;inset:0;width:100%;height:100%}#nomap{position:absolute;inset:0;display:grid;place-items:center;color:var(--dim);text-align:center;padding:20px}
+#keys{display:flex;flex-wrap:wrap;gap:2px 12px;color:var(--dim);font-size:13px}#keys i{display:inline-block;width:12px;height:12px;border-radius:3px;margin-right:6px;vertical-align:-1px}
 #log{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:200px;font-size:14px}
 #log li{padding:4px 0;border-bottom:1px solid var(--edge);display:grid;grid-template-columns:3.4em 1fr;gap:8px}#log time{color:var(--dim);font-variant-numeric:tabular-nums}
 #log .hear{color:var(--eye)}
-#orders{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:0 16px 12px}
-#orders button{min-height:46px;padding:8px 18px;font-weight:600}#orders button:disabled{opacity:.4;cursor:default}
-#orders .stop{background:var(--end);color:#1a0300;font-weight:800;min-width:110px}#orders #deaf{margin-left:auto}
-#did{color:var(--dim);flex:1 1 100%}#did.warn{color:var(--stuck)}
-#right{display:flex;flex-direction:column;gap:12px;min-height:0;min-width:0}#right section{flex:none}#right section+section{flex:1}
-.rc{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:flex-start;justify-content:space-between}
-.pad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:auto repeat(3,44px);gap:6px}.pad p{grid-column:1/-1;margin:0;color:var(--dim);font-size:14px;}
-.pad button{padding:0;min-height:44px;font-weight:600;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.pad button.down{background:var(--eye);color:#1a1500}
+#orders{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:0 16px 8px}
+#type{flex:1 1 300px;display:flex;gap:8px;min-width:0}#say{flex:1;min-width:0;background:#000;border:2px solid var(--eye);border-radius:10px;padding:6px 14px;font-size:18px}#say::placeholder{color:var(--dim)}#say:disabled{border-color:var(--edge)}
+#band{display:grid;gap:10px;padding:0 16px 10px;grid-template-columns:minmax(230px,.85fr) minmax(300px,1.15fr) minmax(300px,1.15fr);height:176px}#band section{padding:10px 12px;gap:5px}#band h2{color:var(--dim);font-size:14px;font-weight:600}
+#face{flex:1;min-height:0;background:#000;border:2px solid var(--edge);border-radius:12px;padding:8px 12px;display:flex;flex-direction:column;justify-content:center;text-align:center;gap:4px;overflow:auto}#facedoing{color:var(--eye);font-size:23px;font-weight:800;line-height:1.25}#facewords{font-size:15px;line-height:1.35;white-space:pre-line}
+#doing{font-size:15px;margin:0;line-height:1.35}#doing b{color:var(--dim);font-weight:400}
+#lastorder{font-size:23px;font-weight:800;line-height:1.25;color:var(--eye)}#lasthow{font-size:15px;line-height:1.35}
+.rows{list-style:none;margin:0;padding:0;overflow:auto;flex:1;min-height:0;font-size:14px;line-height:1.4}.rows li{display:grid;grid-template-columns:auto 1fr;gap:10px;padding:3px 0;border-top:1px solid var(--edge)}.rows time{white-space:nowrap;color:var(--dim);font-variant-numeric:tabular-nums}.rows b{color:var(--ink)}.rows .no b{color:var(--dim)}.rows span span{color:var(--dim)}.rows .cannot span span,.fail{color:var(--stuck)}
+#orders button{min-height:44px;padding:6px 14px;font-weight:600}#orders button:disabled{opacity:.4;cursor:default}
+#orders .stop{background:var(--end);color:#1a0300;font-weight:800;min-width:110px}
+#did{color:var(--dim);flex:1 1 100%;font-size:15px;line-height:1.4}#did.warn{color:var(--stuck)}
+.rc{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:flex-start;justify-content:space-between}
+.pad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:auto repeat(3,42px);gap:5px}.pad p{grid-column:1/-1;margin:0;color:var(--dim);font-size:14px;}
+.pad button{padding:0;min-height:42px;font-weight:600;font-size:14px;touch-action:none;user-select:none;-webkit-user-select:none}.pad button.down{background:var(--eye);color:#1a1500}
 .pad .halt{background:var(--end);color:#1a0300;font-weight:800}.pad .u{grid-column:2}.pad .l{grid-column:1}.pad .r{grid-column:3}
 #rc button:disabled{opacity:.4;cursor:default}#force{display:flex;gap:6px;align-items:center}#force button{min-width:52px}
 #rcsay{margin:0;color:var(--dim);font-size:14px}#rcsay.warn{color:var(--stuck)}
+#wait{margin:0 16px 12px;padding:20px 22px;gap:12px}#wait h2{font-size:21px;line-height:1.4}#wait ul{margin:0;padding-left:1.2em;color:var(--dim)}#waitnext{color:var(--dim)}
 #pwbox{margin:auto;max-width:420px;width:calc(100% - 32px);gap:14px;padding:24px}
 #pwbox form{display:flex;gap:8px;flex-wrap:wrap}#pw{flex:1;min-width:10em;background:#000;border:1px solid var(--dim);border-radius:10px;padding:8px 12px}
 #pwbox p{margin:0;color:var(--dim)}#pwsay{color:var(--stuck)!important}
-@media(max-width:1000px){body,html{height:auto}main{grid-template-columns:minmax(0,1fr)}#mapbox{min-height:60vh}#log{max-height:60vh}}
+@media(max-width:1000px){main,#band,#below{grid-template-columns:minmax(0,1fr);height:auto}#eyebox{min-height:50vw}#mapbox{min-height:60vh}#log,.rows{max-height:50vh}}
 </style>
 </head>
 <body>
-<header><h1>두기 관제 화면</h1><span id="link" role="status">가족 암호를 넣어 주세요.</span><button id="again" hidden>다시 잇기</button><button id="out" hidden>암호 지우기</button></header>
+<div id="top">
+<header><h1>두기 관제 화면</h1><span id="link" role="status">가족 암호를 넣어 주세요.</span><button id="out" hidden>암호 지우기</button></header>
 <section id="pwbox"><h2>가족 암호</h2><p>두기 폰의 "대화" 창에 넣은 것과 같은 암호예요.</p>
 <form id="pwform"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">열기</button></form><p id="pwsay" role="alert"></p></section>
-<div id="orders" role="group" aria-label="두기에게 시키기" hidden><button class="stop" data-do="stop">멈춰</button><button data-do="room">안방으로</button><button data-do="out">거실로 나와</button><button data-do="come">이리 와</button><button data-do="go">계속</button><button id="deaf" aria-pressed="false">말소리 무시</button><span id="did" role="status"></span></div>
+<div id="orders" role="group" aria-label="두기에게 시키기" hidden><form id="type"><input id="say" autocomplete="off" maxlength="100" placeholder="여기에 지시를 쓰고 Enter" aria-label="글로 지시하기"><button class="go" id="send">보내기</button></form><button class="stop" data-do="stop">멈춰</button><button data-do="room">안방으로</button><button data-do="out">거실로 나와</button><button data-do="come">이리 와</button><button data-do="go">계속</button><button id="deaf" aria-pressed="false">말소리 무시</button><span id="did" role="status"></span></div>
+<section id="wait" hidden><h2 id="waitsay" role="status"></h2><ul><li>폰에서 두기 앱이 열려 있고 얼굴 화면이 보이는지 봐 주세요.</li><li>PC와 폰이 같은 와이파이에 있어야 해요.</li></ul><div class="top"><span id="waitnext"></span><button id="again" class="go">지금 다시 잇기</button></div></section>
+<div id="band" hidden>
+ <section><h2>두기 화면</h2><div id="face"><div id="facedoing"></div><div id="facewords"></div></div><p id="doing">-</p></section>
+ <section><h2>두기가 알아들은 지시</h2><div id="lastorder">아직 없어요</div><div id="lasthow"></div><ul id="obeyed" class="rows"></ul></section>
+ <section><h2>두기에게 들린 말</h2><ul id="heard" class="rows"></ul></section>
+</div>
 <main id="main" hidden>
-<section id="left">
- <section><div class="top"><h2 id="eyename">두기의 눈</h2><button id="eyebtn" aria-pressed="false">카메라 켜기</button></div>
+<section><div class="top"><h2 id="eyename">두기의 눈</h2><button id="eyebtn" aria-pressed="false">카메라 켜기</button></div>
  <div id="eyebox"><canvas id="eye" hidden></canvas><div id="eyeoff">꺼져 있어요.<br>켜 두면 폰 배터리를 더 써요.</div></div></section>
- <section><h2>지금</h2><p id="doing">-</p><dl id="facts"></dl></section>
-</section>
 <section><div class="top"><h2>지도</h2><span id="where" style="color:var(--dim)"></span></div>
  <div id="mapbox"><canvas id="map" role="img" aria-label="두기가 그린 집 지도"></canvas><div id="nomap">아직 받은 지도가 없어요.</div></div>
  <div id="keys"><span><i style="background:#37321f"></i>빈 바닥</span><span><i style="background:#6b5f33"></i>지나간 곳</span><span><i style="background:#aaa;height:2px;vertical-align:4px"></i>방금 간 길</span><span><i style="background:#ffd21f"></i>벽과 물건</span><span><i style="background:#ff9d3b"></i>걸린 곳</span><span><i style="background:#ff5a4f"></i>바닥 끝</span></div></section>
-<div id="right">
- <section id="rc" aria-label="리모컨"><div class="top"><h2>리모컨</h2><div id="force" role="group" aria-label="바퀴 힘"><span>힘</span><button data-power="3" class="on" aria-pressed="true">상</button><button data-power="2" aria-pressed="false">중</button></div></div>
+<section id="rc" aria-label="리모컨"><div class="top"><h2>리모컨</h2><div id="force" role="group" aria-label="바퀴 힘"><span>힘</span><button data-power="3" class="on" aria-pressed="true">상</button><button data-power="2" aria-pressed="false">중</button></div></div>
   <div class="rc"><div class="pad" role="group" aria-label="바퀴"><p>바퀴 (화살표 키)</p><button class="u" data-hold="x1">앞</button><button class="l" data-hold="y1">왼쪽</button><button class="halt" id="halt">멈춰</button><button class="r" data-hold="y-1">오른쪽</button><button class="u" data-hold="x-1">뒤</button></div>
   <div class="pad" role="group" aria-label="고개"><p>고개 (W A S D, 정면 F 키)</p><button class="u" data-hold="n1">위</button><button class="l" data-hold="p1">왼쪽</button><button class="mid" id="front">정면</button><button class="r" data-hold="p-1">오른쪽</button><button class="u" data-hold="n-1">아래</button></div></div>
   <p id="rcsay" role="status"></p></section>
+</main>
+</div>
+<div id="below" hidden>
+ <section style="overflow:auto"><h2>자세한 상태</h2><dl id="facts"></dl></section>
  <section><div class="top"><h2>기록</h2><div style="display:flex;gap:6px"><select id="which" aria-label="볼 기록"><option value="car">탐사차</option><option value="face">듣기</option><option value="old">지난번</option></select><button id="copy">복사</button></div></div><ul id="log"></ul></section>
 </div>
-</main>
-<script src="watch.js?v=8"></script>
+<script src="watch.js?v=9"></script>
 </body>
 </html>
