@@ -167,7 +167,7 @@ function version() {
   if ($('oldsay').textContent !== text) $('oldsay').textContent = text;
 }
 function ask1(t, name) { const n = ++sentNo; try { ch.send(JSON.stringify({t, n})); } catch (e) { return answerSay('보내지 못했어요.', true); } asked = name; delete $('did').dataset.idle; answerSay(`"${name}" 보내는 중이에요.`); clearTimeout(waitDid); waitDid = setTimeout(late1, 4000); }
-$('renew').onclick = () => ask1('fresh', '새 판 열기'); $('hub').onclick = () => ask1('hub', '허브 다시 잇기');
+$('renew').onclick = () => ask1('fresh', '새 판 열기'); $('logsend').onclick = () => ask1('logsend', '기록 보내기'); $('hub').onclick = () => ask1('hub', '허브 다시 잇기');
 
 /* ── 두기 화면에 뜬 글 그대로, 알아들은 지시, 들린 말 ── */
 let told1 = [];
@@ -251,7 +251,7 @@ const keys = [...document.querySelectorAll('#orders [data-do]')]; let sentNo = M
 const answerSay = (text, bad) => { $('did').textContent = text; $('did').className = bad ? 'warn' : ''; };
 let whyWas = null;
 function buttons() {
-  const up = !!ch && !!fresh, can = up && fresh.can; for (const b of keys) b.disabled = !can || b.dataset.do !== 'stop' && !fresh.on; $('deaf').disabled = !can; $('hub').hidden = !(can && !fresh.on && fresh.hub); $('hub').disabled = fresh?.hub === 2;
+  const up = !!ch && !!fresh, can = up && fresh.can; for (const b of keys) b.disabled = !can || b.dataset.do !== 'stop' && !fresh.on; $('deaf').disabled = !can; $('logsendbox').hidden = !(can && fresh.logsend); $('hub').hidden = !(can && !fresh.on && fresh.hub); $('hub').disabled = fresh?.hub === 2;
   const deaf = !!(can && fresh.deaf); $('deaf').classList.toggle('on', deaf); $('deaf').setAttribute('aria-pressed', deaf); $('deaf').textContent = deaf ? '말소리 다시 듣기' : '말소리 무시';
   $('say').disabled = $('send').disabled = !can || !fresh.face; rcButtons(); $('eyename').textContent = fresh?.rest ? '두기의 눈 (듣는 동안 잠깐 쉬어요)' : '두기의 눈';
   const why = !up ? '두기와 이어지면 단추로 시킬 수 있어요.' : !can ? '폰에서 앱을 닫았다가 다시 열면 단추를 쓸 수 있어요.' : !fresh.on ? fresh.hub === 2 ? '허브를 다시 잇는 중이에요.' : fresh.hub ? '허브가 끊겨 있어요. "허브 다시 잇기"를 눌러 주세요.' : '폰에서 탐사차(허브)를 이으면 시킬 수 있어요.' : '';
