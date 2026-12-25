@@ -4,9 +4,9 @@
    mel·emb 는 openWakeWord 가 공개한 구글 음성 모델이고, 점수 내는 작은 부분만 두기에 맞게 가르쳤다 */
 'use strict';
 window.nameEar = (() => {
-  const STEP = 1280, MORE = 480, RATE = 16000, me = {ready:false, on:false, calledAt:0, score:0, top:0, ms:0, onCall:null, onNear:null, moving:null, last:null, voice:0, voiceFor:0, talk:1, human:0, fedAt:-9999, onOrder:null, order:null, near:.45};
-  let mel, emb, net, wheels, cmd, held = [], ordered = 0, waiting = null, busy = false, raw = [], hold = [], pics = [], feats = [], node = null, from = null, mute = null, made = null, pos = 0, left = new Float32Array(0), over = 0, gone = 0, near = 0, rolled = -9999, sizes = [];
-  const NEAR = .4, QUIET = .3;                             // NEAR: 이만큼 닮으면 적어 둔다, QUIET: 부르기 바로 앞이 이보다 조용해야 부른 것이다(이어지는 이야기 속의 비슷한 말을 거른다)
+  const STEP = 1280, MORE = 480, RATE = 16000, me = {ready:false, on:false, calledAt:0, score:0, top:0, ms:0, onCall:null, onNear:null, moving:null, last:null, voice:0, voiceFor:0, talk:1, human:0, fedAt:-9999, onOrder:null, strict:null, order:null, near:.45};
+  let mel, emb, net, wheels, cmd, held = [], ordered = 0, waiting = null, busy = false, raw = [], hold = [], pics = [], feats = [], node = null, from = null, mute = null, made = null, pos = 0, left = new Float32Array(0), over = 0, gone = 0, near = 0, rolled = -9999, humanAt = -9999, faint = -9999, sizes = [];
+  const NEAR = .4, QUIET = .3, CLEAR = .012, SURE = .9;                             // NEAR: 이만큼 닮으면 적어 둔다, QUIET: 부르기 바로 앞이 이보다 조용해야 부른 것이다(이어지는 이야기 속의 비슷한 말을 거른다)
   me.load = () => waiting ||= (async () => {
     await window.loadOrt();
     [mel, emb, net, wheels, cmd] = await Promise.all([ort.InferenceSession.create('name/mel.onnx', {executionProviders:['wasm']}), ort.InferenceSession.create('name/emb.onnx', {executionProviders:['wasm']}), fetch('name/name.json?v=3').then(r => r.json()), fetch('name/roll.json?v=3').then(r => r.json()), fetch('name/cmd.json?v=2').then(r => r.json())]);
@@ -31,11 +31,13 @@ window.nameEar = (() => {
   }
   // 짧은 동작 말(cmd.json): "앞으로 가", "돌아다녀", "멈춰" 따위. 마지막 값은 총소리·엔진·음악 속에서도 사람 말소리인지
   function listenOrder(got, t) {
-    const n = cmd.words.length; me.human = got[n] > cmd.human ? me.human + 1 : 0; me.fedAt = t;
+    const n = cmd.words.length; me.human = got[n] > cmd.human ? me.human + 1 : 0; if (me.human) humanAt = t; me.fedAt = t;
     cmd.words.forEach((word, i) => {
-      const level = word === 'back' ? cmd.back : t - gone < 10000 ? cmd.called : word === 'stop' ? cmd.stop : cmd.level; // 방금 불렀으면 조금 덜 닮아도 시킨 말로 본다
+      const trip = me.strict?.(), level = word === 'stop' ? SURE : trip && word !== 'back' ? cmd.level : word === 'back' ? cmd.back : t - gone < 10000 ? cmd.called : cmd.level; // 방금 불렀으면 조금 덜 닮아도 시킨 말로 본다
       held[i] = got[i] > level ? (held[i] || 0) + 1 : 0;
       if (word !== 'stop' && t - gone < 1200) held[i] = 0;    // "두기야"의 소리가 아직 남아 있어 "뒤로 가"로 잘못 들을 수 있다. 바로 이어서 한 말은 서버가 받아쓴다
+      if (trip === 'go' && word === 'stop' && got[i] > .7 && got[i] <= SURE && t - faint > 2000) { faint = t; me.onFaint?.(got[i]); }
+      if (trip === 'go' && held[i] && (t - humanAt > 1000 || heard().loud < CLEAR)) held[i] = 0; // 게임 소리를 "멈춰"로 잘못 들은 적이 있다
       if (held[i] === cmd.times && t - ordered > 1500) { ordered = t; me.order = {word, score:got[i], at:Date.now()}; me.onOrder?.(me.order); }
     });
   }
@@ -56,11 +58,12 @@ window.nameEar = (() => {
         const got = judge(loudWheels ? wheels : net); me.score = got[0]; me.top = Math.max(me.top, me.score); me.ms += (performance.now() - t0 - me.ms) * .05;
         me.voice = loudWheels ? got[1] : 0; me.voiceFor = me.voice > me.talk ? me.voiceFor + 1 : 0; // 달리는 동안 사람 말소리가 이어진 칸 수(0.08초씩)
         if (feats.length >= cmd.n) listenOrder(judge(cmd), t);
-        // 달리는 중과, 비슷한 소리에 멈춘 바로 뒤에는 조금 덜 닮아도 부른 것으로 본다
-        over = me.score > (loudWheels ? wheels.level : t - rolled < 5000 ? net.rolling : net.level) ? over + 1 : 0; near = me.score > (loudWheels ? me.near : NEAR) ? near + 1 : 0;
+        const strict = me.strict?.() === 'go';              // 이름도 "멈춰"도 90점 이상이어야 듣는다(12/25 사용자). strict: 가는 중
+        over = me.score > SURE ? over + 1 : 0; near = me.score > (loudWheels ? me.near : NEAR) ? near + 1 : 0;
         if (t - gone > 1500 && (over >= net.times || near >= net.times)) {
           const c = heard(moving);
-          if (over >= net.times && (loudWheels || c.before < QUIET)) { gone = t; me.last = c; me.calledAt = Date.now(); me.onCall?.(me.score); }
+          if (strict && c.loud < CLEAR) over = near = 0;          // 실물에서 잘못 부른 것으로 들은 소리는 크기가 5였고, 진짜는 198이었다
+          else if (over >= net.times && (loudWheels || c.before < QUIET)) { gone = t; me.last = c; me.calledAt = Date.now(); me.onCall?.(me.score); }
           else if (over !== 1) me.onNear?.(c);               // 한 번 더 들으면 정해지는 때에는 기다린다
         }
       }
