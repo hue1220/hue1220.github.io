@@ -719,12 +719,15 @@ async function detect() {
   if (!things || !camera()) return [];
   const v = video(), k = Math.min(1, 640 / Math.max(v.videoWidth, v.videoHeight)); shot.width = Math.round(v.videoWidth * k); shot.height = Math.round(v.videoHeight * k); sg1.drawImage(v, 0, 0, shot.width, shot.height);
   await sleep(15); check();
-  return things.detect(shot).detections.map(d => {
+  const at = now1.pan + leaned, f0 = person.here && box0 && Date.now() - seenAt < 700 ? {x:(box0.x + box0.w / 2) / v.videoWidth, y:(box0.y + box0.h / 2) / v.videoHeight, far:person.dist, id:familyId(person.who)} : null;
+  const all = things.detect(shot).detections.map(d => {
     const b = d.boundingBox, x0 = Math.max(0, Math.round(b.originX + b.width * .25)), y0 = Math.max(0, Math.round(b.originY + b.height * .25)), w = Math.max(1, Math.min(shot.width - x0, Math.round(b.width / 2))), h = Math.max(1, Math.min(shot.height - y0, Math.round(b.height / 2)));
     const px = sg1.getImageData(x0, y0, w, h).data; let yellow = 0, all = 0;
     for (let i = 0; i < px.length; i += 16) { const [r, g, u] = [px[i], px[i + 1], px[i + 2]], top = Math.max(r, g, u), gap = top - Math.min(r, g, u); all++; if (top > 70 && gap > top * .4 && u < g && r >= g * .95 && g > r * .62) yellow++; }
-    return {k:d.categories[0].categoryName, score:d.categories[0].score, angle:angleOf((b.originX + b.width / 2) / shot.width * 2 - 1), far:tall => farOf(b.height / k, tall), low:(b.originY + b.height) / shot.height, top:b.originY / shot.height, tint:yellow > all * .45 ? 'yellow' : ''};
+    return {k:d.categories[0].categoryName, score:d.categories[0].score, angle:angleOf((b.originX + b.width / 2) / shot.width * 2 - 1), far:tall => farOf(b.height / k, tall), low:(b.originY + b.height) / shot.height, top:b.originY / shot.height, tint:yellow > all * .45 ? 'yellow' : '', box:[b.originX, b.originY, b.width, b.height]};
   });
+  try { window.dugiBody?.tag(shot, all, {nod:now1.nod, front:now1.front, lens:LENS, angleOf:d => d.angle + at, face:f0}); } catch (e) { log('몸으로 알아보기 오류: ' + e.message); } // body.js. 폰 안에서만 셈한다
+  return all;
 }
 // 지금 장면의 모습을 숫자로 줄인 것(Uint8Array). map.js 가 방의 모습을 견줄 때 쓴다. 처음 부를 때 읽어 들이고, 안 되면 null
 let feeler = null, feelerWait = null;
@@ -1291,6 +1294,7 @@ async function playAlone(no) {
 }
 async function followLoop(no) {
   const mine = () => following && no === followNo && on;
+  let bodyAt = 0, bodyGoal = null, bodyNear = 0; bodyShy = 0;
   let there = false, lostAt = Date.now(), scans = 0, last = 0, noddedAt = 0, blockedAt = 0, toldAt = 0, sharpAt = 0, whoAt = 0, shyUntil = 0, stayUntil = 0;
   if (!seeing) startEyes();
   loadReader().catch(() => {});
@@ -1316,6 +1320,18 @@ async function followLoop(no) {
       whoAt ||= Date.now();
       if (Date.now() - whoAt > 1500) b = unknown();
       if (b && b.far < 1100 && Math.abs(b.angle) < 15 && Date.now() - whoAt > 8000 || Date.now() - whoAt > 40000) { b = null; shyUntil = Date.now() + 60e3; log('가까이서 봐도 누구인지 모름'); }
+    }
+    if (who) bodyGoal = null, bodyNear = 0;
+    if (!b && !person.here && window.dugiBody && !robotFace.listening && Date.now() > bodyShy) {
+      if (Date.now() - bodyAt > 900) { bodyAt = Date.now(); const d = window.dugiBody.find(await detect(), 'ggdgg'); if (d) bodyGoal = {...placeAt(d.angle + now1.pan + leaned, clamp(d.far(tallOf1(d)), 500, 4000)), at:Date.now()}; if (!mine()) return; }
+      if (bodyGoal && Date.now() - bodyGoal.at < 3000) {
+        const w = wayTo(bodyGoal); b = {angle:w.angle, far:Math.max(w.far, 1060), up:0, body:true};
+        if (w.far < 1300 || now1.front < 900 && Math.abs(w.angle) < 15) { // 다 왔다. 멈춰서 올려다보며 얼굴을 기다린다
+          brake(); bodyNear ||= Date.now(); if (now1.nod < 32) nodTo(38); lostAt = Date.now();
+          if (Date.now() - bodyNear > 8000) { bodyShy = Date.now() + 45e3; bodyNear = 0; bodyGoal = null; log('몸은 갱구당공공님 같은데 얼굴을 못 봄'); }
+          continue;
+        }
+      } else bodyNear = 0;
     }
     if (!b) {
       brake();
@@ -1354,7 +1370,7 @@ async function followLoop(no) {
       blockedAt = 0; lostAt = Date.now(); continue;
     } } else if (!wall) blockedAt = 0;
     if (speed || turn) roll(speed, turn); else brake();
-    if (Date.now() - toldAt > (blockedAt ? 15000 : 2000)) { toldAt = Date.now(); log(`가는 중 ${angle.toFixed(0)}°, ${Math.round(far / 10)}cm${who ? '' : ', 누구인지 보러'}${blockedAt ? ', 앞이 막힘' : ''}`); }
+    if (Date.now() - toldAt > (blockedAt ? 15000 : 2000)) { toldAt = Date.now(); log(`가는 중 ${angle.toFixed(0)}°, ${Math.round(far / 10)}cm${who ? '' : b.body ? ', 몸으로 봄' : ', 누구인지 보러'}${blockedAt ? ', 앞이 막힘' : ''}`); }
     await sleep(90);
   }
 }
@@ -1719,10 +1735,13 @@ async function findCaller(near = false, quick = false) {                        
 }
 // 얼굴은 안 보여도 사람 몸이 보이면 그쪽으로 간다. 머리나 발이 잘렸으면 가까운 것이라 키로 잰 거리를 믿지 않는다. near: 이 방향(몸 기준) 가까이만
 // 소파에 앉은 키(1.3m쯤)로 잰다. 선 키로 재면 앉은 사람이 훨씬 멀게 나온다(12/24 실물: 3m 안쪽이 모두 5m)
+let bodyShy = 0;                                             // 몸으로 다가갔는데 얼굴을 못 봤으면 이때까지 다시 안 간다
+const tallOf1 = d => d.who && d.box && d.box[3] > d.box[2] * 2.3 && window.dugiBody?.traits[d.who]?.tall * 10 || 1300;
 async function bodyNow(near = null) {
   if (!things) return null; const pan = now1.pan + leaned;
   const d = (await detect()).filter(d => d.k === 'person' && d.score > .35 && (near === null || Math.abs(d.angle + pan - near) < 25)).sort((a, b) => b.score - a.score)[0];
-  return d ? {angle:d.angle + pan, far:clamp(d.top < .04 || d.low > .97 ? Math.min(1300, d.far(1300)) : d.far(1300), 500, 5000), high:1200, score:d.score, body:true, cut:d.top < .04 || d.low > .97} : null;
+  if (!d) return null; const tall = tallOf1(d);
+  return {angle:d.angle + pan, far:clamp(d.top < .04 || d.low > .97 ? Math.min(1300, d.far(tall)) : d.far(tall), 500, 5000), high:1200, score:d.score, who:d.who || '', body:true, cut:d.top < .04 || d.low > .97};
 }
 /* 사람 앞에 닿거나, 새로 시키거나, "그만해"라고 하거나, 화면을 톡 할 때까지 스스로 그만두지 않는다(12/25 사용자 "계속 찾는 거를 멈추지 말아야지").
    못 찾거나 가다가 막히면 자리를 옮겨 다시 찾는다. 배터리가 없거나 바퀴가 거듭 대답하지 않을 때만 까닭을 돌려주고 끝낸다 */
@@ -1821,8 +1840,9 @@ async function scan(last, behind, mine) {
       quit(); await lookTo(pan, 28);
       let b = null;                                          // 얼굴이 보이면 누구인지 알 때까지 조금 더 기다린다
       for (const from = Date.now(); !(b = buddy()) && Date.now() - from < (person.here ? 4000 : 2200); await pause(60)) quit();
+      if (!b && !person.here && window.dugiBody && !robotFace.listening && Date.now() > bodyShy) { const d = window.dugiBody.find(await detect(), 'ggdgg'); quit(); if (d) b = {angle:d.angle + now1.pan + leaned, far:d.far(tallOf1(d)), body:true}; }
       if (!(b ||= unknown())) continue;
-      log(`찾음 ${b.angle.toFixed(0)}°, ${Math.round(b.far / 10)}cm`);
+      log(`찾음 ${b.angle.toFixed(0)}°, ${Math.round(b.far / 10)}cm${b.body ? ', 몸으로 봄' : ''}`);
       for (const from = Date.now(); chatting() && Date.now() - from < 8000; await pause(60)) { quit(); b = buddy() || b; } // 인사하는 동안은 그대로 본다
       quit(); b.angle -= stayTurned(); await headTo(0, now1.nod); quit();
       if (Math.abs(b.angle) > 8) await rove('T', b.angle);
