@@ -67,7 +67,7 @@ button:active{background:#4a4428}button:disabled{opacity:.4}
 </head>
 <body>
 <div id="app">
- <div id="bar"><span id="mode" role="status">-</span><span id="link" role="status"></span><button id="force" hidden>힘 상</button><button id="eyebtn" aria-pressed="true">카메라 끄기</button></div>
+ <div id="bar"><span id="mode" role="status">-</span><span id="link" role="status"></span><button id="force" hidden>주행</button><button id="eyebtn" aria-pressed="true">카메라 끄기</button></div>
  <div id="eyebox"><canvas id="eye" hidden role="img" aria-label="두기가 보는 장면"></canvas><div id="eyeoff"></div><div id="chips"></div>
   <div id="wait" hidden><div id="waitsay" role="status"></div><div id="waitwhy">두기 폰에 얼굴 화면이 켜져 있고, 이 아이폰과 두기 폰이 같은 와이파이에 있어야 해요. LTE나 5G로는 안 될 수 있어요.</div><div id="waitnext"></div><div><button id="again" class="go">지금 다시 잇기</button><button id="out">암호 바꾸기</button></div></div></div>
  <div id="now"><div id="doing">-</div><div id="did" role="status"></div></div>
@@ -79,6 +79,6 @@ button:active{background:#4a4428}button:disabled{opacity:.4}
  </div>
 </div>
 <section id="pwbox"><h1>두기 리모컨</h1><p>두기 폰의 "대화" 창에 넣은 것과 같은 가족 암호를 넣어 주세요. 한 번만 넣으면 돼요.</p><form id="pwform"><input id="pw" type="password" autocomplete="current-password" aria-label="가족 암호"><button class="go">열기</button></form><p id="pwsay" role="alert"></p></section>
-<script src="go.js?v=1"></script>
+<script src="go.js?v=2"></script>
 </body>
 </html>

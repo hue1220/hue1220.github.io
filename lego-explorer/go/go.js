@@ -76,7 +76,7 @@ function take(b) {
   if (o.t === 's') { fresh = o; show(); }
   else if (o.t === 'did') did(o);
   else if (o.t === 'rc') tell(o.say, o.bad);
-  else if (o.t === 'bye') fail(o.why === 'hidden' ? '두기 폰에서 얼굴 화면이 닫히거나 가려졌어요.' : 'PC나 다른 폰에서 관제 화면을 열어서 여기는 멈췄어요. 여기서 몰려면 아래를 눌러 주세요.', o.why === 'hidden');
+  else if (o.t === 'bye') fail(o.why === 'hidden' ? '두기 폰에서 얼굴 화면이 닫히거나 가려졌어요.' : '여러 곳에서 관제 화면을 열어서 여기는 멈췄어요. 여기서 보려면 아래를 눌러 주세요.', o.why === 'hidden');
 }
 
 /* ── 보이기 ── */
@@ -87,11 +87,11 @@ function doing(s) {
   if (s.face?.doing) return s.face.doing;
   return s.following ? '사람에게 다가가고 있어요' : s.roam ? '돌아다니고 있어요' : s.busy ? '시킨 일을 하고 있어요' : s.moving ? '움직이고 있어요' : '가만히 있어요';
 }
-let wheelAt = 0;                                              // 내가 바퀴를 몰 때도 폰은 busy라고 하므로, 몬 뒤 1.2초까지는 수동으로 본다
-const isAuto = s => Date.now() - wheelAt > 1200 && !!(s.roam || s.following || s.task || s.busy);
+let wheelAt = 0;                                             // 바퀴를 몰 때도 두기 폰은 busy라고 하므로, 몬 뒤 1.2초까지는 수동으로 본다
+const driving = () => Date.now() - wheelAt < 1200, isAuto = s => !!(s.roam || s.following || s.task || s.busy);
 function show() {
-  const s = fresh, up = !!ch && !!s, wait = started && !ch, m = !up || !s.on ? '' : s.manual === true ? 'manual' : s.manual === false || isAuto(s) ? 'auto' : 'manual';
-  put($('mode'), m === 'auto' ? '자동' : m ? '수동' : '-'); $('mode').className = m; put($('link'), wait ? '안 이어짐' : linkText); $('link').className = ch ? 'up' : '';
+  const s = fresh, up = !!ch && !!s, wait = started && !ch, m = !up || !s.on ? '' : driving() ? 'manual' : s.mode ? {hand:'manual', auto:'auto', rest:'rest'}[s.mode] || '' : isAuto(s) ? 'auto' : 'rest'; // mode는 125판부터 온다
+  put($('mode'), {auto:'자동', manual:'수동', rest:'쉬는 중'}[m] || '-'); $('mode').className = m; put($('link'), wait ? '안 이어짐' : up && s.other ? '다른 화면에서 몰고 있어요' : linkText); $('link').className = ch ? 'up' : '';
   $('wait').hidden = !wait; put($('waitsay'), linkText); const left = Math.ceil((retryAt - Date.now()) / 1000);
   put($('waitnext'), retryAt && left > 0 ? `${left > 90 ? Math.round(left / 60) + '분' : left + '초'} 뒤에 스스로 다시 이어 볼게요.` : ''); $('again').hidden = !retryAt && !stopped; $('again').textContent = stopped ? '여기서 다시 잇기' : '지금 다시 잇기';
   put($('doing'), up ? doing(s) : wait ? '두기와 이어지면 몰 수 있어요' : '두기 소식을 기다려요');
@@ -128,7 +128,7 @@ const halt = () => { letGo(); send({t:'do', key:'stop'}, '멈춰'); }; $('halt2'
 $('form').onsubmit = e => { e.preventDefault(); const t = $('say').value.trim(); if (!t || !ch) return; send({t:'type', text:t}, t); setTimeout(() => { $('say').value = ''; $('say').blur(); }); };
 
 /* ── 누르는 동안만 몬다. 손가락마다 어느 단추 위인지 따로 보고, 떼지 않고 옆 단추로 미끄러뜨려도 된다 ── */
-const fingers = new Map(); let held = new Set(), force = 3, rcLast = 0, rcTimer = 0;
+const fingers = new Map(); let held = new Set(), force = 1, rcLast = 0, rcTimer = 0;
 const canDrive = () => !!ch && !!fresh?.on && !!fresh.rc;
 function rcSend() {
   const o = {t:'rc', x:0, y:0, p:0, n:0, f:force}; for (const h of held) o[h[0]] += +h.slice(1);
@@ -158,7 +158,8 @@ for (const k of ['touchend', 'touchcancel']) addEventListener(k, e => { if (!e.t
 for (const p of [$('pads')]) p.addEventListener('touchstart', e => e.preventDefault(), {passive:false});
 addEventListener('touchmove', e => { if (!e.target.closest?.('input,#wait')) e.preventDefault(); }, {passive:false});
 for (const k of ['gesturestart', 'dblclick', 'contextmenu', 'selectstart']) document.addEventListener(k, e => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
-$('force').onclick = () => { force = force === 3 ? 2 : 3; $('force').textContent = force === 3 ? '힘 상' : '힘 중'; };
+/* 힘: 1 주행(곧게 가기, 기본), 3 상과 2 중은 줄다리기용 */
+const FORCE = {1:['주행', 3], 3:['힘 상', 2], 2:['힘 중', 1]}; $('force').onclick = () => { force = FORCE[force][1]; $('force').textContent = FORCE[force][0]; };
 
 /* 자판이 올라오면 남은 높이에 맞춘다 */
 const view = window.visualViewport, fit = () => { const typing = document.activeElement === $('say'); document.body.classList.toggle('typing', typing); document.documentElement.style.setProperty('--h', typing && view ? view.height + 'px' : ''); if (typing) window.scrollTo(0, 0); };
