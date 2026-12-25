@@ -10,6 +10,13 @@ async function ask(body) {
   catch (e) { return {ok:false, error:'net'}; }
 }
 
+/* ── 곁에서 보기(?see). 폰은 한 창하고만 이어지므로, 이 창은 폰과 잇지 않고 같은 크롬의 다른 관제 창이 받은 상태·지도·기록만 나눠 본다. 시키는 단추는 꺼져 있다 ── */
+const SEE = location.search === '?see', tabs = new BroadcastChannel('dugiWatch'), share = o => { if (!SEE) tabs.postMessage(o); };
+tabs.onmessage = e => {
+  if (SEE) { if (['s', 'map', 'log'].includes(e.data.t)) { lastAt = Date.now(); say('다른 창이 받은 것을 함께 보고 있어요.', true); got(e.data); } }
+  else if (e.data.t === 'hi' && ch) { if (fresh) share(fresh); if (plan) share(plan); share({t:'log', car:carLog, face:faceLog}); }
+};
+
 /* ── 잇기. 서버의 하루 쓰기 횟수를 아끼려고 저절로는 네 번까지만 다시 해 보고, 그다음은 단추를 기다린다 ── */
 const GAPS = [3e3, 30e3, 120e3, 300e3], LOOK = [12, 18, 24, 32, 44];
 let pc = null, ch = null, turn = 0, tries = 0, retry = 0, lastAt = 0;
@@ -61,14 +68,17 @@ function take(b) {
   try {
     const whole = new Uint8Array(all.reduce((n, x) => n + x.length, 0)); let n = 0; for (const x of all) { whole.set(x, n); n += x.length; }
     const o = JSON.parse(new TextDecoder().decode(whole));
-    if (o.t === 's') { fresh = o; walk(o.pos); facts(); draw(); buttons(); }
-    else if (o.t === 'did') did(o);
-    else if (o.t === 'rc') rcSay(o.say, o.bad);
-    else if (o.t === 'old') { olds = o.list || []; showLog(); }
-    else if (o.t === 'map') { plan = o.none ? null : o; cells = plan && unpack(plan); draw(); }
-    else if (o.t === 'log') { join(carLog, o.car); join(faceLog, o.face); showLog(); }
-    else if (o.t === 'bye') { turn++; fail(o.why === 'hidden' ? '폰에서 두기 화면이 닫히거나 가려졌어요.' : '다른 창에서 관제 화면을 열어서 여기는 멈췄어요.', o.why === 'hidden'); }
+    share(o); got(o);
   } catch (e) { console.warn(e); }
+}
+function got(o) {
+  if (o.t === 's') { fresh = o; walk(o.pos); facts(); draw(); buttons(); }
+  else if (o.t === 'did') did(o);
+  else if (o.t === 'rc') rcSay(o.say, o.bad);
+  else if (o.t === 'old') { olds = o.list || []; showLog(); }
+  else if (o.t === 'map') { plan = o.none ? null : o; cells = plan && unpack(plan); draw(); }
+  else if (o.t === 'log') { join(carLog, o.car); join(faceLog, o.face); showLog(); }
+  else if (o.t === 'bye') { turn++; fail(o.why === 'hidden' ? '폰에서 두기 화면이 닫히거나 가려졌어요.' : '다른 창에서 관제 화면을 열어서 여기는 멈췄어요.', o.why === 'hidden'); }
 }
 function unpack(o) { const a = new Uint8Array(o.w * o.h); let i = 0; for (const q of o.cells.split(',')) if (q) { const n = q.length > 1 ? parseInt(q.slice(1), 36) : 1; a.fill(+q[0], i, i += n); } return a; }
 
@@ -241,9 +251,9 @@ async function showEye(blob) {
 }
 
 /* ── 암호 ── */
-function open() { $('pwbox').hidden = true; $('main').hidden = $('orders').hidden = false; $('out').hidden = false; $('pwsay').textContent = ''; tries = 0; facts(); link(); }
+function open() { if (SEE) { $('pwbox').hidden = true; $('main').hidden = false; say('다른 관제 창을 찾고 있어요.'); return tabs.postMessage({t:'hi'}); } $('pwbox').hidden = true; $('main').hidden = $('orders').hidden = false; $('out').hidden = false; $('pwsay').textContent = ''; tries = 0; facts(); link(); }
 function forget() { password = ''; try { localStorage.removeItem(KEY); } catch (e) {} $('main').hidden = $('orders').hidden = $('out').hidden = $('again').hidden = true; $('pwbox').hidden = false; $('pw').value = ''; say('가족 암호를 넣어 주세요.'); $('pw').focus(); }
 $('pwform').onsubmit = e => { e.preventDefault(); password = $('pw').value.trim(); if (!password) return; try { localStorage.setItem(KEY, password); } catch (x) {} open(); };
 $('out').onclick = () => { turn++; drop(); forget(); };
 $('again').onclick = () => { tries = 0; link(); };
-if (password) open();
+if (password || SEE) open();
