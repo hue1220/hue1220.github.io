@@ -45,18 +45,49 @@ async function drive(quit) {
     if (!done && keyOf(now())) refuse(WHY.stop);              // 누르고 있는데 "멈춰"를 들었다. 떼었다가 다시 눌러야 간다
   } finally { running = false; cur = ''; }
 }
+const get1 = f => { try { f(); } catch (e) {} };
 function stop1() {                                           // 뗐다. 밀려 있던 움직이라는 명령을 버리고 바로 세운다
-  const back = cur[0] === 'D', slow = cur[0] === 'V'; cur = ''; headKey = ''; kit.unsend('UV'); tell(back ? 'X' : slow || !kit.canTug ? 'V0,0' : 'U0,0', true);
+  const back = cur[0] === 'D', slow = cur[0] === 'V'; cur = ''; get1(ended); headKey = ''; kit.unsend('UV'); tell(back ? 'X' : slow || !kit.canTug ? 'V0,0' : 'U0,0', true);
 }
-let closer = false, head0, headKey = '';
+/* 곧게 가기의 방향 붙잡기 (12/25 17:08 사용자 "수동으로 똑바로 보내면 자꾸 오른쪽으로 치우쳐"). 127판은 허브 방향 값의 부호를 모르면(앱을 연 뒤 두기가 스스로 돈 적이 없으면) 바로잡지 못했고,
+   틀어진 만큼만 되돌려서 한쪽으로 계속 쏠리면 비스듬히 갔다. 이제 부호를 모르면 처음 한 번 왼쪽으로 조금 돌아 알아내고, 쏠림이 이어지면 그만큼 더 돌려(sum) 처음 방향을 지킨다 */
+let closer = false, head0, headKey = '', sum = 0, seenAt = 0, startAt = 0, turnedAt = 0, taught = 0, probe = null, mark = null, wroteAt = 0, worst = 0;
+const raw = () => { const h = car.state.heading; return h === undefined || head0 === undefined ? 0 : ((h - head0) % 360 + 540) % 360 - 180; };
+function hold() {                                            // 앞으로 갈 때 도는 빠르기(도/초, 왼쪽 +)
+  const t = Date.now(), d = raw();
+  if (!kit.headSign) {
+    if (car.state.heading === undefined) return 0; probe ||= t;
+    if (Math.abs(d) >= 6) { kit.headSign = Math.sign(d); probe = null; } else return t - probe < 1500 ? 25 : 0;
+  }
+  if (!mark || Math.abs(d) < 15) mark = {t, d:Math.abs(d)};
+  else if (t - mark.t > 900) {                               // 바로잡는데도 0.9초에 12도 넘게 더 틀어졌다: 허브를 거꾸로 다시 달았다
+    if (Math.abs(d) > 30 && Math.abs(d) - mark.d > 12) { kit.headSign = -kit.headSign; sum = 0; kit.log('바로잡을수록 더 틀어져서 허브 방향 부호를 뒤집음'); mark = {t:t + 700, d:Math.abs(d)}; } else mark = {t, d:Math.abs(d)};
+  }
+  const e = off(); if (car.state.at !== seenAt) { if (seenAt) sum = clamp(sum - e * Math.min(.4, (car.state.at - seenAt) / 1000) * .8, -20, 20); seenAt = car.state.at; }
+  if (Math.abs(e) > Math.abs(worst)) worst = e;
+  return Math.round(clamp(sum - e * 1.8, -30, 30));
+}
+let pulseAt = 0, pulseTo = 0;                                // U는 한쪽 힘을 줄이는 것만 되고 얼마나는 못 정한다. 새 방향을 볼 때마다 틀어진 만큼만 잠깐(1초에 60도쯤 돈다)
+const nudge = d => { if (car.state.at !== pulseAt) { pulseAt = car.state.at; pulseTo = Math.abs(d) > 2 ? Date.now() + clamp(Math.abs(d) * 12, 50, 240) : 0; } return Date.now() < pulseTo ? Math.sign(d) : 0; };
+const side = d => `${d > 0 ? '왼' : '오른'}쪽 ${Math.abs(d).toFixed(1)}°`;
+function ended() {                                           // 한 번 누른 것이 끝났다. 얼마나 틀어졌는지 기록과 화면에
+  if (!headKey || !/^-?1,0$/.test(headKey) || Date.now() - startAt < 700) return; const e = off(), s = ((Date.now() - startAt) / 1000).toFixed(1);
+  kit.log(`곧게 가기 끝: ${headKey[0] === '-' ? '뒤로' : '앞으로'} ${s}초, 끝 방향 ${side(e)}, 가장 틀어진 때 ${side(worst)}, 버릇 ${sum.toFixed(1)}, 부호 ${kit.headSign}`);
+  note(kit.headSign ? `곧게 가기 ${s}초: 끝에 ${side(e)} 틀어졌어요.` : '방향을 아직 못 재서 바로잡지 못했어요.');
+}
 const off = () => { const h = car.state.heading, s = kit.headSign; if (!s || h === undefined || head0 === undefined) return 0; return ((h - head0) * s % 360 + 540) % 360 - 180; }; // 처음 방향에서 왼쪽(+)으로 틀어진 각도
 function straight(w) {                                       // 주행. 앞으로는 V, 앞이 가까우면 D, 뒤로는 U에 틀어진 만큼 한쪽 힘을 잠깐씩 줄인다
-  const key = keyOf(w); if (key !== headKey) { headKey = key; head0 = car.state.heading; }
+  const key = keyOf(w); if (key !== headKey) { ended(); headKey = key; head0 = car.state.heading; startAt = Date.now(); sum = seenAt = worst = 0; probe = mark = null; }
+  if (w.y) { turnedAt = Date.now(); const d = raw(); if (taught !== startAt && Math.abs(d) > 20) { taught = startAt; kit.headSign = Math.sign(d) * w.y * (w.x < 0 ? -1 : 1); } }
+  else if (startAt - turnedAt < 700 && Date.now() - startAt < 450) head0 = car.state.heading; // 돌다가 바로 눌렀다. 몸이 다 멈춘 방향을 처음으로
+  if (!w.y && Date.now() - wroteAt > 1000) { wroteAt = Date.now(); kit.log(`곧게 가기: ${((wroteAt - startAt) / 1000).toFixed(1)}초, 보낸 것 ${cur || '-'}, 방향 ${side(off())}, 앞 ${Math.round(car.state.front / 10)}cm`); }
   if (w.x > 0) {
-    if (w.y || car.state.front > CLOSE && cur[0] !== 'D') return `V${GO},${w.y ? w.y * 45 : Math.round(clamp(-off() * 1.5, -15, 15))}`;
+    if (w.y || car.state.front > CLOSE && !/^[DU]/.test(cur)) return `V${GO},${w.y ? w.y * 45 : hold()}`;
+    const d = off(); if (Math.abs(d) > Math.abs(worst)) worst = d;
+    if (Math.abs(d) > (cur[0] === 'U' ? 2 : 5)) return `U${POWER[1]},${-nudge(d)}`; // D는 스스로 못 바로잡는다. 틀어졌으면 한쪽 힘을 줄여 되돌린 뒤 다시 D
     if (kit.canNear && !closer) { closer = true; tell('Q100'); } return 'D400';
   }
-  const d = off(); return `U${w.x * POWER[1]},${w.y || !w.x ? w.y : Math.abs(d) > 4 ? Math.sign(d) : 0}`; // 뒤로 갈 때 왼쪽 바퀴를 약하게 하면 몸이 오른쪽으로 돈다
+  const d = off(); if (Math.abs(d) > Math.abs(worst)) worst = d; return `U${w.x * POWER[1]},${w.y || !w.x ? w.y : nudge(d)}`; // 뒤로 갈 때 왼쪽 바퀴를 약하게 하면 몸이 오른쪽으로 돈다
 }
 const command = w => kit.canTug && w.f === 1 ? straight(w) : kit.canTug ? `U${w.x * POWER[w.f]},${w.y}` : w.x < 0 ? 'D-200' : `V${w.x * OLD[w.f]},${w.y * 45}`; // 옛 허브 코드로도 천천히 몰 수 있다. 힘은 못 고른다
 async function loop() {

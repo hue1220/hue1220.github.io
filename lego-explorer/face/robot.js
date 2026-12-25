@@ -279,7 +279,7 @@ async function rejoin() {
     backing = stayPut = false;
     if (ok && on) {                                          // 두기는 그 자리에 있었다. 자리와 수동을 그대로 이어받고, 새로 시킬 때까지 스스로 움직이지 않는다
       window.yunaCar.manual = was.manual || ''; for (const from = Date.now(); now1.heading === undefined && Date.now() - from < 1500;) await sleep(50);
-      headSign = was.headSign || 0; if (was.pos) Object.assign(pos, was.pos); window.yunaCar.handled = Date.now() + 1500; if (was.map) log(`새 판에서 ${window.dugiMap?.takeSpot?.(was.map) ? '있던 자리를 이어받음' : '자리는 다시 봐야 함'}`);
+      headSign = was.headSign || headSign; if (was.pos) Object.assign(pos, was.pos); window.yunaCar.handled = Date.now() + 1500; if (was.map) log(`새 판에서 ${window.dugiMap?.takeSpot?.(was.map) ? '있던 자리를 이어받음' : '자리는 다시 봐야 함'}`);
     }
     if (ok || on) { banner('새 판이 열리고 허브도 이어졌어요!'); setTimeout(() => { if (on) banner(''); }, 3000); } else if (turnNo === mine) banner(NEED_TAP);
   }
@@ -341,10 +341,12 @@ async function wheel(kind, value, raw = false) {                          // D: 
   for (const from = Date.now(); now1.moving && Date.now() - from < 1500;) await pause(30); // 고개가 다 멈춰야 허브가 달린다
   moveDone = r => { if (r.why === 'head' && !again) { again = true; setTimeout(() => { if (on && !halt) tell(kind + Math.round(value)); }, 500); } else got = r; };
   let again = false; const head0 = now1.heading, was = Math.abs(value) >= (kind === 'D' ? 80 : 25) ? sceneNow() : null, front0 = now1.front; tell(kind + Math.round(value));
-  const push = kind === 'D' && value >= 250 ? slips() : null; let pushed = false;
+  const push = kind === 'D' && value >= 250 ? slips() : null; let pushed = false, told2 = false;
   try {
     for (const from = Date.now(); !got && Date.now() - from < 16000;) {
-      await pause(40); if (push && !pushed && now1.moving && now1.at > from && push(Math.abs(now1.went), now1.front)) { pushed = true; tell('X', true); }
+      await pause(40);
+      if (kind === 'T' && !told2 && head0 !== undefined && now1.moving && now1.at > from) { const d = turnTo(now1.heading - head0); if (Math.abs(d) > 25 && Math.abs(d) < 150) { told2 = true; signIs(Math.sign(d) * Math.sign(value)); } } // 180도를 돌면 끝난 뒤에는 어느 쪽으로 돌았는지 모르므로 도는 동안에 본다
+      if (push && !pushed && now1.moving && now1.at > from && push(Math.abs(now1.went), now1.front)) { pushed = true; tell('X', true); }
     }
   } finally { moveDone = null; }
   if (pushed && got) { walked('D', Math.max(0, got.went - push.lost()), got.gyro || 0); return {...got, went:Math.max(0, got.went - push.lost()), why:'slip'}; }
@@ -360,7 +362,7 @@ async function wheel(kind, value, raw = false) {                          // D: 
     return {...got, skew:true};
   }
   walked(kind, got.went);
-  if (kind === 'T') { facing1 += got.went; if (Math.abs(got.went) >= 40 && head0 !== undefined && now1.heading !== undefined) { const at = now1.at; for (const from = Date.now(); now1.at <= at && Date.now() - from < 300;) await pause(20); const d = turnTo(now1.heading - head0); if (Math.abs(d) > 20 && Math.abs(got.went) < 170) headSign = Math.sign(d) * Math.sign(got.went); } }
+  if (kind === 'T') { facing1 += got.went; if (Math.abs(got.went) >= 40 && head0 !== undefined && now1.heading !== undefined) { const at = now1.at; for (const from = Date.now(); now1.at <= at && Date.now() - from < 300;) await pause(20); const d = turnTo(now1.heading - head0); if (Math.abs(d) > 20 && Math.abs(got.went) < 170) signIs(Math.sign(d) * Math.sign(got.went)); } }
   return got;
 }
 /* 서지 않고 길게 달리기. mm만큼 가거나, 앞이 막히거나, steer 가 null 을 돌려줄 때까지. steer(간 거리)는 도는 속도(도/초, 왼쪽 +)를 돌려준다.
@@ -413,7 +415,9 @@ const sceneGap = (a, b) => a.reduce((s, x, i) => s + Math.abs(x - b[i]), 0) / a.
 /* 길게 달리는 중에 얇은 다리에 걸린 것을 알아챈다. 거리 센서에는 다리가 안 보이고, 허브는 바퀴가 멈춘 것만 안다.
    bent: 1초 안에 몸이 시킨 것보다 훨씬 많이 휙 돌았으면 한쪽이 걸린 것이다.
    slips: 바퀴가 16cm(1초쯤) 도는 동안 장면이 그대로이면 밀고 있는 것이다. 앞이 멀리 트이면 장면이 천천히 변하니 25cm까지 두 번 보고, 훨씬 똑같아야 그렇게 본다 */
-let headSign = 0;                                            // 허브 방향 값의 부호(왼쪽이 + 면 1). 제자리에서 크게 돌 때 알아낸다
+let headSign = 0; try { headSign = Math.sign(+localStorage.getItem('dugiHeadSign')) || 0; } catch (e) {} // 허브를 다는 방향에 달린 것이라 남겨 둔다. 앱을 새로 열고 아직 안 돌았을 때도 곧게 가게
+function signIs(v) { if (!v || v === headSign) return; headSign = v; log(`허브 방향 부호 ${v}`); try { localStorage.setItem('dugiHeadSign', v); } catch (e) {} }
+//                                            // 허브 방향 값의 부호(왼쪽이 + 면 1). 제자리에서 크게 돌 때 알아낸다
 function bent() {
   const past = []; let asked = 0, at = Date.now();
   return turn => {
@@ -2071,7 +2075,7 @@ addEventListener('pagehide', () => { if (on) stopAll(); });
 document.addEventListener('visibilitychange', () => { if (document.hidden && on) stopAll(); });
 window.yunaCar = {handOver, rejoinHub, get joining() { return backing; }, get canRejoin() { return !!lastHub || !!navigator.bluetooth?.getDevices; }, get on() { return on; }, get finding() { return finding; }, get coming() { return coming; }, get comeStage() { return comeStage; }, speedWords, get staying() { return staying(); }, get log() { return logLines; }, get state() { return now1; }, get power() { return power; }, get moving() { return on && (rolling || scanning || now1.moving); }, get following() { return following || coming; }, seek, stop:stopAll,
   // map.js(집을 돌아다니며 지도 그리기)가 쓰는 것. 사용자가 멈추라고 하면 onstop 을 부른다
-  words:t => moveWords(t || ''), kit:{headTo, lookTo, stayTurned, rove, backOff, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready, copyOf, askWhat, LENS, get canNear() { return canNear; }, nodTo, get canTug() { return canTug; }, get headSign() { return headSign; }, get clogged() { return queue.length > 0; }, unsend(kinds) { queue = queue.filter(j => j.bytes[0] !== 6 || !kinds.includes(String.fromCharCode(j.bytes[1]))); }, // 뒤의 넷은 remote.js(리모컨)
+  words:t => moveWords(t || ''), kit:{headTo, lookTo, stayTurned, rove, backOff, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready, copyOf, askWhat, LENS, get canNear() { return canNear; }, nodTo, get canTug() { return canTug; }, get headSign() { return headSign; }, set headSign(v) { signIs(v); }, get clogged() { return queue.length > 0; }, unsend(kinds) { queue = queue.filter(j => j.bytes[0] !== 6 || !kinds.includes(String.fromCharCode(j.bytes[1]))); }, // 뒤의 넷은 remote.js(리모컨)
    
     get eyes() { return !!(things && camera()); },
     get canGo() { return canGo(); }, get canDrive() { return canDrive; }, get hasFloor() { return hasFloor; }, get busy() { return finding || !!act.busy || rolling || scanning || coming; }}};
