@@ -170,7 +170,7 @@ const answerSay = (text, bad) => { $('did').textContent = text; $('did').classNa
 function buttons() {
   const up = !!ch && !!fresh, can = up && fresh.can; for (const b of keys) b.disabled = !can || b.dataset.do !== 'stop' && !fresh.on; $('deaf').disabled = !can;
   const deaf = !!(can && fresh.deaf); $('deaf').classList.toggle('on', deaf); $('deaf').setAttribute('aria-pressed', deaf); $('deaf').textContent = deaf ? '말소리 다시 듣기' : '말소리 무시';
-  rcButtons();
+  rcButtons(); $('eyename').textContent = fresh?.rest ? '두기의 눈 (듣는 동안 잠깐 쉬어요)' : '두기의 눈';
   const why = !up ? '두기와 이어지면 단추로 시킬 수 있어요.' : !can ? '폰에서 앱을 닫았다가 다시 열면 단추를 쓸 수 있어요.' : !fresh.on ? '폰에서 탐사차(허브)를 이으면 시킬 수 있어요.' : '';
   if (why) { answerSay(why); $('did').dataset.idle = 1; } else if ($('did').dataset.idle) { delete $('did').dataset.idle; answerSay('단추를 누르면 바로 시켜요.'); }
 }

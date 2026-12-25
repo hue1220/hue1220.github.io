@@ -164,7 +164,7 @@ function status() {
     pos:get(() => map.placed) && pos ? {x:Math.round(pos.x), y:Math.round(pos.y), th:Math.round(pos.th)} : null,
     stage:get(() => stage, ''), mum:!!get(() => mum), ear:get(() => nowDoing(), ''), mic:!!get(() => ear && ear.mic), heard:get(() => ear && ear.heard) || get(() => robotFace.heard, '') || '',
     talking:!!get(() => speech.on), said:get(() => speech.text, '') || '', here:!!p.here, who:p.who || '', dist:p.here ? p.dist : 0, side:p.here ? p.side : 0,
-    cam:!!get(() => cam), eye, can:true, deaf, rc:!!window.dugiRemote, tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
+    cam:!!get(() => cam), eye, can:true, deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
 }
 
 /* ── 기록: 탐사차 기록과 듣기·얼굴 기록 ── */
@@ -201,9 +201,10 @@ const pic = document.createElement('canvas'), pg = pic.getContext('2d', {alpha:f
 const dot = Object.assign(document.createElement('div'), {id:'eyedot', hidden:true});
 dot.style.cssText = 'position:fixed;top:max(10px,env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));width:9px;height:9px;border-radius:50%;background:#ff3b30;z-index:40;pointer-events:none';
 document.body.append(dot);
+const eyeRest = () => !!get(() => robotFace.listening) && !get(() => dugiRemote.on); // 부른 뒤 10초는 폰이 듣기에만 힘쓴다. 리모컨으로 모는 중에는 보여야 하므로 쉬지 않는다
 function look() {
   const v = document.getElementById('v');
-  if (!eye || eyeBusy || !line || line.bufferedAmount > 20000 || !get(() => cam) || !v?.videoWidth) return;
+  if (!eye || eyeBusy || eyeRest() || !line || line.bufferedAmount > 20000 || !get(() => cam) || !v?.videoWidth) return;
   eyeBusy = true;
   const k = Math.min(1, 480 / Math.max(v.videoWidth, v.videoHeight)); pic.width = Math.round(v.videoWidth * k); pic.height = Math.round(v.videoHeight * k); pg.drawImage(v, 0, 0, pic.width, pic.height);
   pic.toBlob(async b => { try { if (b && eye) push(2, new Uint8Array(await b.arrayBuffer())); } finally { eyeBusy = false; } }, 'image/jpeg', .6);

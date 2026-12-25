@@ -61,7 +61,7 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
 <div id="orders" role="group" aria-label="두기에게 시키기" hidden><button class="stop" data-do="stop">멈춰</button><button data-do="room">안방으로</button><button data-do="out">거실로 나와</button><button data-do="come">이리 와</button><button data-do="go">계속</button><button id="deaf" aria-pressed="false">말소리 무시</button><span id="did" role="status"></span></div>
 <main id="main" hidden>
 <section id="left">
- <section><div class="top"><h2>두기의 눈</h2><button id="eyebtn" aria-pressed="false">카메라 켜기</button></div>
+ <section><div class="top"><h2 id="eyename">두기의 눈</h2><button id="eyebtn" aria-pressed="false">카메라 켜기</button></div>
  <div id="eyebox"><canvas id="eye" hidden></canvas><div id="eyeoff">꺼져 있어요.<br>켜 두면 폰 배터리를 더 써요.</div></div></section>
  <section><h2>지금</h2><p id="doing">-</p><dl id="facts"></dl></section>
 </section>
@@ -76,6 +76,6 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:5px 14px}dt{color:va
  <section><div class="top"><h2>기록</h2><div style="display:flex;gap:6px"><select id="which" aria-label="볼 기록"><option value="car">탐사차</option><option value="face">듣기</option><option value="old">지난번</option></select><button id="copy">복사</button></div></div><ul id="log"></ul></section>
 </div>
 </main>
-<script src="watch.js?v=4"></script>
+<script src="watch.js?v=5"></script>
 </body>
 </html>
