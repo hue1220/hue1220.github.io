@@ -85,7 +85,9 @@ async function pump() {
 }
 let gateNow = 0;                                             // 허브에 알려 둔 바닥 끝 기준
 let lastTold = '';                                           // 끊겼을 때 까닭을 찾으려고 남긴다
-const tell = (s, urgent) => { if (s !== 'K') lastTold = s; if (/^G\d+$/.test(s)) gateNow = +s.slice(1); return send([6, ...new TextEncoder().encode(s + '\n')], urgent).catch(e => log('보내기 실패 ' + s + ': ' + e.message)); };
+// 관제 화면에서 "멈춰"나 리모컨을 누르면 수동(yunaCar.manual). 그동안은 리모컨(yunaCar.byRemote)이 아닌 고개·바퀴 명령을 허브로 보내지 않는다
+const locked = s => { const c = window.yunaCar; return !!c?.manual && !c.byRemote && /^[PNDTVF]/.test(s) && s !== 'V0,0'; };
+const tell = (s, urgent) => { if (locked(s)) return Promise.resolve(); if (s !== 'K') lastTold = s; if (/^G\d+$/.test(s)) gateNow = +s.slice(1); return send([6, ...new TextEncoder().encode(s + '\n')], urgent).catch(e => log('보내기 실패 ' + s + ': ' + e.message)); };
 function onEvent(e) {
   const v = e.target.value;
   if (!v.byteLength) return;

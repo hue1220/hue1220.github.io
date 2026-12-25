@@ -110,7 +110,7 @@ function order(text) {
 /* ── PC의 지시 단추 (12/25 사용자: 소음 때문에 말로 시키기 어려워서) ── */
 const TELL = {room:'안방으로 들어가', out:'거실로 나와', come:'이리 와', go:'계속해', stop:'멈춰'};
 let held = null;                                             // 단추로 멈춘 방 찾아가기. "계속"을 누르면 다시 간다
-const quitAll = () => { held = trip() || held; typeNo++; get(() => quitJobs()); get(() => brake()); get(() => self(() => robotFace.move('두기야 그만해'))); get(() => window.yunaCar.stop()); get(() => window.yunaCar.onstop()); }; // "멈춰"라고 하면 20초 뒤에 저절로 이어 가므로 "그만해"로 아주 멈춘다
+const quitAll = () => { held = trip() || held; typeNo++; get(() => { quitJobs(); dropJobs(); }); get(() => brake()); get(() => self(() => robotFace.move('두기야 그만해'))); get(() => window.yunaCar.stop()); get(() => window.yunaCar.onstop()); }; // "멈춰"라고 하면 20초 뒤에 저절로 이어 가므로 "그만해"로 아주 멈춘다
 const trip = () => get(() => { const map = window.dugiMap, q = map.want && map.errand; return q && !q.done && (q.seek || q.out) ? q : null; });
 function obey(key) {
   const a = press(key); if (Object.hasOwn(TELL, key)) row({text:TELL[key], by:'button', state:a.ok ? 'did' : 'cannot', how:a.say}); return a;
@@ -121,7 +121,7 @@ function press(key) {
   const stamp = new Date().toTimeString().slice(3, 8); get(() => car.log.push(`${stamp} 관제 화면에서 시킴: ${text}`)); mark('관제 화면에서 시킴: ' + text);
   get(() => { waitingOrder = null; });                       // 조금 전에 말로 들은 것이 뒤늦게 끼어들지 않게
   if (key === 'stop') {
-    quitAll();
+    quitAll(); byHand('hand');
     get(() => showWords('멈췄어요.')); return {ok:true, say:'멈췄어요.'};
   }
   if (!get(() => car.on)) return {ok:false, say:'탐사차와 이어지지 않았어요. 폰에서 허브를 먼저 이어 주세요.'};
@@ -134,6 +134,23 @@ function press(key) {
   if (!a) return {ok:false, say:'지금은 할 수 없어요.'};
   const ok = !['sad', 'curious'].includes(a.mood); if (ok) held = null; get(() => showWords(a.reply)); return {ok, say:a.reply};
 }
+/* ── 수동과 자동 (12/25 16:02 사용자 "원격 조정과 AI 움직임이 동시에 움직이는 것 같아요") ──
+   yunaCar.manual: 'hand' 수동(멈춰 단추를 눌렀거나 리모컨을 썼다. 16:10 사용자 "멈춤을 누르면 완전히 자동 움직임이 끊기고 수동 조작 모드로"), '' 자동. 새로 시키거나 "계속"을 누를 때까지는
+   하다 만 일을 잇거나, 얼굴을 보려고 고개를 들거나, 저절로 탐사를 시작하는 것을 모두 막는다 */
+const byHand = v => { if (window.yunaCar) window.yunaCar.manual = v; };
+function freed(text, f) {                                    // 새 지시를 해 보는 동안 수동을 푼다. "멈춰"이거나 할 수 없는 지시면 수동 그대로
+  const was = window.yunaCar?.manual || ''; if (!was || get(() => HALT.test(bareOf(text)))) return f();
+  let a; byHand(''); try { a = f(); return a; } finally { if (!a || ['sad', 'curious'].includes(a.mood)) byHand(was); }
+}
+let cutAt = 0;
+setInterval(() => {
+  const car = window.yunaCar; if (!car?.manual || !car.on) return;
+  car.handled = Date.now(); get(() => { dropJobs(); }); get(() => { upFor = robotFace.calledAt || 0; raised = false; });
+  if (Date.now() - cutAt > 700 && (get(() => window.dugiMap.want) || car.finding || car.coming || car.following || get(() => car.kit.busy && !window.dugiRemote.on))) { cutAt = Date.now(); const h = held; mark('수동인데 스스로 움직이려 해서 멈춤'); quitAll(); held = h; }
+}, 100);
+const mode = () => { const c = window.yunaCar; return c?.manual || (get(() => window.dugiMap.want || c.finding || c.coming || c.following || c.kit.busy || c.moving) ? 'auto' : 'rest'); };
+document.addEventListener('click', e => { const b = e.target.closest?.('[id^=car][id] button, #mapGo'); if (b && !['carStop', 'carLog', 'carClose', 'carOff'].includes(b.id)) byHand(''); }, true); // 폰의 "돌아다니기"나 탐사차 창의 단추도 새로 시킨 것이다
+
 /* ── PC의 "새 판 열기". 새로 고치면 허브가 끊기므로 움직이거나 일을 하는 동안에는 하지 않는다 ── */
 const working1 = () => !!get(() => { const c = window.yunaCar; return c.on && (c.moving || c.kit.busy || c.finding || c.coming || c.following || window.dugiMap.want); });
 async function renew(tell) {
@@ -158,7 +175,7 @@ async function typed(raw, tell) {
   const goal = self(() => robotFace.goal?.(said));
   if (goal) {
     if (!on || !robotFace.seek) return end(false, '탐사차와 이어지지 않아서 찾으러 갈 수 없어요.');
-    get(() => quitJobs()); robotFaceHeard(said); get(() => newJob('', '')); end(true, '찾으러 갈게요.'); get(() => showWords('네, 찾아볼게요!'));
+    get(() => quitJobs()); byHand(''); robotFaceHeard(said); get(() => newJob('', '')); end(true, '찾으러 갈게요.'); get(() => showWords('네, 찾아볼게요!'));
     const got = await robotFace.seek({what:goal, look:() => robotFace.lookFor(goal), say:async t => get(() => showWords(t)), off:() => no !== typeNo}); if (got) { r.end = got; listNo++; get(() => showWords(got)); } return;
   }
   let a = go(said), act = ''; if (!a) { act = get(() => likeOrder(said), ''); if (act) a = go(act); }
@@ -198,7 +215,7 @@ function hear(text) {
   else if (/^심부름 중에 들은 다른 말/.test(text)) skip(spoken, '가는 중에 들은 다른 말이라 넘겼어요.');
   else if (m = text.match(/^못 알아들어 다시 듣기(?:: (.*))?$/)) { const r = recent(spoken, 4000); if (r && r.state !== 'did') skip(r, '무슨 지시인지 몰라 다시 말해 달라고 했어요.'); else row({text:m[1] || '(글자로 못 받아쓴 말)', state:'skip', how:'못 알아들어서 다시 말해 달라고 했어요.'}); }
   else if (m = text.match(/^"(.+)" → "(.+)"로 알아들음/)) set(spoken, {act:m[2]});
-  else if (/^찾아갈 것: /.test(text)) set(spoken, {state:'did', how:'찾으러 갈게요.'});
+  else if (/^찾아갈 것: /.test(text)) byHand(''), set(spoken, {state:'did', how:'찾으러 갈게요.'});
   else if (/^(하던 일을 그만둠|조용히 하기로 함)/.test(text)) set(spoken, {state:'did', how:text + '.'});
   else if (/^시키는 말이 없어서 하던 일을 이어 감/.test(text)) resumed = Date.now();
   else if (m = text.match(/^못 끝낸 까닭을 얼굴에 띄움: (.*)/)) finish(m[1], true);
@@ -212,10 +229,10 @@ setInterval(() => {                                          // 시킨 곳에 �
 }, 500);
 function heardNow() { if (!clogged() && sent.list !== listNo) { sent.list = listNo; put({t:'told', list:list.map(({t, ...r}) => r)}); } }
 get(() => { const n = note; note = text => { n(text); get(() => hear(text)); }; });
-get(() => { const f = followWords; followWords = s => { const a = f(s); obeyed(s, a); return a; }; });
-get(() => { const f = cardWords; cardWords = s => { const a = f(s); obeyed(s, a); return a; }; });
+get(() => { const f = followWords; followWords = s => { const a = freed(s, () => f(s)); obeyed(s, a); return a; }; });
+get(() => { const f = cardWords; cardWords = s => { const a = freed(s, () => f(s)); obeyed(s, a); return a; }; });
 if (window.robotFace) {
-  const move = robotFace.move; if (move) robotFace.move = text => { const a = move(text); get(() => obeyed(text || '', a)); return a; };
+  const move = robotFace.move; if (move) robotFace.move = text => { const a = freed(text || '', () => move(text)); get(() => obeyed(text || '', a)); return a; };
   Object.defineProperty(robotFace, 'heard', {configurable:true, enumerable:true, get:() => heardVal, set:v => { heardVal = v; get(() => heardText(v)); }});
 }
 
@@ -257,7 +274,7 @@ function status() {
     stage:get(() => stage, ''), mum:!!get(() => mum), ear:get(() => nowDoing(), ''), mic:!!get(() => ear && ear.mic), heard:get(() => ear && ear.heard) || get(() => robotFace.heard, '') || '',
     face:{words:upText('words'), doing:upText('doing'), card:upText('card').slice(0, 80), wait:get(() => { const w = document.getElementById('waitNote'); return w && +w.style.opacity ? w.textContent : ''; }, ''), mood:get(() => FACES[feel || STAGE_FACE[stage]].name, '')},
     talking:!!get(() => speech.on), said:get(() => speech.text, '') || '', here:!!p.here, who:p.who || '', dist:p.here ? p.dist : 0, side:p.here ? p.side : 0,
-    cam:!!get(() => cam), eye, can:true, renew:true, deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
+    cam:!!get(() => cam), eye, can:true, renew:true, mode:mode(), deaf, rc:!!window.dugiRemote, rest:eye && eyeRest(), tug:!!get(() => car.kit.canTug), carry:get(() => car.carry)});
 }
 
 /* ── 기록: 탐사차 기록과 듣기·얼굴 기록 ── */

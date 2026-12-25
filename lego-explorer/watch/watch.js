@@ -139,8 +139,10 @@ function rows(s) {
   out.push(['판', s.ver + '판', '']);
   return out;
 }
+const MODES = {hand:'수동: 리모컨으로만 움직여요', auto:'자동: 두기가 스스로 움직여요', rest:'쉬는 중'};
+function showMode() { const m = fresh?.on ? fresh.mode : ''; $('mode').hidden = !m; $('mode').className = m || ''; if (m && $('mode').textContent !== MODES[m]) $('mode').textContent = MODES[m]; }
 function facts() {
-  showFace(); version();
+  showFace(); version(); showMode();
   const s = fresh, key = s ? JSON.stringify([doing(s), rows(s)]) : ''; if (key === told) return; told = key;
   $('doing').textContent = '지금: ' + (s ? doing(s) : '두기 소식을 기다리고 있어요'); $('doing').className = s && (!s.on || s.roam && ['help', 'low', 'lift'].includes(s.why)) ? 'warn' : '';
   $('facts').replaceChildren(...(s ? rows(s) : []).flatMap(([a, b, c]) => [Object.assign(document.createElement('dt'), {textContent:a}), Object.assign(document.createElement('dd'), {textContent:b, className:c})]));
@@ -260,7 +262,7 @@ for (const b of keys) b.onclick = () => order(b.dataset.do, b.textContent);
 /* ── 리모컨. 누르고 있는 단추를 0.12초마다 보낸다. 떼거나 이 창을 떠나면 바로 멈춘다 ── */
 const holds = [...document.querySelectorAll('#rc [data-hold]')], forces = [...document.querySelectorAll('#force button')], held = new Set(); let force = 3, rcLast = 0, rcTimer = 0;
 const KEYS = {ArrowUp:'x1', ArrowDown:'x-1', ArrowLeft:'y1', ArrowRight:'y-1', KeyW:'n1', KeyS:'n-1', KeyA:'p1', KeyD:'p-1'};
-const rcCan = () => !!ch && !!fresh?.on && !!fresh.rc, RCHINT = '누르고 있는 동안만 움직이고, 떼면 멈춰요.';
+const rcCan = () => !!ch && !!fresh?.on && !!fresh.rc, RCHINT = '누르고 있는 동안만 움직여요. 놓은 뒤에도 새로 시키거나 "계속"을 누를 때까지 스스로 움직이지 않아요.';
 function rcSay(text, bad) { $('rcsay').textContent = text; $('rcsay').className = bad ? 'warn' : ''; }
 function rcSend() {
   const o = {t:'rc', x:0, y:0, p:0, n:0, f:force}; for (const h of held) o[h[0]] += +h.slice(1);

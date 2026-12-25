@@ -1,6 +1,7 @@
 'use strict';
 /* 두기 수동 리모컨. robot.js 다음에 불러 쓴다. 관제 화면(watch.js)이 누르고 있는 단추를 0.12초마다 보내 준다.
    바퀴: 누르고 있는 동안만 움직인다. 누르면 탐사나 방 찾아가기를 아주 멈추고, 떼어도 저절로 이어 가지 않는다.
+   수동: 바퀴를 몰거나 서 있을 때 고개를 만지면 car.manual = 'hand'. 그때부터는 새로 시킬 때까지 두기가 스스로 움직이지 않는다(watch.js가 지킨다).
    고개 위아래: 다니던 일을 멈추지 않는다. 고른 각도를 yunaCar.carry 에 두면 map.js가 다닐 때 고개 각도로 쓴다.
    안전: 관제 화면 소식이 1.2초 끊기면 폰이 세우고, 폰 소식이 0.6초 끊기면 허브가 스스로 선다(허브의 U 명령).
    줄다리기에도 쓰므로 바퀴가 버티고 헛돌아도 걸림으로 보지 않는다. 버틴 시간이 8초 쌓이면 허브가 모터를 쉬게 한다 */
@@ -11,11 +12,15 @@ const POWER = {3:100, 2:60}, OLD = {3:200, 2:120};           // 힘(%)과, 옛 �
 const STALE = 1200, AGAIN = 200, ZERO = {x:0, y:0, p:0, n:0, f:3};
 const WHY = {near:'앞에 뭐가 있어서 멈췄어요.', hot:'바퀴가 오래 버텨서 모터가 쉬는 중이에요. 몇 초 뒤에 다시 눌러 주세요.', stuck:'바퀴가 걸렸어요.', edge:'앞에 바닥이 없는 것 같아 멈췄어요.', head:'고개가 정면으로 안 돌아와서 못 갔어요.', none:'바퀴나 거리 센서가 없어요.', link:'신호가 끊겨 멈췄어요.', stop:'멈췄어요. 단추를 떼었다가 다시 눌러 주세요.'};
 let want = ZERO, at = 0, running = false, cur = '', sentAt = 0, block = '', heading = false, note = () => {};
+// 수동일 때 robot.js는 리모컨이 보낸 것만 허브로 보낸다
+const mine = f => (...a) => { car.byRemote = true; try { return f(...a); } finally { car.byRemote = false; } }, tell = mine(kit.tell), nodTo = mine(kit.nodTo);
 const sleep = ms => new Promise(r => setTimeout(r, ms)), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const sign = v => Math.sign(+v || 0), now = () => Date.now() - at < STALE ? want : ZERO, keyOf = w => w.x || w.y ? `${w.x},${w.y}` : '';
 
 /* 지금 누르고 있는 것. x 앞(+)뒤(-), y 왼쪽(+)오른쪽(-), p 고개 왼쪽(+)오른쪽(-), n 고개 위(+)아래(-), f 힘(3 상, 2 중) */
+function takeOver(quit) { if (car.manual === 'hand' || !car.on) return; car.manual = 'hand'; quit?.(); } // 세워 둔 일까지 모두 버린다
 function set(o, quit, tellPc) {
+  if ((o.front || sign(o.p) || sign(o.n)) && !window.dugiMap?.want) takeOver(quit); // 다니는 중에 고개만 만지면 다니던 일은 그대로 한다
   if (o.front) return void front().catch(() => {});          // 모는 중에 눌러도 바퀴는 그대로
   want = {x:sign(o.x), y:sign(o.y), p:sign(o.p), n:sign(o.n), f:o.f === 2 ? 2 : 3}; at = Date.now(); note = tellPc || note;
   const key = keyOf(want); if (!key) block = ''; else car.handled = at;
@@ -30,7 +35,7 @@ async function drive(quit) {
   if (!kit.canGo) return refuse('바퀴를 움직일 수 없어요. 허브 배터리를 봐 주세요.');
   running = true;
   try {
-    if (window.dugiMap?.want || kit.busy || car.moving) quit?.();
+    if (car.manual !== 'hand') takeOver(quit); else if (window.dugiMap?.want || kit.busy || car.moving) quit?.();
     for (const from = Date.now(); kit.busy && Date.now() - from < 3000;) { await sleep(30); if (!keyOf(now())) return; }
     if (kit.busy) return refuse('하던 일이 아직 안 끝났어요. 다시 눌러 주세요.');
     let done = false; kit.log(`리모컨: ${kit.canTug ? '힘 ' + POWER[want.f] + '%' : '옛 허브 코드'}`);
@@ -39,7 +44,7 @@ async function drive(quit) {
   } finally { running = false; cur = ''; }
 }
 function stop1() {                                           // 뗐다. 밀려 있던 움직이라는 명령을 버리고 바로 세운다
-  const back = cur[0] === 'D'; cur = ''; kit.unsend('UV'); kit.tell(back ? 'X' : kit.canTug ? 'U0,0' : 'V0,0', true);
+  const back = cur[0] === 'D'; cur = ''; kit.unsend('UV'); tell(back ? 'X' : kit.canTug ? 'U0,0' : 'V0,0', true);
 }
 const command = w => kit.canTug ? `U${w.x * POWER[w.f]},${w.y}` : w.x < 0 ? 'D-200' : `V${w.x * OLD[w.f]},${w.y * 45}`; // 옛 허브 코드로도 천천히 몰 수 있다. 힘은 못 고른다
 async function loop() {
@@ -49,13 +54,13 @@ async function loop() {
     if (!key) { if (cur) stop1(); center = 0; if (Date.now() - idle > 250) return; continue; }
     idle = Date.now(); if (key === block) continue;
     if (!cur && Math.abs(car.state.pan) > 5) {               // 고개가 옆을 보면 허브가 바퀴를 굴리지 않는다. 먼저 정면으로
-      if (!center) { center = Date.now(); kit.tell('P0'); } else if (Date.now() - center > 2500) refuse(WHY.head);
+      if (!center) { center = Date.now(); tell('P0'); } else if (Date.now() - center > 2500) refuse(WHY.head);
       continue;
     }
     if (!cur && center && car.state.moving && Date.now() - center < 2500) continue;
     center = 0; const full = command(w);
     if (full === cur && (full[0] === 'D' || Date.now() - sentAt < AGAIN || kit.clogged)) continue;
-    if (full !== cur) kit.unsend('UV'); cur = full; sentAt = Date.now(); kit.tell(full, true);
+    if (full !== cur) kit.unsend('UV'); cur = full; sentAt = Date.now(); tell(full, true);
   }
 }
 car.onmove = (kind, why) => {                                // 허브가 움직임이 끝났다고 알렸다
@@ -68,18 +73,18 @@ async function head() {
   heading = true; let told = false; if (!car.on) return note('탐사차와 이어지지 않았어요. 폰에서 허브를 먼저 이어 주세요.', true);
   let nod = clamp(car.state.nod, 0, 45), pan = car.state.pan;
   for (let w; car.on && ((w = now()).p || w.n); await sleep(120)) {
-    if (w.n) { nod = clamp(nod + w.n * 4, 0, 45); car.carry = Math.round(nod); if (!kit.clogged) kit.nodTo(nod); }
+    if (w.n) { nod = clamp(nod + w.n * 4, 0, 45); car.carry = Math.round(nod); if (!kit.clogged) nodTo(nod); }
     if (!w.p) { pan = car.state.pan; continue; }
     if (window.dugiMap?.want || running || kit.busy || keyOf(w)) { if (!told) { told = true; note('다니는 동안에는 고개를 위아래로만 움직일 수 있어요. 좌우는 멈춘 뒤에 눌러 주세요.', true); } continue; }
-    pan = clamp(pan + w.p * 8, -70, 70); if (!kit.clogged) kit.tell('P' + Math.round(pan));
+    pan = clamp(pan + w.p * 8, -70, 70); if (!kit.clogged) tell('P' + Math.round(pan));
   }
-  if (car.carry !== undefined && car.on) { kit.nodTo(car.carry); kit.log(`리모컨: 고개 ${car.carry}°`); }
+  if (car.carry !== undefined && car.on) { nodTo(car.carry); kit.log(`리모컨: 고개 ${car.carry}°`); }
 }
 /* 고개를 정면으로. 다니는 중이면 좌우는 이미 정면이고, 위아래는 다닐 때의 처음 각도(map.js의 10도)로 돌아간다 */
 async function front() {
   if (!car.on) return note('탐사차와 이어지지 않았어요. 폰에서 허브를 먼저 이어 주세요.', true);
-  car.carry = undefined; const roam = !!window.dugiMap?.want; if (!roam && !running && !kit.busy) kit.tell('P0');
-  kit.nodTo(roam ? window.dugiMap.carry ?? 10 : 0); kit.log('리모컨: 고개 정면'); note('고개를 정면으로 돌려요.');
+  car.carry = undefined; const roam = !!window.dugiMap?.want; if (!roam && !running && !kit.busy) tell('P0');
+  nodTo(roam ? window.dugiMap.carry ?? 10 : 0); kit.log('리모컨: 고개 정면'); note('고개를 정면으로 돌려요.');
 }
 window.dugiRemote = {set, get on() { return running; }};
 })();
