@@ -1,0 +1,24 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>두기 눈 시험</title>
+<style>body{font:16px/1.6 system-ui,sans-serif;max-width:860px;margin:0 auto;padding:24px 16px;background:#fff;color:#1c1c1c}button,input{font:inherit;padding:8px 14px}label{display:block;margin:12px 0}pre{white-space:pre-wrap;background:#f3f3f0;padding:12px;font-size:14px}#pwrow[hidden]{display:none}@media(prefers-color-scheme:dark){body{background:#181818;color:#eee}pre{background:#262626}}</style>
+<h1>두기 눈 시험</h1><p>시험 파일을 고르면 AI가 사진을 얼마나 맞게 보는지 재요. 사진은 두기 서버로만 가고 이 화면에는 저장하지 않아요.</p>
+<label id="pwrow">가족 암호 <input id="pw" type="password" autocomplete="current-password"></label><label>시험 파일 <input id="file" type="file" accept=".json"></label><button id="go">시험 시작</button><p id="now" role="status"></p><pre id="out"></pre>
+<script>
+const $ = id => document.getElementById(id), API = 'https://yuna.hue1220.workers.dev/', KEY = 'yunaPassword'; let password = ''; try { password = localStorage.getItem(KEY) || ''; } catch (e) {} if (password) $('pwrow').hidden = true;
+const ask = async b => { const t = performance.now(); let r; try { r = await (await fetch(API, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body:JSON.stringify({heard:'', ...b, password}), signal:AbortSignal.timeout(40000)})).json(); } catch (e) { r = {ok:false, error:'net'}; } return {r, ms:performance.now() - t}; };
+const say = t => { $('out').textContent += t + '\n'; }, mid = (l, p) => l.length ? [...l].sort((a, b) => a - b)[Math.min(l.length - 1, Math.floor(l.length * p))] : 0;
+// 답 하나를 정답과 견준다. way: 갈 쪽이 맞는지, door: 문을 바로 가렸는지, bed: 없는 것을 있다고 한 것
+function judge(t, a, p) {
+  const g = p.go?.[0], way = a.there ? p.there === true : p.there ? false : g ? !!a.go && g.x >= a.go[0] - .05 && g.x <= a.go[1] + .05 : a.look.includes(p.look);
+  const door = a.door === null ? null : a.door === false ? !p.door : !!p.door && p.door.x >= a.door[0] - .05 && p.door.x <= a.door[1] + .05; return {way, door, wrong:(p.sees || []).filter(s => t.no.includes(s.id)).map(s => s.id), got:t.has.filter(id => (p.sees || []).some(s => s.id === id)).length};
+}
+$('go').onclick = async () => {
+  if (!password) { password = $('pw').value.trim(); if (!password) return; } const f = $('file').files[0]; if (!f) { $('now').textContent = '시험 파일을 골라 주세요.'; return; } $('go').disabled = true; $('out').textContent = ''; const tests = JSON.parse(await f.text()).tests, all = [];
+  const first = await ask({action:'check'}); if (!first.r.ok) { $('now').textContent = first.r.error === 'password' ? '가족 암호가 맞지 않아요.' : '서버가 답하지 않아요: ' + first.r.error; password = ''; $('pwrow').hidden = false; $('go').disabled = false; return; } say(`남은 횟수 ${first.r.left}`);
+  const modes = [['평면도 없이', () => ({})], ['평면도와 함께', t => ({at:t.at})], ['틀린 자리를 알려 주고', t => ({at:{x:t.at.x > 4000 ? 1500 : 6500, y:t.at.y > 2500 ? 1200 : 4300, th:t.at.th + 140}})], ['평면도와 함께, 더 생각하기', t => ({at:t.at, think:'low'})]];
+  for (const [name, more] of modes) { const rows = [];
+    for (const t of tests) for (const goal in t.ans) { $('now').textContent = `${name}: ${t.name}`; const {r, ms} = await ask({action:'pilot', goal, image:t.image, pans:[0], ...more(t)}); if (!r.ok) { say(`${name} | ${t.name} | ${goal} | 답 못 받음 ${r.error}`); rows.push({t, ms, fail:true}); if (['limit', 'looks', 'bad'].includes(r.error)) { $('now').textContent = '멈춤: ' + r.error; $('go').disabled = false; return; } continue; }
+      const j = judge(t, t.ans[goal], r.plan), p = r.plan; rows.push({t, ms, ...j, match:p.match}); say(`${name} | ${t.height} | ${t.name} | ${goal} | 쪽 ${j.way ? 'O' : 'X'} | 문 ${j.door === null ? '-' : j.door ? 'O' : 'X'} | ${p.there ? '도착' : p.go[0] ? `x${p.go[0].x.toFixed(2)} ${p.go[0].cm}cm` : p.look || '없음'} | 문 ${p.door ? p.door.x.toFixed(2) + (p.door.open ? ' 열림' : ' 닫힘') : '없음'} | ${p.room} | 확실 ${p.sure} | 견줌 ${p.match} | 봄 ${p.sees.map(s => s.id).join(',')} | 헛것 ${j.wrong.join(',') || '없음'} | ${(ms / 1000).toFixed(1)}초 | ${p.why}`); }
+    const pct = (l, k) => `${l.filter(r => r[k]).length}/${l.length}`; for (const h of ['바닥', '손', '']) { const l = rows.filter(r => !h || r.t.height === h), d = l.filter(r => r.door !== null && r.door !== undefined); all.push(`${name} ${h ? h + ' 높이' : '모두'}: 갈 쪽 ${pct(l, 'way')}, 문 ${pct(d, 'door')}, 헛것 ${l.reduce((s, r) => s + (r.wrong?.length || 0), 0)}번(침대 ${l.reduce((s, r) => s + (r.wrong || []).filter(x => x === 'bed').length, 0)}), 견줌 맞음 ${l.filter(r => r.match === 'yes').length} 다름 ${l.filter(r => r.match === 'no').length}, 시간 가운데 ${(mid(l.map(r => r.ms), .5) / 1000).toFixed(1)}초 느린 쪽 ${(mid(l.map(r => r.ms), .9) / 1000).toFixed(1)}초`); } }
+  $('now').textContent = '끝났어요. 아래 결과를 그대로 두세요.'; $('out').textContent = all.join('\n') + '\n\n' + $('out').textContent; $('go').disabled = false;
+};
+</script></html>
