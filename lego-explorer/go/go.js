@@ -11,7 +11,7 @@ async function ask(body) {
 }
 
 /* ── 잇기. 서버의 하루 쓰기 횟수를 아끼려고 못 이으면 점점 뜸하게 해 보고, 화면을 안 보는 동안에는 쉰다 ── */
-const GAPS = [2e3, 10e3, 30e3, 60e3, 120e3, 300e3], LOOK = [12, 18, 24, 32, 44], NOWAY = '두기를 찾았지만 바로 이을 수 없었어요. 두 폰이 같은 와이파이인지 봐 주세요.';
+const GAPS = [2e3, 10e3, 30e3, 60e3, 120e3, 1200e3], LOOK = [12, 18, 24, 32, 44], NOWAY = '두기를 찾았지만 바로 이을 수 없었어요. 두 폰이 같은 와이파이인지 봐 주세요.';
 let started = false, pc = null, ch = null, turn = 0, tries = 0, retry = 0, retryAt = 0, lastAt = 0, linkText = '', stopped = false, fresh = null, parts = [];
 const post = o => { try { ch.send(JSON.stringify(o)); return true; } catch (e) { return false; } };
 const say = text => { linkText = text; show(); };
@@ -47,7 +47,7 @@ async function link() {
 }
 function refused(e) {
   if (e === 'password') { turn++; drop(); forget(); $('pwsay').textContent = '가족 암호가 맞지 않아요.'; return; }
-  fail(e === 'locked' ? '암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.' : e === 'net' ? '인터넷이나 서버에 닿지 않아요.' : '서버가 대답하지 못했어요.', e !== 'locked');
+  fail(e === 'locked' ? '암호를 여러 번 틀려서 잠겼어요. 10분 뒤에 다시 해 주세요.' : e === 'limit' ? '서버를 오늘 쓸 수 있는 횟수만큼 다 썼어요. 아침 9시에 다시 풀려요.' : e === 'net' ? '인터넷이나 서버에 닿지 않아요.' : '서버가 대답하지 못했어요. 자꾸 이러면 오늘 쓸 수 있는 횟수를 다 쓴 것일 수 있어요. 그러면 아침 9시에 풀려요.', !['locked', 'limit'].includes(e));
 }
 /* 화면을 벗어나면 바퀴부터 세우고 장면을 쉰다. 돌아왔을 때 소식이 그대로 오면 이어 쓰고, 아니면 새로 잇는다 */
 let backAt = 0;
