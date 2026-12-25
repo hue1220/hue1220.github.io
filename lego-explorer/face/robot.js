@@ -117,8 +117,9 @@ function onLine(s) {
 /* 허브 배터리. 새 허브 코드가 쉬고 있을 때 10초마다 전압(mV)을 보낸다. 퍼센트는 정확하지 않아 네 단계로만 말한다.
    7200·6800 은 Pybricks 가 "괜찮음"과 "적음"을 가르는 값(lib/pbio/sys/battery.c) */
 const power = {mv:0, level:'', charging:false, low:0, empty:false, toldAt:0};
-const canGo = () => canDrive && !power.empty;                // 아주 적으면 바퀴는 쉬고 고개와 대화만 한다
+const canGo = () => canDrive && !power.empty && !power.charging;                // 아주 적으면 바퀴는 쉬고 고개와 대화만 한다
 function powerCame(mv, charging) {
+  if (charging && !power.charging && window.yunaCar?.manual !== 'hand' && (finding || coming || following || solo || rolling || act.busy || window.yunaCar?.roaming)) { log('충전 선이 꽂혀서 하던 일을 그만둠'); stopAll(); } // 선이 감기거나 책상에서 떨어지지 않게(12/25)
   power.mv = mv; power.charging = charging; power.level = mv >= 7700 ? '많음' : mv >= 7200 ? '보통' : mv >= 6800 ? '적음' : '아주 적음';
   power.low = mv < 7200 && !charging ? power.low + 1 : 0;    // 잠깐 떨어진 것에 속지 않게 두 번 이어서 볼 때만 믿는다
   const was = power.empty; power.empty = !charging && (was ? mv < 7000 : mv < 6800 && power.low >= 2);
@@ -923,6 +924,7 @@ const SAY = {
   link:['탐사차랑 연결이 끊겼어요. 탐사차 창에서 다시 이어 줄래요?'], 
   stuck:['바퀴가 걸렸어요! 저 좀 꺼내 줄래요?', '으앗, 꼼짝을 못 하겠어요. 도와줄래요?', '영차, 영차! 혼자서는 안 되네요. 살짝 들어서 옮겨 줄래요?', '탐험가 두기, 여기서 발이 묶였어요! 뭐가 걸렸는지 봐 줄래요?', '어라, 바퀴 밑에 뭐가 끼었나 봐요. 한번 봐 줄래요?'],
   low:['배가 살살 고파요. 허브 충전해 줄래요?', '허브 배터리가 조금 남았어요. 곧 충전해 줄래요?'], empty:['힘이 다 빠졌어요. 허브를 지금 충전해 줄래요?', '허브 배터리가 거의 없어요! 충전해 줄래요?'],
+  plugged:['충전 중이라 바퀴는 쉬어요. 선을 빼고 다시 시켜 주세요!'],
   noPower:['허브 배터리가 거의 없어서 바퀴는 못 움직여요. 충전해 줄래요?'], lowFar:['배터리가 적어서 멀리는 못 가요. 저 앞쪽에 있어요!'],
   dark:['깜깜해요, 불 좀 켜 줄래요?', '어두워서 잘 안 보여요. 불 좀 켜 줄래요?', '으, 너무 캄캄해요! 불 켜 주면 다시 찾아볼게요.'],
   edge:['앗, 앞에 바닥이 없는 것 같아요! 여기서 멈출게요.', '어, 낭떠러지 같아요! 더는 안 갈래요.'], alone:['알겠어요, 저 혼자 탐험하고 있을게요!', '네! 저는 여기서 혼자 놀고 있을게요!'],
@@ -1013,7 +1015,7 @@ async function seek({what, look, say, off:stop}) {
     return e.message === 'link' ? line1('link') : '';
   } finally { finding = false; deadline = 0; gaze = 0; off = () => false; job.net.abort(); }
 }
-const trouble = (why, text) => why === 'wrong' ? line1('wrong') : why === 'edge' ? line1('edge') : jammed(why) ? line1('stuck') : why === 'empty' ? line1('noPower') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
+const trouble = (why, text) => why === 'wrong' ? line1('wrong') : why === 'edge' ? line1('edge') : jammed(why) ? line1('stuck') : why === 'empty' ? line1(power.charging ? 'plugged' : 'noPower') : why === 'none' || why === 'link' ? line1('noWheel') : why === 'head' ? line1('head') : text;
 // 다 와서: 물건을 정면으로 바라보게 몸을 돌리고 나서 찾았다고 말한다. 안 보이면 고개를 돌려 보고, 그래도 없으면 조금 물러나 넓게 본다
 async function peek(job, side = 1) {
   let hit = await lookHere(job, 3, 0);
@@ -1321,7 +1323,7 @@ function rollEnd(why) { if (why !== 'ok') rolling = false; rollWhy = why; }
 function follow(yes) {
   if (!yes) { const was = following, going = halted() || act.busy; if (going) stopAll(); followOff(); return was ? line1('followOff') : going ? line1('halted') : ''; }
   if (!canDrive) return line1('noWheel');
-  if (power.empty) return line1('noPower');
+  if (power.empty || power.charging) return line1(power.charging ? 'plugged' : 'noPower');
   if (!canFollow) return line1('oldHub');
   if (!people.some(q => familyId(q.name) === 'ggdgg')) return line1('noFace');
   soloNo++; solo = false; if (!following) { following = true; halt = false; showFollow(); log('따라가기 켬'); followLoop(++followNo).catch(e => { log('따라가기 오류: ' + e.message); followOff(); }); }
@@ -1827,7 +1829,7 @@ async function come() {
   try {
     let jam = 0, dumb = 0;
     for (let round = 0;; round++) {
-      let why = 'nobody'; check(); if (power.empty) return 'empty';
+      let why = 'nobody'; check(); if (power.empty || power.charging) return 'empty';
       try {
         if (round) { comeStage = 'open'; await toWide(round); comeStage = 'find'; }
         // 처음 자리에서는 몸만 빨리 훑고 안 보이면 바로 넓은 곳으로 나간다. 나가서는 빨리 훑고, 그래도 없으면 얼굴까지 꼼꼼히 본다
@@ -2078,6 +2080,6 @@ window.yunaCar = {handOver, rejoinHub, get joining() { return backing; }, get ca
   words:t => moveWords(t || ''), kit:{headTo, lookTo, stayTurned, rove, backOff, pause, room, turnBody, around, backTrack, placeAt, wayTo, newTrail, pos, act, Quit, Bad, tell, stopAll, chatting, covered, power, log, say1, spot, trouble, detect, feel, ready, copyOf, askWhat, LENS, get canNear() { return canNear; }, nodTo, get canTug() { return canTug; }, get headSign() { return headSign; }, set headSign(v) { signIs(v); }, get clogged() { return queue.length > 0; }, unsend(kinds) { queue = queue.filter(j => j.bytes[0] !== 6 || !kinds.includes(String.fromCharCode(j.bytes[1]))); }, // 뒤의 넷은 remote.js(리모컨)
    
     get eyes() { return !!(things && camera()); },
-    get canGo() { return canGo(); }, get canDrive() { return canDrive; }, get hasFloor() { return hasFloor; }, get busy() { return finding || !!act.busy || rolling || scanning || coming; }}};
+    get canGo() { return canDrive && !power.empty; }, get canDrive() { return canDrive; }, get hasFloor() { return hasFloor; }, get busy() { return finding || !!act.busy || rolling || scanning || coming; }}};
 setTimeout(rejoin, 1200);
 }

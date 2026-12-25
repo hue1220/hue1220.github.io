@@ -1278,6 +1278,7 @@ function pausedLeft(t) {
   let due = last + (haltAt > at1 ? TURN : CALLED); if (paused.said > last) due = Math.max(due, Math.min(paused.said + 2000, last + 25000)); return Math.min(due, (paused.from || paused.at) + 120e3) - t;
 }
 setInterval(() => {
+  if (window.yunaCar?.power?.charging && (job || paused)) dropJobs(); // 충전한 뒤에는 새로 시킬 때만 간다
   const t = Date.now(); if (job && working()) job.at = t; else if (job && t - job.at > 6000) job = null; // 다 했다
   if (!paused) return; if (window.yunaCar?.on === false) return dropJobs();
   const wait1 = pausedLeft(t); if (wait1 > 0) return;
@@ -1341,7 +1342,7 @@ function doingNow() {
   const why = window.dugiMap?.waitWhy, left = paused ? Math.max(0, Math.ceil(pausedLeft(t) / 1000)) : why?.left; // 왜 서 있는지, 언제 다시 가는지 늘 보여 준다(12/25 "멈춘 상태에서도 계속 멈춰 있어")
   if (why?.battery) return why.face;
   if (waits) return (paused ? haltAt > (robotFace.calledAt || 0) : why?.stop) ? `“멈춰” 듣고 섬${left === undefined ? '' : ` · ${left}초 뒤 다시 감`}` : '듣는 중' + (left === undefined ? '' : ` · ${left}초 뒤 다시 감`);
-  if (why?.face) return why.face;
+  if (why?.face && !(why.rest && (going || robotFace.calledAt && myTurn(t)))) return why.face;
   if (going) { goneAt = t; gaveUp = ''; if (gave && t - gave.at > 2000) gave = null; if (going !== '움직이는 중') { wasDoing = going; reached.at = 0; } return going; }
   if (window.yunaCar?.on && t - reached.at < 20000 && !gaveUp) return `${reached.name}에 도착!`;
   if (gave && t - gave.at > 1500) failed(gave.text);         // 말한 뒤에도 서 있으면 정말 못 끝낸 것이다
@@ -2262,7 +2263,7 @@ window.robotFace = {failed, get hearing() { return !!(ear && (ear.saying || ear.
 setVoice(voiceOn); resize(); setMood('calm'); wake(); requestAnimationFrame(loop); startEyes(); setTimeout(askPlan);
 
 // 같은 주소로 열어도 늘 새 판이 나오게 한다. 고칠 때마다 VERSION 을 1 올린다
-const VERSION = 131;
+const VERSION = 132;
 $('ver').textContent = VERSION + '판';
 let badgeOff;
 function badge(t, ms) { // 판 번호와 최신인지를 ms 동안만 보여 준다
@@ -2280,9 +2281,9 @@ fetch(location.pathname, {cache:'reload'}).then(r => r.ok ? r.text() : '').then(
 }).catch(() => badge('최신인지 확인을 못 했어요', 5000));
 </script>
 <script src="body.js?v=1"></script>
-<script src="robot.js?v=54"></script>
+<script src="robot.js?v=55"></script>
 <script src="remote.js?v=5"></script>
-<script src="map.js?v=40"></script>
+<script src="map.js?v=41"></script>
 <script src="name.js?v=12"></script>
 <script src="watch.js?v=15"></script>
 </body>

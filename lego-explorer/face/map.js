@@ -230,7 +230,7 @@ const SAY = {
   edge:['으앗, 바닥이 없어요! 돌아갈게요.', '여기는 낭떠러지예요. 지도에 적어 둘게요!'],
   stuck:['바퀴가 걸렸어요! 저 좀 꺼내 줄래요?', '으앗, 꼼짝을 못 하겠어요. 도와줄래요?'],
   tired:['배가 고파서 처음 자리로 돌아갈게요.'], hungry:['저 왔어요! 이제 충전해 줄래요?'],
-  charge:['네, 충전할 때는 가만히 있을게요. 다 되면 다시 가자고 해 줘요!'], eating:['지금은 충전하고 있어요. 다 되면 탐험할게요!'], low:['배터리가 적어서 탐험은 못 해요. 충전해 줄래요?'],
+  charge:['네, 충전할 때는 가만히 있을게요. 다 되면 다시 가자고 해 줘요!'], eating:['지금은 충전하고 있어요. 선을 빼고 다시 시켜 주세요!'], low:['배터리가 적어서 탐험은 못 해요. 충전해 줄래요?'],
   lift:['어, 저 날고 있어요!', '우와, 높다! 살살 내려 줘요.'], lost:['어, 여기가 어디예요?', '두리번두리번... 저 지금 어디에 있는 거예요?', '여기가 어딘지 모르겠어요. 어디예요?'], found:['아, 여기 알아요! 이어서 그릴게요.'],
   noCar:['허브가 연결되지 않았어요! 연결해 주면 돌아다닐게요.'], noWheel:['바퀴가 대답을 안 해요. 연결 좀 봐 줄래요?'],
   where:['저 궁금한 게 있어요! 여기는 어디예요?', '여기는 처음 보는 곳이에요. 이름이 뭐예요?'], whereMap:['저 궁금한 게 있어요! 지도에서 물음표 친 데는 어디예요?'],
@@ -1598,6 +1598,7 @@ async function life(me) {
     await sleep(150); if (!want || me !== no) return;
     if (!car()?.kit) continue;
     watchLift(); state = hold(); whyStill();
+    if (state === 'low' || state === 'charge') { dryStop(state); return; }
     if (state !== 'help') helpAt = 0; else {                 // 도와줄 사람이 없으면 8초 뒤부터 몸을 이쪽저쪽 틀어 스스로 빠져나와 본다. 네 번 뒤에는 1분마다
       helpAt ||= Date.now(); if (Date.now() - helpAt > (wiggled < 4 ? 8000 : 60000) && !task) { helpAt = 0; help = false; wiggled++; log(`스스로 빠져나와 보기 ${wiggled}`); await work(async () => { await step('T', wiggled % 2 ? 50 : -50); await step('D', wiggled % 4 > 2 || wiggled % 4 === 0 ? -80 : 80); }); continue; }
     } if (state) { if (state !== 'rest') { worked = 0; roost = null; } askName(); continue; }
@@ -1611,7 +1612,7 @@ async function life(me) {
 async function work(job) {
   let ended = false, begun = false, sent = 0; quit = false;
   const guard = setInterval(() => {                          // 말을 걸면 바로 선다. 고개를 돌리던 중이면 다음 바퀴 움직임부터 안 한다(step)
-    const chat1 = chatNow(); if (!want && !task) quit = true; if (chat1 && !task?.go || kit().covered() || !task && lostDue()) { if (!quit) log(chat1 ? '말소리에 멈춤' : '창이나 물을 것이 있어 멈춤'); quit = true; if (chat1) talkedAt = Date.now(); }
+    const chat1 = chatNow(); if (!want && !task) quit = true; if (chat1 && !task?.go || kit().power.charging || kit().covered() || !task && lostDue()) { if (!quit) log(chat1 ? '말소리에 멈춤' : '창이나 물을 것이 있어 멈춤'); quit = true; if (chat1) talkedAt = Date.now(); }
     if (quit && now().moving && Date.now() - sent > 500) { sent = Date.now(); kit().tell('X', true); }
   }, 100);
   try {
@@ -1654,7 +1655,7 @@ function roam(yes, how = 'go') {                             // 할 말을 돌�
   if (car().following) robotFace.follow?.(false);            // 따라가는 중이면 그만두고, 탐사차 창이 열려 있으면 닫는다(열려 있으면 안 다닌다)
   document.getElementById('carClose')?.click(); urged = Date.now();
   if (car().finding) { log('찾던 것을 그만두고 돌아다님'); kit().stopAll(); }
-  const p = kit().power; meal = false; help = false; restUntil = 0; tried = [];
+  const p = kit().power; meal = false; help = false; restUntil = 0; tried = []; setDry(null);
   waiting = 0; if (!want) { want = true; faceFrom = 0; const me = ++no; const again = e => { log('오류 ' + e.message); if (!want || me !== no) return; kit()?.say1?.('돌아다니다 문제가 생겼어요: ' + e.message); return sleep(3000).then(() => want && me === no ? life(me).catch(again) : null); }; life(me).catch(again); }
   show(); talkedAt = Date.now(); pauseFor = 1500; noiseTill = Date.now() + 60000; hearAt = 0; rolled = false; stillTold = nestTold = false; roost = null; failed = ''; waitUntil = 0;
   return p.charging ? line('eating') : p.empty || p.low >= 2 ? line('low') : line(how);
@@ -1671,7 +1672,7 @@ function takeSpot(q) { wasOn = true; onAt = 0; if (!q || !map || map.made !== q.
 setInterval(() => {
   if (car()) car().quiet = !!task?.go;                       // 심부름 동안에는 불을 약하게 켜고 어둡다는 말을 하지 않는다(robot.js). 어떻게 끝나든 풀린다
   const is = !!car()?.on; if (is && !wasOn) { onAt = Date.now(); placed = false; } if (!is && wasOn) { placed = false; gate = 0; north = null; sign = 0; }
-  wasOn = is; if (car()?.handled > onAt) onAt = 0; if (is && self && onAt && !want && !waiting && Date.now() - onAt > 20000) { onAt = 0; roam(true); }
+  wasOn = is; if (car()?.handled > onAt) onAt = 0; if (is && dry) onAt = 0; if (is && self && onAt && !want && !waiting && Date.now() - onAt > 20000) { onAt = 0; roam(true); }
 }, 1000);
 
 /* ── 말로 시키기. robotFace.move 앞에서 먼저 듣는다 ── */
@@ -1724,7 +1725,7 @@ function words(text) {
   if (/^(지도)?(를)?새(로운)?지도(를)?(그려|만들)|^지도(를)?(새로|처음부터|다시)(그려|만들)|^새로지도/.test(t)) { if (!car()?.on) return as(line('noCar'), 'sad'); fresh(); placed = false; adrift = false; lookedAt = null; map = null; const s = roam(true); return as(want ? line('wipe') : s); }
   if (/^(우리|집|네가|니가|너가|그린|만든|지금|지금까지|방|이제)*지도(를|좀|한번)*(보여|봐|띄워|보자|보고싶|보여줄)/.test(t)) return showMap() ? as(line('show')) : as(line('noMap'), 'curious');
   if (/^(이제|나|지금)?(너)?(를)?충전(할게|하자|할거야|할시간|해줄게|중이야|시킬게)/.test(t) && want) { meal = true; if (kit().busy) kit().stopAll(); return as(line('charge')); }
-  if (/^(이제)?충전(이)?(다)?(됐어|했어|끝났어|끝)/.test(t) && meal) return as(roam(true));
+  if (/^(이제)?충전(이)?(다)?(됐어|했어|끝났어|끝)/.test(t) && (meal || dry)) return as(roam(true));
   const taught = teach(t); if (taught) return as(taught);
   if (map && placed && /^(그럼|이방|여기|방)*문(은|이|을|들)?(어디|어딨|찾았|봤|보여)/.test(t)) {
     const p = kit().pos, d = map.doors().sort((a, b) => farFrom(a) - farFrom(b)); if (!d.length) return as('문은 아직 못 찾았어요. 더 둘러볼게요! 어느 쪽인지 알려 줘도 돼요.', 'curious');
@@ -1811,7 +1812,7 @@ function goAgainAt() {                                       // 다시 갈 때
   return Math.min(due, from + (stopAt > from + 1000 ? 120000 : 60000));
 }
 setInterval(() => {
-  if (!calledOnly) { heldFrom = 0; return; } const t = Date.now(), f = face1(), busy1 = kit()?.busy; if (want || !car()?.on || car().manual) { calledOnly = heldFrom = 0; return; }
+  if (!calledOnly) { heldFrom = 0; return; } const t = Date.now(), f = face1(), busy1 = kit()?.busy; if (want || !car()?.on || car().manual || dry) { calledOnly = heldFrom = 0; return; }
   if (!heldFrom) { heldFrom = t; spokeAt1 = 0; }
   if (parked && busy1) { calledOnly = heldFrom = t; return; } // 가던 길에 시킨 작은 동작을 하는 중. 마친 뒤부터 센다
   if (busy1) { let told = true; try { told = turnAt > heldFrom - 1500; } catch (e) {} if (told && t - heldFrom > 3000) calledOnly = 0; return; } // 새로 시킨 일을 하는 중이다
@@ -1825,10 +1826,25 @@ const STANDS = {talk:'말소리를 듣느라', face:'얼굴을 보느라', low:'
 setInterval(() => { if (!want || !state || car()?.moving || kit()?.busy && state !== 'busy') stoodAt = 0; else stoodAt ||= Date.now(); }, 300);
 // 남은 배터리 어림(%). 전압으로 잰 것이라 정확하지 않아 5씩 끊는다. 7.2V 아래면 탐사를 쉬고 6.8V 아래면 바퀴를 모두 쉰다
 function percent(mv) { return mv > 0 ? Math.max(0, Math.min(100, Math.round((mv - 6800) / 70) * 5)) : null; } // 관제 화면(watch.js pct)과 같은 잣대
+/* 배터리로 쉬거나 충전한 뒤에는 저절로 가지 않고 새로 시킬 때까지 기다린다(12/25: 선이 꽂힌 채나 책상 위에서 달리면 안 된다). 허브는 다 차면 선이 꽂혀 있어도 충전 중이 아니라고 알리므로
+   충전이 끝난 것만으로는 선을 뺐는지 알 수 없다. 앱을 다시 열거나 허브를 다시 이은 뒤에도 지키게 적어 둔다 */
+let dry = null; try { dry = JSON.parse(read('dugiDry') || 'null'); if (dry && !(Date.now() - dry.at < 12 * 3600e3)) dry = null; } catch (e) {}
+function setDry(q) { if (!q && !dry) return; dry = q; write('dugiDry', q ? JSON.stringify(q) : ''); }
+function dryStop(why) {
+  log(why === 'charge' ? '충전하느라 하던 일을 끝냄' : '배터리가 적어서 하던 일을 끝냄'); setDry({at:Date.now(), fed:why === 'charge'});
+  if (want) { want = false; no++; unsure = placed; } errand = task = parked = dropped = null; calledOnly = heldFrom = 0; waiting = Date.now(); if (kit()?.busy) kit().stopAll(); save(true); show();
+}
+setInterval(() => {
+  const p = car()?.on && kit()?.power; if (!p) return;
+  if (p.charging) { if (!floorOk()) placed = false; if (want || calledOnly || !dry) dryStop('charge'); else if (!dry.fed) setDry({...dry, fed:true}); return; }
+  if (!dry) return; if (!dry.fed && p.mv >= 7700) setDry({...dry, fed:true});  // 허브를 끄고 충전했으면 충전하는 것을 못 본다
+  if (dry.fed && p.mv >= 7400 && car().moving) setDry(null);  // 새로 시킨 일을 하고 있다
+}, 500);
 function batteryWhy() {                                      // 배터리 때문에 못 가면 무엇보다 먼저 크게 보인다(12/25 17:20 사용자: 배터리가 적어 쉬는 줄 모르고 "돌아다녀"를 거듭 시킴)
   const p = kit()?.power; if (!p) return null; const n = percent(p.mv), much = n === null ? '' : `약 ${n}%`;
-  if (p.charging) return want ? {why:'충전하느라', left:null, battery:true, percent:n, face:`충전 중 ${much}\n다 되면 다시 갈게요`} : null;
-  if (!p.empty && !(want && (state === 'low' || low === 2)) || car().moving) return null;
+  if (p.charging) return {why:'충전하느라', left:null, battery:true, percent:n, face:`충전 중 · ${much}`};
+  if (car().moving || !p.empty && !dry && !(want && low === 2)) return null;
+  if (!p.empty && dry?.fed && p.mv >= 7400) return {why:'충전하고 새로 시킬 말을 기다리느라', left:null, percent:n, rest:true, how:'"두기야, 돌아다녀"', face:'충전됐어요. 선을 빼고\n돌아다니라고 하면 다시 갈게요'};
   return {why:`배터리가 ${much || '적어'}${much ? '라' : '서'}`, left:null, battery:true, percent:n, face:`배터리가 ${much ? much + '라' : '적어서'} 쉬어요\n충전해 주세요`};
 }
 function waitWhy() {
