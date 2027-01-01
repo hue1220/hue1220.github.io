@@ -4,12 +4,12 @@
 <body><form><h1>동네 총싸움</h1><p>받은 입장 번호를 넣어 주세요.</p><label for="c">입장 번호</label><input id="c" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="20"><button>열기</button><p id="m" role="status"></p></form>
 <script>
 const KEY='play-code',$=i=>document.getElementById(i),F=document.forms[0],B=F.querySelector('button'),te=new TextEncoder(),nrm=s=>s.toLowerCase().replace(/[^a-z0-9]/g,'');
-const open_=async code=>{B.disabled=true;$('m').textContent='여는 중이에요. 몇 초 걸려요.';
+const open_=async (code,auto)=>{B.disabled=true;$('m').textContent='여는 중이에요. 몇 초 걸려요.';
 try{const r=await fetch('game.bin',{cache:'no-cache'});if(!r.ok)throw 'net';const u=new Uint8Array(await r.arrayBuffer()),k0=await crypto.subtle.importKey('raw',te.encode(code),'PBKDF2',false,['deriveBits']),bits=new Uint8Array(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:u.slice(0,16),iterations:600000},k0,512)),k=await crypto.subtle.importKey('raw',bits.slice(0,32),'AES-GCM',false,['decrypt']);
 let d;try{d=await crypto.subtle.decrypt({name:'AES-GCM',iv:u.slice(16,28)},k,u.slice(28))}catch(e){throw 'code'}
 const room=[...bits.slice(32)].map(v=>v.toString(16).padStart(2,'0')).join(''),h=(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).text()).replace('__ROOM__',room);
 try{localStorage.setItem(KEY,code)}catch(e){}history.replaceState(null,'','#'+code);document.open();document.write(h);document.close()}
-catch(e){B.disabled=false;if(e==='code')try{if(localStorage.getItem(KEY)===code)localStorage.removeItem(KEY)}catch(x){}$('m').textContent=e==='code'?'입장 번호가 맞지 않아요. 다시 확인해 주세요.':e==='net'||e instanceof TypeError&&!navigator.onLine?'인터넷 연결을 확인하고 다시 눌러 주세요.':'열지 못했어요. 폰을 최신 버전으로 올린 뒤 다시 해 주세요.'}};
+catch(e){B.disabled=false;if(e==='code')try{if(localStorage.getItem(KEY)===code)localStorage.removeItem(KEY)}catch(x){}if(auto&&e==='code'){$('c').value='';history.replaceState(null,'',location.pathname)}$('m').textContent=e==='code'&&auto?'입장 번호가 바뀌었어요. 새 번호를 넣어 주세요.':e==='code'?'입장 번호가 맞지 않아요. 다시 확인해 주세요.':e==='net'||e instanceof TypeError&&!navigator.onLine?'인터넷 연결을 확인하고 다시 눌러 주세요.':'열지 못했어요. 폰을 최신 버전으로 올린 뒤 다시 해 주세요.'}};
 F.onsubmit=e=>{e.preventDefault();const c=nrm($('c').value);if(c)open_(c);else $('m').textContent='입장 번호를 넣어 주세요.'};
-let sv='';try{sv=localStorage.getItem(KEY)||''}catch(e){}const h=nrm(location.hash.slice(1))||nrm(sv);if(h){$('c').value=h;open_(h)}
+let sv='';try{sv=localStorage.getItem(KEY)||''}catch(e){}const h=nrm(location.hash.slice(1))||nrm(sv);if(h){$('c').value=h;open_(h,1)}
 </script></body></html>
